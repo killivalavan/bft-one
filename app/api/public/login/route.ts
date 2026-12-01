@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/lib/supabaseServer";
-import { checkRateLimit, verifySameOriginCsrf } from "@/lib/security/csrf";
+import { checkRateLimit, getTrustedClientIp, verifySameOriginCsrf } from "@/lib/security/csrf";
 import { resolveRequestHostname } from "@/lib/tenant/hostnameResolver";
 import {
   getBusinessStoreId,
@@ -44,7 +44,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const ip = request.headers.get("x-forwarded-for") || "unknown";
+    const ip = getTrustedClientIp(request);
     const rate = checkRateLimit(`public_login:${ip}`, 25, 60_000);
     if (!rate.allowed) {
       return NextResponse.json(
@@ -72,6 +72,18 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Workspace could not be verified from this URL.", code: "TENANT_CONTEXT_REQUIRED" },
         { status: 400 }
+      );
+    }
+
+    const acctRate = checkRateLimit(
+      `public_login_acct:${resolution.tenantSlug}:${rawIdentifier.toLowerCase()}`,
+      10,
+      10 * 60_000
+    );
+    if (!acctRate.allowed) {
+      return NextResponse.json(
+        { error: "Too many login attempts for this account. Please wait a few minutes and try again.", code: "RATE_LIMITED" },
+        { status: 429 }
       );
     }
 

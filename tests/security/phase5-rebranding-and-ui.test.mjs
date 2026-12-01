@@ -12,7 +12,7 @@ function readRepoFile(relPath) {
 describe("Phase 5 Security & Rebranding Suite — CounterCub Brand, Public Website & Audited Support Impersonation UI", () => {
   it("1. verifies core brand component, metadata, sitemap, robots, health API, and PWA manifest use CounterCub", () => {
     const logoSrc = readRepoFile("components/ui/SeyalLogo.tsx");
-    assert.match(logoSrc, /Counter<span className="text-blue-400 font-black">Cub<\/span>/);
+    assert.match(logoSrc, /Counter<span className=\{cn\("font-black", markColor\)\}>Cub<\/span>/);
     assert.match(logoSrc, /export const CounterCubLogo = SeyalLogo/);
 
     const layoutSrc = readRepoFile("app/layout.tsx");

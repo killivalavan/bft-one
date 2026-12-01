@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useTenant } from "@/lib/context/TenantContext";
 import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/utils/cn";
+import { sanitizeCsvCell } from "@/lib/utils/csv";
 import { supabaseClient } from "@/lib/supabaseClient";
 import { format, addMonths, subMonths } from "date-fns";
 import {
@@ -401,7 +402,7 @@ export default function BakerReportsPage() {
       csvContent += "Cafe / Store Name,Delivery Slips,Billed Revenue (INR),Production Cost (INR),Net Profit (INR),Profit Margin (%),Pending Dues (INR)\n";
 
       cafeProfitData.forEach((c) => {
-        csvContent += `"${c.cafeName}",${c.slipsCount},${c.revenue},${Math.round(c.cost)},${Math.round(c.profit)},${c.marginPct}%,${c.unpaidDues}\n`;
+        csvContent += `${sanitizeCsvCell(c.cafeName)},${c.slipsCount},${c.revenue},${Math.round(c.cost)},${Math.round(c.profit)},${c.marginPct}%,${c.unpaidDues}\n`;
       });
 
       csvContent += `\nTOTAL,${filteredInvoices.length},${periodTotalRevenue},${Math.round(periodTotalCost)},${Math.round(periodTotalProfit)},${periodMarginPct}%,-\n`;
@@ -412,7 +413,7 @@ export default function BakerReportsPage() {
       csvContent += "Product Item,Pieces Dispatched,Unit Selling Price (INR),Unit Making Cost (INR),Total Revenue (INR),Total Cost (INR),Net Profit (INR),Profit Margin (%)\n";
 
       productProfitData.forEach((p) => {
-        csvContent += `"${p.productName}",${p.piecesSold},${p.sellingPrice},${p.makingCost},${p.revenue},${Math.round(p.cost)},${Math.round(p.profit)},${p.marginPct}%\n`;
+        csvContent += `${sanitizeCsvCell(p.productName)},${p.piecesSold},${p.sellingPrice},${p.makingCost},${p.revenue},${Math.round(p.cost)},${Math.round(p.profit)},${p.marginPct}%\n`;
       });
 
       csvContent += `\nTOTAL,-,-,-,${periodTotalRevenue},${Math.round(periodTotalCost)},${Math.round(periodTotalProfit)},${periodMarginPct}%\n`;

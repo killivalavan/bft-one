@@ -92,7 +92,7 @@ export function SeyalLogo({
     >
       {markSvg}
       <h2 className={cn("font-extrabold tracking-tight truncate leading-none text-base", textColorClass)}>
-        Counter<span className="text-blue-400 font-black">Cub</span>
+        Counter<span className={cn("font-black", markColor)}>Cub</span>
       </h2>
     </div>
   );

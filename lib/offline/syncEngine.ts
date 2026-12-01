@@ -5,6 +5,7 @@
  */
 
 import { supabaseClient } from "@/lib/supabaseClient";
+import { getAuthHeaders, getLocalUserId } from "@/lib/auth/clientAuth";
 import {
   STORES,
   SyncQueueItem,
@@ -154,8 +155,14 @@ export async function enqueueSyncOperation(params: {
   let resolvedUserId = params.userId || null;
   let resolvedBusinessId = params.businessId;
 
-  // If businessId or userId is missing/default, attempt resolution from current session
-  if (!resolvedUserId || !resolvedBusinessId || resolvedBusinessId === "default") {
+  // Resolve userId locally first, only hit network profiles lookup when online
+  if (!resolvedUserId) {
+    resolvedUserId = await getLocalUserId();
+  }
+  if (
+    (!resolvedUserId || !resolvedBusinessId || resolvedBusinessId === "default") &&
+    (typeof navigator === "undefined" || navigator.onLine)
+  ) {
     try {
       const { data: { session } } = await supabaseClient.auth.getSession().catch(() => ({ data: { session: null } }));
       if (session?.user) {
@@ -209,18 +216,23 @@ export async function enqueueSyncOperation(params: {
 const TABLE_PRIORITY: Record<string, number> = {
   external_contacts: 10,
   customers: 10,
+  b2c_customers: 12,
   suppliers: 15,
   categories: 20,
   products: 25,
+  b2c_products: 26,
   inventory_items: 30,
   item_recipes: 35,
   purchase_orders: 40,
   purchase_order_items: 45,
   orders: 50,
+  b2c_deliveries: 52,
   order_items: 55,
+  b2c_payments: 56,
   stock_ledger: 60,
   product_stocks: 65,
   daily_expenses: 70,
+  b2c_expenses: 72,
   monthly_expenses: 75,
   timesheets: 80,
   leaves: 85,
@@ -388,6 +400,11 @@ export async function processSyncQueue(businessId?: string): Promise<{
     if (successCount > 0) {
       lastSyncTimestamp = new Date();
       await setMeta("last_sync_timestamp", lastSyncTimestamp.toISOString());
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("b2c_sync_complete", { detail: { businessId: activeTenantId } })
+        );
+      }
     }
   } catch (globalErr: any) {
     currentLastError = globalErr?.message || "Sync processing error";
@@ -405,6 +422,17 @@ export async function processSyncQueue(businessId?: string): Promise<{
 // ==========================================
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const B2C_SYNC_ENDPOINTS: Record<
+  string,
+  { url: string; deleteSupported?: boolean; label: string }
+> = {
+  b2c_customers: { url: "/api/b2c/customers", deleteSupported: true, label: "B2C customer" },
+  b2c_products: { url: "/api/b2c/products", deleteSupported: true, label: "B2C product" },
+  b2c_deliveries: { url: "/api/b2c/deliveries", label: "B2C delivery" },
+  b2c_payments: { url: "/api/b2c/payments", label: "B2C payment" },
+  b2c_expenses: { url: "/api/b2b/expenses", deleteSupported: true, label: "B2C expense" },
+};
 
 async function executeCloudMutation(
   op: SyncQueueItem,
@@ -533,6 +561,29 @@ async function executeCloudMutation(
           .from("purchase_order_items")
           .upsert(items.map((i: any) => ({ ...i, business_id: activeTenantId })), { onConflict: "id" });
         if (error) throw error;
+      }
+      break;
+    }
+
+    case "b2c_customers":
+    case "b2c_products":
+    case "b2c_deliveries":
+    case "b2c_payments":
+    case "b2c_expenses": {
+      const cfg = B2C_SYNC_ENDPOINTS[table_name];
+      const headers = await getAuthHeaders();
+      const isDelete = action === "DELETE" && cfg.deleteSupported;
+      const targetUrl = isDelete
+        ? `${cfg.url}?id=${encodeURIComponent(String(payload?.id || ""))}&business_id=${encodeURIComponent(activeTenantId)}`
+        : cfg.url;
+      const res = await fetch(targetUrl, {
+        method: isDelete ? "DELETE" : "POST",
+        headers,
+        ...(isDelete ? {} : { body: JSON.stringify({ ...payload, business_id: activeTenantId }) }),
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.error || `${cfg.label} sync failed`);
       }
       break;
     }

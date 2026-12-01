@@ -3,6 +3,31 @@ import { authenticateRequest } from "@/lib/auth/serverAuth";
 
 export const dynamic = "force-dynamic";
 
+const MAX_ASSET_DATA_URI_CHARS = 700_000; // ~512 KB binary
+
+function sanitizeAssetUrl(raw: unknown, fallbackPath: string): { ok: true; value: string } | { ok: false; error: string } {
+  if (raw === null || raw === "") return { ok: true, value: fallbackPath };
+  if (typeof raw !== "string") return { ok: false, error: "Invalid asset URL." };
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, value: fallbackPath };
+  if (trimmed === "/dummy-logo.svg" || trimmed === "/default-signature.svg") {
+    return { ok: true, value: trimmed };
+  }
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    if (trimmed.length > MAX_ASSET_DATA_URI_CHARS) {
+      return { ok: false, error: "Asset image exceeds maximum 512 KB size limit." };
+    }
+    return { ok: true, value: trimmed };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" && trimmed.length <= 2048) {
+      return { ok: true, value: trimmed };
+    }
+  } catch {}
+  return { ok: false, error: "Asset URL must be an HTTPS URL or PNG/JPG/WEBP image." };
+}
+
 export async function POST(request: Request) {
   try {
     const auth = await authenticateRequest(request, { requireAdmin: true });
@@ -43,19 +68,27 @@ export async function POST(request: Request) {
     };
 
     if (logo_url !== undefined) {
-      updatePayload.logo_url = logo_url || "/dummy-logo.svg";
+      const logoCheck = sanitizeAssetUrl(logo_url, "/dummy-logo.svg");
+      if (!logoCheck.ok) {
+        return NextResponse.json({ error: logoCheck.error }, { status: 400 });
+      }
+      updatePayload.logo_url = logoCheck.value;
     }
     if (signature_url !== undefined) {
-      updatePayload.signature_url = signature_url || "/default-signature.svg";
+      const sigCheck = sanitizeAssetUrl(signature_url, "/default-signature.svg");
+      if (!sigCheck.ok) {
+        return NextResponse.json({ error: sigCheck.error }, { status: 400 });
+      }
+      updatePayload.signature_url = sigCheck.value;
     }
     if (address !== undefined) {
-      updatePayload.address = address?.trim() || "";
+      updatePayload.address = typeof address === "string" ? address.trim().slice(0, 500) : "";
     }
     if (phone !== undefined) {
-      updatePayload.phone = phone?.trim() || "";
+      updatePayload.phone = typeof phone === "string" ? phone.trim().slice(0, 40) : "";
     }
     if (gstin !== undefined) {
-      updatePayload.gstin = gstin?.trim() || "";
+      updatePayload.gstin = typeof gstin === "string" ? gstin.trim().slice(0, 32) : "";
     }
 
     if (upi_id !== undefined || timesheet_enabled !== undefined) {
@@ -70,7 +103,7 @@ export async function POST(request: Request) {
       };
 
       if (upi_id !== undefined) {
-        nextModules.upi_id = upi_id?.trim() || "";
+        nextModules.upi_id = typeof upi_id === "string" ? upi_id.trim().slice(0, 100) : "";
       }
       if (timesheet_enabled !== undefined) {
         nextModules.timesheet = Boolean(timesheet_enabled);
@@ -82,12 +115,17 @@ export async function POST(request: Request) {
     // SECURITY RULE: Store / Business name CANNOT be changed by regular clients/tenants.
     // Only SeyalPro Super Admin is permitted to change store names to prevent tenant spoofing or subscription hijacking.
     if (caller.isSuperAdmin && name?.trim()) {
-      updatePayload.name = name.trim();
+      updatePayload.name = name.trim().slice(0, 120);
     }
 
     if (geofence_lat !== undefined) updatePayload.geofence_lat = geofence_lat !== null ? Number(geofence_lat) : null;
     if (geofence_lng !== undefined) updatePayload.geofence_lng = geofence_lng !== null ? Number(geofence_lng) : null;
-    if (geofence_radius_meters !== undefined) updatePayload.geofence_radius_meters = Number(geofence_radius_meters) || 150;
+    if (geofence_radius_meters !== undefined) {
+      const rawRad = Number(geofence_radius_meters);
+      updatePayload.geofence_radius_meters = Number.isFinite(rawRad)
+        ? Math.min(5000, Math.max(25, Math.round(rawRad)))
+        : 150;
+    }
     if (geofence_enabled !== undefined) updatePayload.geofence_enabled = !!geofence_enabled;
 
     // Try updating with validated columns

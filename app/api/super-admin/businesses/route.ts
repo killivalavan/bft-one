@@ -10,6 +10,11 @@ import {
 } from "@/lib/utils/storeIdGenerator";
 import { addCalendarMonths, normalizeLegacyPlanKey } from "@/lib/subscription/plans";
 import { dispatchStoreWelcomeEmail } from "@/lib/email/storeWelcomeService";
+import {
+  isValidB2CPresetKey,
+  seedB2CVendorPresetForBusiness,
+  type B2COnboardingPresetSelection,
+} from "@/lib/services/b2cPresetSeeder";
 
 export const dynamic = "force-dynamic";
 
@@ -143,6 +148,11 @@ export async function GET(request: Request) {
           (p: any) => p?.is_active !== false
         ).length;
       }
+      if (Array.isArray(b?.enabled_modules?._b2c_data?.products) && b2bCount === 0) {
+        b2bCount += b.enabled_modules._b2c_data.products.filter(
+          (p: any) => p?.is_active !== false
+        ).length;
+      }
       return {
         ...b,
         user_count: countsByBiz[b.id]?.totalUsers || 0,
@@ -218,6 +228,7 @@ export async function POST(request: Request) {
       geofenceLng,
       geofenceRadiusMeters = 150,
       geofenceEnabled = true,
+      b2cVendorPreset: rawB2cPreset,
       enabledModules = {
         billing: true,
         invoices: true,
@@ -348,11 +359,26 @@ export async function POST(request: Request) {
       }
     }
 
-    const enrichedModules = {
+    const isB2cEnabled = Boolean(enabledModules?.b2c_mode);
+    const resolvedB2cPreset: B2COnboardingPresetSelection =
+      rawB2cPreset === "custom"
+        ? "custom"
+        : isValidB2CPresetKey(rawB2cPreset)
+          ? rawB2cPreset
+          : "water_can";
+
+    const enrichedModules: Record<string, any> = {
       ...(enabledModules || {}),
       store_id: finalStoreId,
       store_prefix: finalStorePrefix,
     };
+
+    if (isB2cEnabled) {
+      enrichedModules._b2c_data = {
+        ...(enabledModules?._b2c_data || {}),
+        vendorPreset: resolvedB2cPreset === "custom" ? null : resolvedB2cPreset,
+      };
+    }
 
     const normalizedPlanKey = normalizeLegacyPlanKey(planType);
     const { data: selectedPlan } = await supa
@@ -567,6 +593,26 @@ export async function POST(request: Request) {
       }
     }
 
+    // 3c. Seed starter B2C catalog & persist vendor preset if B2C mode is enabled
+    if (isB2cEnabled) {
+      const seedResult = await seedB2CVendorPresetForBusiness({
+        supa,
+        businessId,
+        presetKey: resolvedB2cPreset,
+        seedProducts: resolvedB2cPreset !== "custom",
+        maxActiveProductsOverride: effectiveProductLimit,
+      });
+      if (seedResult.ok && newBiz.enabled_modules) {
+        newBiz.enabled_modules = {
+          ...newBiz.enabled_modules,
+          _b2c_data: {
+            ...(newBiz.enabled_modules._b2c_data || {}),
+            vendorPreset: seedResult.vendorPreset,
+          },
+        };
+      }
+    }
+
     // 4. Audit Log
     const { logAuditEvent, extractClientMetadata } = await import("@/lib/services/auditLogger");
     const clientMeta = extractClientMetadata(request);
@@ -585,6 +631,7 @@ export async function POST(request: Request) {
         adminEmail: normalizedEmail,
         adminLoginId,
         contactEmail,
+        b2cVendorPreset: isB2cEnabled ? resolvedB2cPreset : null,
       },
       ...clientMeta,
     });
@@ -668,13 +715,15 @@ export async function PATCH(request: Request) {
       geofence_radius_meters,
       geofence_enabled,
       enabled_modules,
+      b2cVendorPreset,
+      seedB2cPresetProducts,
     } = body;
 
     if (!id) return NextResponse.json({ error: "Business ID required" }, { status: 400 });
 
     const { data: currentBiz, error: currentBizErr } = await supa
       .from("businesses")
-      .select("id, name, slug")
+      .select("id, name, slug, enabled_modules")
       .eq("id", id)
       .maybeSingle();
 
@@ -727,7 +776,42 @@ export async function PATCH(request: Request) {
     if (geofence_lng !== undefined) updates.geofence_lng = geofence_lng !== null ? Number(geofence_lng) : null;
     if (geofence_radius_meters !== undefined) updates.geofence_radius_meters = Number(geofence_radius_meters) || 150;
     if (typeof geofence_enabled === "boolean") updates.geofence_enabled = geofence_enabled;
-    if (enabled_modules) updates.enabled_modules = enabled_modules;
+    if (enabled_modules || b2cVendorPreset !== undefined) {
+      const existingMods =
+        currentBiz.enabled_modules && typeof currentBiz.enabled_modules === "object"
+          ? (currentBiz.enabled_modules as Record<string, any>)
+          : {};
+      const incomingMods =
+        enabled_modules && typeof enabled_modules === "object"
+          ? (enabled_modules as Record<string, any>)
+          : {};
+      const mergedMods: Record<string, any> = {
+        ...existingMods,
+        ...incomingMods,
+      };
+      if (existingMods._b2c_data || incomingMods._b2c_data || b2cVendorPreset !== undefined) {
+        const prevB2c =
+          existingMods._b2c_data && typeof existingMods._b2c_data === "object"
+            ? existingMods._b2c_data
+            : {};
+        const nextPreset =
+          b2cVendorPreset === "custom"
+            ? null
+            : isValidB2CPresetKey(b2cVendorPreset)
+              ? b2cVendorPreset
+              : prevB2c.vendorPreset ?? null;
+        mergedMods._b2c_data = {
+          ...prevB2c,
+          ...(incomingMods._b2c_data && typeof incomingMods._b2c_data === "object"
+            ? incomingMods._b2c_data
+            : {}),
+          ...(Boolean(mergedMods.b2c_mode) && b2cVendorPreset !== undefined
+            ? { vendorPreset: nextPreset }
+            : {}),
+        };
+      }
+      updates.enabled_modules = mergedMods;
+    }
 
     const { data, error } = await supa
       .from("businesses")
@@ -745,6 +829,30 @@ export async function PATCH(request: Request) {
         return NextResponse.json({ error: error.message, code: "SLUG_CONFLICT" }, { status: 409 });
       }
       return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    // Non-destructively seed B2C starter products if requested when enabling/updating B2C preset
+    if (
+      Boolean(data?.enabled_modules?.b2c_mode) &&
+      seedB2cPresetProducts &&
+      isValidB2CPresetKey(b2cVendorPreset)
+    ) {
+      const seedRes = await seedB2CVendorPresetForBusiness({
+        supa,
+        businessId: id,
+        presetKey: b2cVendorPreset,
+        seedProducts: true,
+      });
+      if (seedRes.ok && data.enabled_modules) {
+        const { data: refreshedBiz } = await supa
+          .from("businesses")
+          .select("enabled_modules")
+          .eq("id", id)
+          .maybeSingle();
+        if (refreshedBiz?.enabled_modules) {
+          data.enabled_modules = refreshedBiz.enabled_modules;
+        }
+      }
     }
 
     // Log Audit Event

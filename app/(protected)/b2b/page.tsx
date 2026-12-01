@@ -527,13 +527,13 @@ export default function HomeBakerDashboardPage() {
       {/* ========================================================= */}
       {/* 1. TOP HEADER & PRIMARY ACTIONS                           */}
       {/* ========================================================= */}
-      <div className="sticky top-14 md:top-0 z-30 w-full transition-all">
+      <div className="md:sticky md:top-0 z-20 w-full transition-all">
         {/* Top Grey Spacer above card only */}
-        <div className="w-full h-1.5 sm:h-2 md:h-3 bg-[#F8FAFC]" />
+        <div className="hidden md:block w-full h-3 bg-[#F8FAFC]" />
 
         {/* Card Container (Transparent background so corners never bleed grey) */}
         <div className="w-full px-1 sm:px-2 md:px-0">
-          <div className="w-full px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-3.5 bg-white rounded-3xl border border-[#E2E8F0] shadow-xs">
+          <div className="w-full px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3 sm:gap-3.5 bg-white rounded-2xl sm:rounded-3xl border border-[#E2E8F0] shadow-xs">
           {/* Store Identity & Welcome Message */}
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-blue-600 text-white flex items-center justify-center font-black text-lg sm:text-xl shadow-xs shrink-0 ring-4 ring-blue-50">
@@ -545,7 +545,7 @@ export default function HomeBakerDashboardPage() {
                 <h1 className="text-sm sm:text-lg font-black text-[#0F172A] tracking-tight truncate">
                   {formatCafeName(business?.name || "B2B Supply Hub")}
                 </h1>
-                <span className="px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+                <span className="px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap shrink-0">
                   Verified B2B Hub
                 </span>
               </div>
@@ -557,13 +557,13 @@ export default function HomeBakerDashboardPage() {
           </div>
 
           {/* Primary Action Buttons (3D Toggle & New Dispatch Slip) */}
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 self-end sm:self-center">
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 sm:gap-2.5 w-full md:w-auto shrink-0">
             {/* 3D City View Toggle */}
             <button
               type="button"
               onClick={handleToggle3D}
               className={cn(
-                "px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer border",
+                "w-full sm:w-auto h-9 px-3 sm:px-3.5 rounded-xl text-xs font-extrabold transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer border",
                 show3DCity
                   ? "bg-slate-900 text-white border-slate-900 shadow-xs"
                   : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
@@ -577,10 +577,11 @@ export default function HomeBakerDashboardPage() {
             {/* Quick Action Button: New Dispatch Slip */}
             <Link
               href="/b2b/dispatch"
-              className="justify-center px-4 py-2 sm:px-3.5 sm:py-2 rounded-xl text-xs font-black bg-[#2563EB] hover:bg-blue-700 text-white transition-all shadow-xs flex items-center gap-1.5 whitespace-nowrap active:scale-95 cursor-pointer ring-2 ring-blue-600/20"
+              className="w-full sm:w-auto h-9 justify-center px-3 sm:px-3.5 rounded-xl text-xs font-black bg-[#2563EB] hover:bg-blue-700 text-white transition-all shadow-xs inline-flex items-center gap-1.5 whitespace-nowrap active:scale-95 cursor-pointer ring-2 ring-blue-600/20"
             >
               <Plus size={15} className="shrink-0" aria-hidden="true" />
-              <span>New Dispatch Slip</span>
+              <span className="xs:hidden">New Slip</span>
+              <span className="hidden xs:inline">New Dispatch Slip</span>
             </Link>
           </div>
         </div>
@@ -602,27 +603,34 @@ export default function HomeBakerDashboardPage() {
         )}
 
         {/* Active Reporting Period Sub-Bar with Period Switcher Pills */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-500 bg-white px-3.5 sm:px-4 py-2.5 rounded-xl sm:rounded-2xl border border-slate-200 shadow-2xs">
-          <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap">
-            <div className="flex items-center gap-1.5">
-              <span className="font-bold text-slate-800 text-[11px] sm:text-xs">Active Window:</span>
-              <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-extrabold text-[10.5px] sm:text-[11px] border border-blue-200">
-                {periodDateRanges.dateBadge}
-              </span>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs text-slate-500 bg-white px-3.5 sm:px-4 py-2.5 rounded-xl sm:rounded-2xl border border-slate-200 shadow-2xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between lg:justify-start gap-2.5 sm:gap-3 w-full lg:w-auto">
+            <div className="flex items-center justify-between lg:justify-start gap-2 w-full sm:w-auto min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="font-bold text-slate-800 text-[11px] sm:text-xs whitespace-nowrap">Active Window:</span>
+                <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-extrabold text-[10.5px] sm:text-[11px] border border-blue-200 whitespace-nowrap truncate">
+                  {periodDateRanges.dateBadge}
+                </span>
+              </div>
+              <div className="flex lg:hidden items-center gap-1.5 text-[10.5px] sm:text-[11px] text-slate-500 font-semibold whitespace-nowrap shrink-0 tabular-nums">
+                <span>{currentInvoices.length} slip{currentInvoices.length === 1 ? "" : "s"}</span>
+                <span className="text-slate-300">·</span>
+                <span>{totalDeliveredPieces} pcs</span>
+              </div>
             </div>
 
             {/* Period Filter Dropdown / Pill Group */}
             <div
-              className="inline-flex items-center p-0.5 sm:p-1 bg-slate-100 rounded-xl border border-slate-200/80 text-xs font-bold text-slate-600 overflow-x-auto scrollbar-none"
+              className="grid grid-cols-4 sm:inline-flex items-center gap-0.5 p-1 bg-slate-100 rounded-xl border border-slate-200/80 text-xs font-bold text-slate-600 w-full sm:w-auto"
               role="group"
               aria-label="Reporting period selector"
             >
-              <Calendar size={12} className="text-slate-400 ml-1.5 mr-1 shrink-0 hidden xs:inline" aria-hidden="true" />
+              <Calendar size={12} className="text-slate-400 ml-1.5 mr-1 shrink-0 hidden sm:inline" aria-hidden="true" />
               <button
                 type="button"
                 onClick={() => setReportingPeriod("this_month")}
                 className={cn(
-                  "px-2 py-1 sm:px-2.5 sm:py-0.5 rounded-lg transition-all cursor-pointer text-[10.5px] sm:text-[11px] font-bold whitespace-nowrap",
+                  "h-7 px-2 sm:px-2.5 rounded-lg inline-flex items-center justify-center transition-all cursor-pointer text-[11px] font-bold whitespace-nowrap",
                   reportingPeriod === "this_month"
                     ? "bg-white text-blue-700 shadow-2xs font-extrabold"
                     : "hover:text-slate-900"
@@ -635,7 +643,7 @@ export default function HomeBakerDashboardPage() {
                 type="button"
                 onClick={() => setReportingPeriod("last_30_days")}
                 className={cn(
-                  "px-2 py-1 sm:px-2.5 sm:py-0.5 rounded-lg transition-all cursor-pointer text-[10.5px] sm:text-[11px] font-bold whitespace-nowrap",
+                  "h-7 px-2 sm:px-2.5 rounded-lg inline-flex items-center justify-center transition-all cursor-pointer text-[11px] font-bold whitespace-nowrap",
                   reportingPeriod === "last_30_days"
                     ? "bg-white text-blue-700 shadow-2xs font-extrabold"
                     : "hover:text-slate-900"
@@ -648,7 +656,7 @@ export default function HomeBakerDashboardPage() {
                 type="button"
                 onClick={() => setReportingPeriod("last_7_days")}
                 className={cn(
-                  "px-2 py-1 sm:px-2.5 sm:py-0.5 rounded-lg transition-all cursor-pointer text-[10.5px] sm:text-[11px] font-bold whitespace-nowrap",
+                  "h-7 px-2 sm:px-2.5 rounded-lg inline-flex items-center justify-center transition-all cursor-pointer text-[11px] font-bold whitespace-nowrap",
                   reportingPeriod === "last_7_days"
                     ? "bg-white text-blue-700 shadow-2xs font-extrabold"
                     : "hover:text-slate-900"
@@ -661,7 +669,7 @@ export default function HomeBakerDashboardPage() {
                 type="button"
                 onClick={() => setReportingPeriod("all_time")}
                 className={cn(
-                  "px-2 py-1 sm:px-2.5 sm:py-0.5 rounded-lg transition-all cursor-pointer text-[10.5px] sm:text-[11px] font-bold whitespace-nowrap",
+                  "h-7 px-2 sm:px-2.5 rounded-lg inline-flex items-center justify-center transition-all cursor-pointer text-[11px] font-bold whitespace-nowrap",
                   reportingPeriod === "all_time"
                     ? "bg-white text-blue-700 shadow-2xs font-extrabold"
                     : "hover:text-slate-900"
@@ -673,7 +681,7 @@ export default function HomeBakerDashboardPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-[10.5px] sm:text-[11px] text-slate-500 font-medium">
+          <div className="hidden lg:flex items-center gap-2 text-[11px] text-slate-500 font-medium whitespace-nowrap shrink-0 tabular-nums">
             <span>{currentInvoices.length} slip{currentInvoices.length === 1 ? "" : "s"}</span>
             <span className="text-slate-300">·</span>
             <span>{totalDeliveredPieces} units dispatched</span>
@@ -692,7 +700,7 @@ export default function HomeBakerDashboardPage() {
               <Send size={15} className="sm:hidden" aria-hidden="true" />
               <Send size={18} className="hidden sm:block" aria-hidden="true" />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <span className="text-[11px] xs:text-[11.5px] sm:text-xs font-black text-[#0F172A] block leading-tight truncate">
                 <span className="xs:hidden">New Slip</span>
                 <span className="hidden xs:inline">Sales Entry</span>
@@ -712,7 +720,7 @@ export default function HomeBakerDashboardPage() {
               <Package size={15} className="sm:hidden" aria-hidden="true" />
               <Package size={18} className="hidden sm:block" aria-hidden="true" />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <span className="text-[11px] xs:text-[11.5px] sm:text-xs font-black text-[#0F172A] block leading-tight truncate">
                 <span className="xs:hidden">Catalog</span>
                 <span className="hidden xs:inline">Product Catalog</span>
@@ -731,7 +739,7 @@ export default function HomeBakerDashboardPage() {
               <Store size={15} className="sm:hidden" aria-hidden="true" />
               <Store size={18} className="hidden sm:block" aria-hidden="true" />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <span className="text-[11px] xs:text-[11.5px] sm:text-xs font-black text-[#0F172A] block leading-tight truncate">
                 <span className="xs:hidden">Ledgers</span>
                 <span className="hidden xs:inline">Client Ledgers</span>
@@ -750,7 +758,7 @@ export default function HomeBakerDashboardPage() {
               <CreditCard size={15} className="sm:hidden" aria-hidden="true" />
               <CreditCard size={18} className="hidden sm:block" aria-hidden="true" />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <span className="text-[11px] xs:text-[11.5px] sm:text-xs font-black text-[#0F172A] block leading-tight truncate">
                 <span className="xs:hidden">Payments</span>
                 <span className="hidden xs:inline">Record Payment</span>
@@ -765,7 +773,7 @@ export default function HomeBakerDashboardPage() {
         {/* ========================================================= */}
         {/* 3. BUSINESS KPI CARDS (NO TEXT OVERLAP OR CLIPPING)       */}
         {/* ========================================================= */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-4">
+        <div className="grid grid-cols-2 max-[359px]:grid-cols-1 xl:grid-cols-4 gap-2.5 sm:gap-4">
           {/* Card 1: Gross Billed Sales */}
           <Link
             href="/b2b/dispatch?tab=history"
@@ -792,7 +800,7 @@ export default function HomeBakerDashboardPage() {
                 {salesDeltaPct !== null ? (
                   <span
                     className={cn(
-                      "text-[9.5px] sm:text-[10px] font-extrabold px-1.5 py-0.2 rounded-md shrink-0 w-fit",
+                      "text-[9.5px] sm:text-[10px] font-extrabold px-1.5 py-0.5 rounded-md whitespace-nowrap shrink-0 w-fit",
                       salesDeltaPct >= 0
                         ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                         : "bg-rose-50 text-rose-700 border border-rose-200"
@@ -801,7 +809,7 @@ export default function HomeBakerDashboardPage() {
                     {salesDeltaPct >= 0 ? "+" : ""}{salesDeltaPct}% vs {periodDateRanges.prevLabel}
                   </span>
                 ) : (
-                  <span className="text-[9.5px] sm:text-[10px] text-blue-600 font-bold shrink-0">
+                  <span className="text-[9.5px] sm:text-[10px] text-blue-600 font-bold whitespace-nowrap shrink-0">
                     {periodDateRanges.shortLabel}
                   </span>
                 )}
@@ -888,7 +896,7 @@ export default function HomeBakerDashboardPage() {
                 <span className="text-[#64748B] font-semibold text-[10.5px] sm:text-xs truncate">
                   {cafeDuesBreakdown.filter((c) => c.unpaid > 0).length} store{cafeDuesBreakdown.filter((c) => c.unpaid > 0).length === 1 ? "" : "s"} with dues
                 </span>
-                <span className="text-[9.5px] sm:text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded-md border border-emerald-200 w-fit">
+                <span className="text-[9.5px] sm:text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-200 whitespace-nowrap shrink-0 w-fit">
                   {collectionRate}% Collected
                 </span>
               </div>
@@ -969,7 +977,7 @@ export default function HomeBakerDashboardPage() {
                   <span className="sm:hidden">Balances</span>
                   <span className="hidden sm:inline">Pending Client Balances</span>
                 </h3>
-                <span className="text-[9.5px] sm:text-[10px] font-black px-1.5 py-0.2 rounded-full bg-rose-100 text-rose-800">
+                <span className="text-[9.5px] sm:text-[10px] font-black px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-800 whitespace-nowrap shrink-0">
                   ₹{pendingDues.toLocaleString("en-IN")}
                 </span>
               </div>
@@ -1024,7 +1032,7 @@ export default function HomeBakerDashboardPage() {
                     {cafe.unpaid > 0 && (
                       <Link
                         href={`/b2b/payments?store=${encodeURIComponent(cafe.name)}`}
-                        className="px-2 sm:px-2.5 py-1 rounded-lg sm:rounded-xl text-[10.5px] sm:text-[11px] font-extrabold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 transition-all whitespace-nowrap active:scale-95 cursor-pointer"
+                        className="h-7 px-2.5 rounded-lg sm:rounded-xl text-[10.5px] sm:text-[11px] font-extrabold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 transition-all inline-flex items-center justify-center whitespace-nowrap shrink-0 active:scale-95 cursor-pointer"
                       >
                         Record
                       </Link>
@@ -1033,18 +1041,18 @@ export default function HomeBakerDashboardPage() {
                 </div>
               ))}
               {displayedCafeDues.length === 0 && (
-                <div className="py-8 text-center text-slate-400 text-xs font-semibold whitespace-nowrap">
+                <div className="py-8 px-2 text-center text-slate-400 text-xs font-semibold">
                   No matching client balances found.
                 </div>
               )}
             </div>
 
             {cafeDuesBreakdown.length > 5 && (
-              <div className="pt-2 text-center border-t border-slate-100 flex items-center justify-center gap-3">
+              <div className="pt-2 text-center border-t border-slate-100 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
                 <button
                   type="button"
                   onClick={() => setShowAllDues(!showAllDues)}
-                  className="text-xs font-bold text-blue-600 hover:underline cursor-pointer flex items-center gap-1"
+                  className="text-xs font-bold text-blue-600 hover:underline cursor-pointer inline-flex items-center gap-1 whitespace-nowrap"
                 >
                   {showAllDues ? (
                     <>
@@ -1061,7 +1069,7 @@ export default function HomeBakerDashboardPage() {
                 <span className="text-slate-300">·</span>
                 <Link
                   href="/b2b/customers"
-                  className="text-xs font-bold text-slate-600 hover:text-blue-600 hover:underline inline-flex items-center gap-1"
+                  className="text-xs font-bold text-slate-600 hover:text-blue-600 hover:underline inline-flex items-center gap-1 whitespace-nowrap"
                 >
                   Full Ledger →
                 </Link>
@@ -1169,7 +1177,7 @@ export default function HomeBakerDashboardPage() {
                       </div>
                       <span
                         className={cn(
-                          "text-[9px] font-extrabold px-1.5 py-0.2 rounded-full shrink-0",
+                          "text-[9px] font-extrabold px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0",
                           inv.status === "paid"
                             ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                             : "bg-rose-50 text-rose-700 border border-rose-200"
@@ -1213,18 +1221,18 @@ export default function HomeBakerDashboardPage() {
                 </div>
               ))}
               {displayedInvoices.length === 0 && (
-                <div className="py-8 text-center text-slate-400 text-xs font-semibold whitespace-nowrap">
+                <div className="py-8 px-2 text-center text-slate-400 text-xs font-semibold">
                   No delivery slips found matching your filters.
                 </div>
               )}
             </div>
 
             {filteredInvoicesList.length > 5 && (
-              <div className="pt-2 text-center border-t border-slate-100 flex items-center justify-center gap-3">
+              <div className="pt-2 text-center border-t border-slate-100 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
                 <button
                   type="button"
                   onClick={() => setShowAllInvoices(!showAllInvoices)}
-                  className="text-xs font-bold text-blue-600 hover:underline cursor-pointer flex items-center gap-1"
+                  className="text-xs font-bold text-blue-600 hover:underline cursor-pointer inline-flex items-center gap-1 whitespace-nowrap"
                 >
                   {showAllInvoices ? (
                     <>
@@ -1241,7 +1249,7 @@ export default function HomeBakerDashboardPage() {
                 <span className="text-slate-300">·</span>
                 <Link
                   href="/b2b/dispatch?tab=history"
-                  className="text-xs font-bold text-slate-600 hover:text-blue-600 hover:underline inline-flex items-center gap-1"
+                  className="text-xs font-bold text-slate-600 hover:text-blue-600 hover:underline inline-flex items-center gap-1 whitespace-nowrap"
                 >
                   Invoices Table →
                 </Link>

@@ -56,7 +56,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const auth = await authenticateRequest(req);
+    const auth = await authenticateRequest(req, { requiredPermission: "inventory:write" });
     if ("errorResponse" in auth) return auth.errorResponse;
 
     const { user, supa } = auth;
@@ -114,7 +114,7 @@ export async function POST(req: Request) {
 // PUT: Receive Goods Note (GRN Inward Stocking)
 export async function PUT(req: Request) {
   try {
-    const auth = await authenticateRequest(req);
+    const auth = await authenticateRequest(req, { requiredPermission: "inventory:write" });
     if ("errorResponse" in auth) return auth.errorResponse;
 
     const { user, supa } = auth;

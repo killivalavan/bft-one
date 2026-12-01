@@ -101,6 +101,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setIsMobileDrawerOpen(false);
   }, [pathname]);
 
+  // Allow mobile mode shells (like B2CMobileShell) to open the AdminSidebar drawer
+  useEffect(() => {
+    const handleOpenDrawer = () => setIsMobileDrawerOpen(true);
+    window.addEventListener("countercub_open_mobile_drawer", handleOpenDrawer);
+    return () => window.removeEventListener("countercub_open_mobile_drawer", handleOpenDrawer);
+  }, []);
+
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
     setMounted(true);
@@ -144,6 +151,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const showSidebar = !isSuperAdminView && !isPublicAuthPage;
   const isBillingPage =
     pathname === "/billing" || pathname.startsWith("/billing");
+  const isB2CPage =
+    pathname === "/b2c" || pathname.startsWith("/b2c/");
 
   // Prevent window-level bounce/scrolling on billing POS so right side remains completely sticky
   useEffect(() => {
@@ -369,7 +378,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         >
           {impersonationBanner}
           <SubscriptionExpiryBanner />
-          {!isBillingPage && (
+          {!isBillingPage && !isB2CPage && (
             <header className="md:hidden sticky top-0 z-30 flex items-center justify-between h-14 px-3 sm:px-4 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-2xs shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <button
@@ -384,7 +393,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   />
                 </button>
                 <div className="flex items-center gap-2 min-w-0">
-                  <SeyalLogo size={26} showWordmark theme="light" />
+                  <h2 className="font-extrabold tracking-tight truncate leading-none text-base text-[#0F172A] select-none">
+                    Counter<span className="text-[#2563EB] font-black">Cub</span>
+                  </h2>
                   {business?.name && (
                     <span className="hidden xs:inline-flex items-center gap-1 text-[10px] text-[#1E40AF] font-bold px-1.5 py-0.5 rounded-md bg-[#EFF6FF] border border-[#BFDBFE] truncate max-w-[130px]">
                       <span className="w-1.5 h-1.5 rounded-full bg-[#2563EB] animate-pulse shrink-0" />
@@ -431,7 +442,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               "flex-1 min-w-0 overflow-x-clip",
               isBillingPage
                 ? "p-0 h-full overflow-hidden flex flex-col"
-                : "px-2.5 sm:px-4 md:px-6 lg:px-8 py-3 sm:py-5"
+                : isB2CPage
+                  ? "p-0"
+                  : "px-2.5 sm:px-4 md:px-6 lg:px-8 py-3 sm:py-5"
             )}
           >
             {children}

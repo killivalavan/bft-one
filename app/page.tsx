@@ -27,18 +27,18 @@ export default function Home() {
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [previewStaffId, setPreviewStaffId] = useState<string | null>(null);
 
-  // App View Mode State: "cafe" (full POS/timesheets) vs "baker" (minimal dispatch/profit)
-  const [appMode, setAppMode] = useState<"cafe" | "baker">(() => {
+  // App View Mode State: "cafe" (full POS/timesheets) vs "baker" (B2B wholesale) vs "b2c" (mobile home delivery)
+  const [appMode, setAppMode] = useState<"cafe" | "baker" | "b2c">(() => {
     if (typeof window !== "undefined") {
       const cached =
         localStorage.getItem("countercub_app_mode") ||
         localStorage.getItem("seyalpro_app_mode");
-      if (cached === "baker" || cached === "cafe") return cached;
+      if (cached === "baker" || cached === "cafe" || cached === "b2c") return cached;
     }
     return "cafe";
   });
 
-  const handleSwitchMode = (mode: "cafe" | "baker") => {
+  const handleSwitchMode = (mode: "cafe" | "baker" | "b2c") => {
     setAppMode(mode);
     try {
       localStorage.setItem("countercub_app_mode", mode);
@@ -51,13 +51,13 @@ export default function Home() {
     const handleStorage = (e: StorageEvent) => {
       if (
         (e.key === "countercub_app_mode" || e.key === "seyalpro_app_mode") &&
-        (e.newValue === "baker" || e.newValue === "cafe")
+        (e.newValue === "baker" || e.newValue === "cafe" || e.newValue === "b2c")
       ) {
         setAppMode(e.newValue);
       }
     };
     const handleCustomEvent = (e: any) => {
-      if (e.detail?.mode === "baker" || e.detail?.mode === "cafe") {
+      if (e.detail?.mode === "baker" || e.detail?.mode === "cafe" || e.detail?.mode === "b2c") {
         setAppMode(e.detail.mode);
       }
     };
@@ -70,25 +70,32 @@ export default function Home() {
   }, []);
 
   const isBakerEnabled = isModuleEnabled ? isModuleEnabled("baker_mode") : false;
+  const isB2CEnabled = isModuleEnabled ? isModuleEnabled("b2c_mode") : false;
   const isBillingEnabled = isModuleEnabled ? isModuleEnabled("billing") : true;
 
   const isAdmin = Boolean(flags?.isAdmin || flags?.isSuperAdmin);
 
   useEffect(() => {
-    if (isBakerEnabled && !isBillingEnabled && appMode !== "baker") {
+    if (isB2CEnabled && !isBillingEnabled && !isBakerEnabled && appMode !== "b2c") {
+      setAppMode("b2c");
+      try {
+        localStorage.setItem("countercub_app_mode", "b2c");
+        localStorage.setItem("seyalpro_app_mode", "b2c");
+      } catch {}
+    } else if (isBakerEnabled && !isBillingEnabled && !isB2CEnabled && appMode !== "baker") {
       setAppMode("baker");
       try {
         localStorage.setItem("countercub_app_mode", "baker");
         localStorage.setItem("seyalpro_app_mode", "baker");
       } catch {}
-    } else if (!isBakerEnabled && isBillingEnabled && appMode === "baker") {
+    } else if (!isBakerEnabled && !isB2CEnabled && isBillingEnabled && appMode !== "cafe") {
       setAppMode("cafe");
       try {
         localStorage.setItem("countercub_app_mode", "cafe");
         localStorage.setItem("seyalpro_app_mode", "cafe");
       } catch {}
     }
-  }, [isBakerEnabled, isBillingEnabled, appMode]);
+  }, [isBakerEnabled, isB2CEnabled, isBillingEnabled, appMode]);
 
   // This page only renders on shop hosts (<slug>.countercub.com): the edge router rewrites
   // the marketing host's "/" to /site and rewrites the platform admin host's "/" to /super-admin.
@@ -99,14 +106,18 @@ export default function Home() {
     }
   }, [user, userLoading, router]);
 
-  // If in B2B mode: redirect directly to /b2b (full B2B Executive Suite with sidebar)
+  // Auto-route to B2C or B2B mode if active
   useEffect(() => {
-    if (!userLoading && user && isAdmin && isResolved) {
-      if (isBakerEnabled && (!isBillingEnabled || appMode === "baker")) {
+    if (!userLoading && user && isResolved) {
+      if (isB2CEnabled && ((!isBillingEnabled && !isBakerEnabled) || appMode === "b2c")) {
+        router.replace("/b2c");
+        return;
+      }
+      if (isAdmin && isBakerEnabled && (!isBillingEnabled || appMode === "baker")) {
         router.replace("/b2b");
       }
     }
-  }, [userLoading, user, isAdmin, isResolved, isBakerEnabled, isBillingEnabled, appMode, router]);
+  }, [userLoading, user, isAdmin, isResolved, isBakerEnabled, isB2CEnabled, isBillingEnabled, appMode, router]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -307,6 +318,18 @@ export default function Home() {
           }
         }}
       />
+    );
+  }
+
+  // If B2C Home Delivery Mode is active, show brief loader while redirecting to /b2c
+  if (isB2CEnabled && ((!isBillingEnabled && !isBakerEnabled) || appMode === "b2c")) {
+    return (
+      <div className="min-h-[70vh] flex items-center justify-center">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-3 border-blue-600 border-t-transparent rounded-full animate-spin" />
+          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Loading B2C Delivery Mode...</p>
+        </div>
+      </div>
     );
   }
 

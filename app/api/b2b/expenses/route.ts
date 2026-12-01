@@ -89,6 +89,14 @@ export async function POST(req: Request) {
     }
 
     const businessId = caller.businessId;
+    const amount = Number(body.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return NextResponse.json(
+        { error: "A positive expense amount is required" },
+        { status: 400 }
+      );
+    }
+
     const id = body.id || `exp-${Date.now()}`;
     const expensePayload = {
       id,
@@ -96,15 +104,15 @@ export async function POST(req: Request) {
       date: body.date || new Date().toISOString().split("T")[0],
       name: body.name?.trim() || "Bakery Operating Expense",
       category: body.category || "Raw Materials",
-      amount: Number(body.amount || 0),
+      amount,
       notes: body.notes || "",
       created_at: new Date().toISOString(),
     };
 
-    // 1. Try relational table insert
+    // 1. Try relational table upsert (idempotent for offline sync retries)
     const { data: tableData, error: tableError } = await supa
       .from("b2b_expenses")
-      .insert(expensePayload)
+      .upsert(expensePayload, { onConflict: "id" })
       .select()
       .maybeSingle();
 
@@ -140,6 +148,73 @@ export async function POST(req: Request) {
     });
   } catch (err: any) {
     console.error("POST /api/b2b/expenses error:", err);
+    return NextResponse.json({ error: err?.message || "Internal server error" }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: Request) {
+  try {
+    const auth = await authenticateRequest(req, { requireAdmin: true });
+    if ("errorResponse" in auth) {
+      return auth.errorResponse;
+    }
+
+    const { user: caller, supa } = auth;
+    const { searchParams } = new URL(req.url);
+    const id = searchParams.get("id");
+    const requestedBizId = searchParams.get("business_id");
+
+    if (requestedBizId && requestedBizId !== "default" && requestedBizId !== caller.businessId) {
+      return NextResponse.json(
+        { error: "Forbidden: Cannot delete expenses of another business." },
+        { status: 403 }
+      );
+    }
+
+    if (!id) {
+      return NextResponse.json({ error: "Expense ID is required" }, { status: 400 });
+    }
+
+    const businessId = caller.businessId;
+
+    await supa
+      .from("b2b_expenses")
+      .delete()
+      .eq("id", id)
+      .eq("business_id", businessId);
+
+    const { data: biz } = await supa
+      .from("businesses")
+      .select("enabled_modules")
+      .eq("id", businessId)
+      .maybeSingle();
+
+    if (biz?.enabled_modules) {
+      const mods = biz.enabled_modules || {};
+      const b2bData = mods._b2b_data || {};
+      const b2cData = mods._b2c_data || {};
+      const nextB2BExpenses = Array.isArray(b2bData.expenses)
+        ? b2bData.expenses.filter((e: any) => e.id !== id)
+        : [];
+      const nextB2CExpenses = Array.isArray(b2cData.expenses)
+        ? b2cData.expenses.filter((e: any) => e.id !== id)
+        : [];
+
+      await supa
+        .from("businesses")
+        .update({
+          enabled_modules: {
+            ...mods,
+            _b2b_data: { ...b2bData, expenses: nextB2BExpenses },
+            _b2c_data: { ...b2cData, expenses: nextB2CExpenses },
+          },
+        })
+        .eq("id", businessId);
+    }
+
+    return NextResponse.json({ ok: true, id });
+  } catch (err: any) {
+    console.error("DELETE /api/b2b/expenses error:", err);
     return NextResponse.json({ error: err?.message || "Internal server error" }, { status: 500 });
   }
 }

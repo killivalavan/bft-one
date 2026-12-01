@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/lib/supabaseServer";
-import { checkRateLimit } from "@/lib/security/csrf";
+import { checkRateLimit, getTrustedClientIp, verifySameOriginCsrf } from "@/lib/security/csrf";
 import { validatePasswordPolicy } from "@/lib/utils/passwordPolicy";
 import { extractClientMetadata, logAuditEvent } from "@/lib/services/auditLogger";
 
@@ -38,13 +38,21 @@ export async function GET(request: Request) {
       used: Boolean(existing),
     });
   } catch {
-    return NextResponse.json({ valid: true, used: false });
+    return NextResponse.json({ valid: false, used: false });
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const ip = request.headers.get("x-forwarded-for") || "unknown";
+    const csrfCheck = verifySameOriginCsrf(request);
+    if (!csrfCheck.ok) {
+      return NextResponse.json(
+        { error: csrfCheck.reason || "Forbidden: Cross-origin request rejected.", code: "CSRF_ORIGIN_MISMATCH" },
+        { status: 403 }
+      );
+    }
+
+    const ip = getTrustedClientIp(request);
     const rate = checkRateLimit(`public_set_password:${ip}`, 10, 10 * 60_000);
     if (!rate.allowed) {
       return NextResponse.json(
@@ -111,6 +119,22 @@ export async function POST(request: Request) {
         { error: "This password setup link has already been used or has expired." },
         { status: 400 }
       );
+    }
+
+    const { data: targetProfile } = await adminSupa
+      .from("profiles")
+      .select("is_super_admin")
+      .eq("id", otpData.user.id)
+      .maybeSingle();
+
+    if (targetProfile?.is_super_admin) {
+      const superPolicy = validatePasswordPolicy(newPassword, "super_admin");
+      if (!superPolicy.valid) {
+        return NextResponse.json(
+          { error: superPolicy.errors[0] || "Password does not meet Super Admin security requirements." },
+          { status: 400 }
+        );
+      }
     }
 
     const { error: updateErr } = await adminSupa.auth.admin.updateUserById(otpData.user.id, {

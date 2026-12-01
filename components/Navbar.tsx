@@ -174,7 +174,6 @@ export default function Navbar({
                       </button>
 
                       <Link href="/" className="flex items-center gap-1.5 group shrink-0">
-                        <CounterCubMark size={17} className="text-[#2563EB]" />
                         <span className="font-extrabold text-lg tracking-tight leading-none text-[#0F172A] group-hover:text-[#2563EB] transition-colors">
                           Counter<span className="text-[#2563EB]">Cub</span>
                         </span>
@@ -205,7 +204,7 @@ export default function Navbar({
                     href={isSuperAdminView ? "/super-admin" : "/"}
                     className="flex items-center gap-2 group shrink-0"
                   >
-                    <CounterCubMark size={18} className={isSuperAdminView ? "text-[#3B82F6]" : "text-[#2563EB]"} />
+                    <CounterCubMark size={18} className={isSuperAdminView ? "hidden md:block text-[#3B82F6]" : "hidden md:block text-[#2563EB]"} />
                     <div className="flex flex-col justify-center min-w-0">
                       <span className="font-extrabold text-lg sm:text-xl tracking-tight leading-none">
                         {isSuperAdminView ? (

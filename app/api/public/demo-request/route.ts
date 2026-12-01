@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseServer";
-import { checkRateLimit, verifySameOriginCsrf } from "@/lib/security/csrf";
+import { checkRateLimit, getTrustedClientIp, verifySameOriginCsrf } from "@/lib/security/csrf";
 import { resolveRequestHostname } from "@/lib/tenant/hostnameResolver";
 import {
   checkUsageAndPriorityGate,
@@ -25,6 +25,7 @@ const ALLOWED_BUSINESS_TYPES = new Map<string, string>([
   ["retail", "Apparel, Electronics & Retail"],
   ["bakery", "Bakeries, Sweet Shops & Kitchens"],
   ["b2b", "B2B Wholesale & Distributors"],
+  ["b2c", "Water Cans, Home Food & Daily B2C Delivery"],
 ]);
 
 const PHONE_REGEX = /^[0-9+\-() ]{7,25}$/;
@@ -39,14 +40,7 @@ function sanitizeField(raw: unknown, maxLen: number): string {
 }
 
 function getClientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first.slice(0, 64);
-  }
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp.slice(0, 64);
-  return "unknown";
+  return getTrustedClientIp(request);
 }
 
 export async function POST(request: Request) {

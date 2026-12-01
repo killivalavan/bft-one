@@ -35,6 +35,7 @@ export async function POST(request: Request) {
       .select("id, email, business_id")
       .eq("business_id", businessId)
       .eq("is_admin", true)
+      .eq("is_super_admin", false)
       .order("created_at", { ascending: true })
       .limit(1)
       .maybeSingle();

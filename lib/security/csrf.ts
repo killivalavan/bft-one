@@ -16,6 +16,26 @@ export interface CsrfCheckResult {
 }
 
 /**
+ * Extracts the most trustworthy client IP from platform-appended headers
+ * (never trusting the leftmost client-spoofable X-Forwarded-For entry).
+ */
+export function getTrustedClientIp(request: Request): string {
+  const platformIp =
+    request.headers.get("x-vercel-forwarded-for")?.trim() ||
+    request.headers.get("cf-connecting-ip")?.trim() ||
+    request.headers.get("x-real-ip")?.trim();
+  if (platformIp) return platformIp.slice(0, 64);
+
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const parts = forwarded.split(",").map((p) => p.trim()).filter(Boolean);
+    const rightmost = parts[parts.length - 1];
+    if (rightmost) return rightmost.slice(0, 64);
+  }
+  return "unknown";
+}
+
+/**
  * Verifies that a mutating HTTP request originates from the same canonical
  * host and is not a cross-site or cross-tenant-subdomain forgery.
  */

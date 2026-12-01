@@ -26,14 +26,29 @@ export async function GET(request: NextRequest) {
     const jwtPayload = parseJwtPayload(token);
     const aal = jwtPayload?.aal === "aal2" ? "aal2" : "aal1";
 
-    const { data: profile, error } = await supa
+    let { data: profile, error } = await supa
       .from("profiles")
-      .select("id, email, full_name, is_admin, is_stock_manager, is_super_admin, business_id")
+      .select("id, email, full_name, is_admin, is_stock_manager, is_super_admin, business_id, status")
       .eq("id", userId)
       .maybeSingle();
 
+    if (error && error.message?.toLowerCase().includes("status")) {
+      const fallbackRes = await supa
+        .from("profiles")
+        .select("id, email, full_name, is_admin, is_stock_manager, is_super_admin, business_id")
+        .eq("id", userId)
+        .maybeSingle();
+      profile = fallbackRes.data as typeof profile;
+      error = fallbackRes.error;
+    }
+
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    const rawAccountStatus = String((profile as { status?: string | null } | null)?.status || "active").toLowerCase();
+    if (rawAccountStatus === "suspended" || rawAccountStatus === "disabled" || rawAccountStatus === "revoked") {
+      return NextResponse.json({ error: "Forbidden: Your user account is suspended or disabled." }, { status: 403 });
     }
 
     let homeBusiness: { id: string; name: string; slug: string; is_active: boolean } | null = null;
@@ -45,7 +60,20 @@ export async function GET(request: NextRequest) {
         .eq("id", profile.business_id)
         .maybeSingle();
       if (biz) {
-        fullBusiness = biz;
+        const rawMods = (biz.enabled_modules && typeof biz.enabled_modules === "object")
+          ? { ...(biz.enabled_modules as Record<string, unknown>) }
+          : {};
+        delete rawMods._b2b_data;
+        delete rawMods._b2b_clients;
+        delete rawMods._b2c_data;
+        delete rawMods._b2c_clients;
+        delete rawMods._invoices;
+        delete rawMods._smart_imports;
+
+        fullBusiness = {
+          ...biz,
+          enabled_modules: rawMods,
+        };
         homeBusiness = {
           id: biz.id,
           name: biz.name,

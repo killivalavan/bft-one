@@ -29,12 +29,14 @@ import {
   ShieldCheck,
   ShoppingBag,
   ShoppingCart,
+  Smartphone,
   Sparkles,
   Store,
   Truck,
   Users,
   X,
   Zap,
+  Droplets,
 } from "lucide-react";
 import { validateTenantSlug } from "@/lib/utils/slugValidator";
 import { getPlatformAdminUrl, getTenantUrl } from "@/lib/tenant/hostUrls";
@@ -79,7 +81,7 @@ type CounterCubLandingPageProps = {
   faqs?: LandingFaqItem[];
 };
 
-type HeroPreviewModeId = "cafe" | "pharmacy" | "b2b";
+type HeroPreviewModeId = "cafe" | "pharmacy" | "b2b" | "b2c";
 type PricingCurrencyCode = "INR" | "USD" | "AED" | "GBP" | "EUR";
 
 const ROTATING_PROBLEMS = [
@@ -219,6 +221,43 @@ const HERO_PREVIEW_MODES: Record<
       },
     ],
   },
+  b2c: {
+    id: "b2c",
+    tabLabel: "B2C Water & Home Food",
+    storeLabel: "AquaPure 20L & Tiffins",
+    greetingTitle: "Morning drops live",
+    greetingSub: "100% mobile-first route checklist, empty cans & pending dues.",
+    metrics: [
+      { label: "Drops done", value: "38/42", note: "4 flats left in Tower B", tone: "positive" },
+      { label: "Cash & UPI", value: "₹4,860", note: "↗ 100% mobile logged", tone: "positive" },
+      { label: "Empty cans out", value: "19", note: "Auto-tracked per flat", tone: "warning" },
+    ],
+    chartTitle: "Daily B2C collections",
+    chartTotal: "₹34,250",
+    bars: [44, 58, 66, 72, 68, 84, 79, 88, 92, 86, 91, 96],
+    activities: [
+      {
+        title: "Flat B-402 · 2 × 20L Water Can",
+        subtitle: "1 Empty returned · WhatsApp sent",
+        rightLabel: "₹80",
+        tone: "blue",
+        icon: "truck",
+      },
+      {
+        title: "Lunch Tiffin paused tomorrow",
+        subtitle: "Flat A-104 · 1-tap vacation",
+        tone: "green",
+        icon: "package",
+      },
+      {
+        title: "Advance wallet top-up",
+        subtitle: "UPI received · Priya S.",
+        rightLabel: "+₹500",
+        tone: "violet",
+        icon: "receipt",
+      },
+    ],
+  },
 };
 
 const INDUSTRIES = [
@@ -269,6 +308,14 @@ const INDUSTRIES = [
     badge: "Wholesale ERP",
     summary: "Daily client route dispatches, automated PDF ledgers, and 3D City.",
     bullets: ["Route Dispatch", "PDF Statements", "3D City Command"],
+  },
+  {
+    id: "b2c",
+    icon: Droplets,
+    name: "Water Cans, Home Food & Daily B2C",
+    badge: "Mobile B2C",
+    summary: "Smartphone-first daily drops, empty jar/tiffin ledger, and 1-tap WhatsApp UPI pending.",
+    bullets: ["1-Tap Route Drops", "Empty Can Ledger", "No Laptop Needed"],
   },
 ];
 
@@ -505,6 +552,7 @@ function DashboardPreview() {
               {key === "cafe" && <Coffee size={12} />}
               {key === "pharmacy" && <Pill size={12} />}
               {key === "b2b" && <Truck size={12} />}
+              {key === "b2c" && <Smartphone size={12} />}
               <span>{item.tabLabel}</span>
             </button>
           );
@@ -522,7 +570,7 @@ function DashboardPreview() {
           <div className="cc-dash-brand"><span className="cc-mini-mark">C</span><span>CounterCub</span></div>
           <div className="cc-dash-store"><Store size={12} /> <span className="cc-truncate">{mode.storeLabel}</span> <ChevronDown size={11} /></div>
           <div className="cc-dash-nav-item cc-active"><Gauge size={13} /> Overview</div>
-          <div className="cc-dash-nav-item"><Receipt size={13} /> {activeMode === "b2b" ? "Dispatch" : "POS Billing"}</div>
+          <div className="cc-dash-nav-item"><Receipt size={13} /> {activeMode === "b2b" ? "Dispatch" : activeMode === "b2c" ? "Today's Drops" : "POS Billing"}</div>
           <div className="cc-dash-nav-item"><Package size={13} /> Inventory</div>
           <div className="cc-dash-nav-item"><Users size={13} /> Staff &amp; GPS</div>
           <div className="cc-dash-nav-item"><BarChart3 size={13} /> Reports</div>
@@ -839,7 +887,7 @@ export function CounterCubLandingPage({
                   <span className="cc-blue-line">One POS for every counter.</span>
                 </h1>
                 <p className="cc-hero-copy">
-                  Built for <strong>cafes, pharmacies, supermarkets, bakeries, retail shops, and B2B wholesale</strong>. Handle GST/tax billing, WhatsApp receipts, inventory, GPS staff payroll, and wholesale dispatch in India and 36+ currencies.
+                  Built for <strong>cafes, pharmacies, supermarkets, retail shops, B2B wholesale, and mobile-only B2C vendors</strong> (water can suppliers, home food/tiffin &amp; daily delivery). Handle GST billing, WhatsApp UPI receipts, empty jar tracking, GPS staff payroll, and pending ledgers in India and 36+ currencies.
                 </p>
                 <div className="cc-hero-actions">
                   <button type="button" className="cc-primary-btn" onClick={() => scrollToDemoForm({ planName: "Free" })}>
@@ -1092,6 +1140,32 @@ export function CounterCubLandingPage({
                 </div>
               </div>
             </div>
+
+            <div className="cc-product-showcase">
+              <div className="cc-showcase-visual">
+                <div className="cc-showcase-window">
+                  <div className="cc-showcase-top"><span>B2C Mobile Route &amp; Empty Cans</span><span>100% Phone-First</span></div>
+                  <table className="cc-showcase-table">
+                    <thead><tr><th>HOUSEHOLD</th><th>DROP / CANS</th><th>STATUS</th><th>PENDING</th></tr></thead>
+                    <tbody>
+                      <tr><td>Flat B-402 · Priya S.</td><td>2 × 20L · 1 Back</td><td><span className="cc-showcase-pill">WhatsApp Sent</span></td><td>₹160</td></tr>
+                      <tr><td>Flat A-108 · Karthik</td><td>1 × Lunch Tiffin</td><td><span className="cc-showcase-pill">Adv Wallet</span></td><td>₹0</td></tr>
+                      <tr><td>Flat C-205 · Meena</td><td>2 × 20L · 2 Back</td><td><span className="cc-showcase-pill">Paid UPI</span></td><td>₹0</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div className="cc-showcase-copy">
+                <span className="cc-section-label">05 / B2C MOBILE HOME DELIVERY, EMPTY JARS &amp; PENDING</span>
+                <h3>Run your entire daily delivery business from a phone.</h3>
+                <p>Built specifically for small vendors without a laptop — water can suppliers, home chefs/tiffin services, and milk delivery. Complete apartment drops in 1 tap, track empty cans/dabbas per flat, manage advance wallets or monthly pending dues, and send UPI bills on WhatsApp.</p>
+                <div className="cc-check-list">
+                  <span><CheckCircle2 size={15} /> 1-tap morning route checklist grouped by apartment/area</span>
+                  <span><CheckCircle2 size={15} /> Automatic empty water can / steel tiffin return ledger</span>
+                  <span><CheckCircle2 size={15} /> Prepaid advance wallet, monthly pending &amp; 1-tap UPI WhatsApp</span>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -1099,8 +1173,8 @@ export function CounterCubLandingPage({
           <div className="cc-container">
             <div className="cc-section-heading">
               <div className="cc-section-label">FLEXIBLE FOR YOUR BUSINESS</div>
-              <h2>Two operating modes. <span>One CounterCub.</span></h2>
-              <p>Switch cleanly between counter retail/cafe operations and wholesale dispatch — or enable both inside the same store.</p>
+              <h2>Three operating modes. <span>One CounterCub.</span></h2>
+              <p>Run counter retail/cafe POS, B2B wholesale dispatch, or smartphone-first B2C home delivery — standalone or combined inside the same store.</p>
             </div>
             <div className="cc-mode-grid">
               <article className="cc-mode-card cc-mode-blue">
@@ -1140,6 +1214,30 @@ export function CounterCubLandingPage({
                   <i className="cc-city-building" />
                 </div>
                 <div style={{ fontSize: "9px", color: "#2563eb", fontWeight: 700, marginTop: 8 }}>Explore the interactive 3D business city</div>
+              </article>
+              <article className="cc-mode-card cc-mode-b2c">
+                <div className="cc-mode-top">
+                  <span className="cc-mode-number">MODE 03 · NEW</span>
+                  <span className="cc-mode-icon"><Smartphone size={19} /></span>
+                </div>
+                <h3>B2C Home Delivery &amp; Micro-Vendors</h3>
+                <p>100% smartphone-first mode for water can suppliers, home food/tiffin services &amp; daily essentials — no laptop required. Mark drops in 1 tap and track empty cans &amp; pending dues.</p>
+                <div className="cc-mode-tags">
+                  <span>100% Mobile-First</span>
+                  <span>Empty Can / Tiffin Tracker</span>
+                  <span>Daily Route Checklist</span>
+                  <span>Pending &amp; UPI WhatsApp</span>
+                </div>
+                <div className="cc-b2c-phone-preview" aria-label="Preview of the mobile-first B2C delivery screen">
+                  <div className="cc-b2c-phone-frame">
+                    <div className="cc-b2c-phone-bar"><span>Tower B · Today</span><b>38/42 Done</b></div>
+                    <div className="cc-b2c-phone-row">
+                      <div><strong>Flat B-402 · Priya</strong><small>2 × 20L Water Can · 1 Empty Back</small></div>
+                      <span className="cc-b2c-phone-btn">✓ Delivered</span>
+                    </div>
+                  </div>
+                </div>
+                <div style={{ fontSize: "9px", color: "#2563eb", fontWeight: 700, marginTop: 8 }}>Designed for one-handed phone use on delivery rounds</div>
               </article>
             </div>
           </div>
@@ -1505,7 +1603,7 @@ export function CounterCubLandingPage({
               <b>Solutions</b>
               <a href="#industries">Cafe &amp; Pharmacy POS</a>
               <a href="#features">Inventory &amp; AI Tools</a>
-              <a href="#modes">Baker &amp; B2B Modes</a>
+              <a href="#modes">POS, B2B &amp; B2C Modes</a>
               <a href="#global">India &amp; Global (36+ Currencies)</a>
             </div>
             <div className="cc-footer-col">
@@ -1524,7 +1622,7 @@ export function CounterCubLandingPage({
           </div>
           <div className="cc-footer-bottom">
             <span>© {new Date().getFullYear()} CounterCub. All rights reserved.</span>
-            <span>Cafe POS · Pharmacy Billing · Retail GST · B2B Wholesale OS</span>
+            <span>Cafe POS · Pharmacy Billing · Retail GST · B2B Wholesale · B2C Mobile Delivery OS</span>
           </div>
         </div>
       </footer>

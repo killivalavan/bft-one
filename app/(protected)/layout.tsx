@@ -99,10 +99,17 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
   }
 
   // 3. Store Admin route protection: Strictly block non-admins with Restricted Area screen
-  const isVisitingAdmin = pathname?.startsWith("/admin");
+  const isAdminOnlyPath = Boolean(
+    pathname?.startsWith("/admin") ||
+      pathname?.startsWith("/b2b/users") ||
+      pathname?.startsWith("/b2b/store") ||
+      pathname?.startsWith("/b2b/smart-import") ||
+      pathname?.startsWith("/b2b/support") ||
+      pathname?.startsWith("/smart-import")
+  );
   const isUserAdmin = Boolean(flags?.isAdmin || flags?.isSuperAdmin);
 
-  if (isVisitingAdmin && !isUserAdmin) {
+  if (isAdminOnlyPath && !isUserAdmin) {
     return (
       <div className="min-h-[75vh] flex items-center justify-center p-4 sm:p-6 bg-slate-50/60">
         <div className="w-full max-w-md bg-white border border-slate-200/90 rounded-3xl p-6 sm:p-8 shadow-xl text-center space-y-5 animate-in fade-in zoom-in-95 duration-200">

@@ -31,6 +31,7 @@ import {
   LocalOrderItem,
 } from "@/lib/offline/db";
 import { enqueueSyncOperation } from "@/lib/offline/syncEngine";
+import { getLocalUserId } from "@/lib/auth/clientAuth";
 
 // ==========================================
 // Types
@@ -611,7 +612,7 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ₹${(order.taxCents / 100).toFixed(
 
     setIsSubmitting(true);
     try {
-      const { data: { user } } = await supabaseClient.auth.getUser().catch(() => ({ data: { user: null } }));
+      const localUserId = await getLocalUserId();
       const bizId = (business?.id && business.id !== "default") ? business.id : null;
       if (!bizId) {
         toast({
@@ -627,7 +628,7 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ₹${(order.taxCents / 100).toFixed(
 
       const orderPayload: LocalOrder = {
         id: orderRecordId,
-        user_id: user?.id || null,
+        user_id: localUserId,
         total_cents: finalTotalCents,
         subtotal_cents: rawSubtotalCents,
         tax_cents: taxCents,
@@ -679,7 +680,7 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ₹${(order.taxCents / 100).toFixed(
       // 3. Enqueue idempotent synchronization mutations
       await enqueueSyncOperation({
         businessId: bizId,
-        userId: user?.id || null,
+        userId: localUserId,
         tableName: "orders",
         action: "INSERT",
         payload: {
@@ -701,7 +702,7 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ₹${(order.taxCents / 100).toFixed(
 
       await enqueueSyncOperation({
         businessId: bizId,
-        userId: user?.id || null,
+        userId: localUserId,
         tableName: "order_items",
         action: "INSERT",
         payload: rows,
@@ -709,7 +710,7 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ₹${(order.taxCents / 100).toFixed(
 
       await enqueueSyncOperation({
         businessId: bizId,
-        userId: user?.id || null,
+        userId: localUserId,
         tableName: "stock_adjust",
         action: "RPC",
         payload: {

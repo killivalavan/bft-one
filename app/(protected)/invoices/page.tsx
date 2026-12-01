@@ -363,24 +363,26 @@ export default function InvoicesPage() {
       localStorage.setItem(`bftone_pos_invoices_${bizId}`, JSON.stringify(updated));
     } catch {}
 
-    // Push to authoritative Supabase cloud API
-    try {
-      const headers = await getAuthHeaders({ "Content-Type": "application/json" });
-      for (const inv of updated) {
-        await fetch("/api/invoices", {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
-            ...inv,
-            source: "corporate",
-            business_id: bizId,
-          }),
-        }).catch((err) => {
-          console.warn("Direct invoice cloud push warning:", err);
-        });
+    // Push to authoritative Supabase cloud API only when online
+    if (typeof navigator === "undefined" || navigator.onLine) {
+      try {
+        const headers = await getAuthHeaders({ "Content-Type": "application/json" });
+        for (const inv of updated) {
+          await fetch("/api/invoices", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              ...inv,
+              source: "corporate",
+              business_id: bizId,
+            }),
+          }).catch((err) => {
+            console.warn("Direct invoice cloud push warning:", err);
+          });
+        }
+      } catch (apiErr) {
+        console.warn("Direct cloud persist failed, queued for background sync:", apiErr);
       }
-    } catch (apiErr) {
-      console.warn("Direct cloud persist failed, queued for background sync:", apiErr);
     }
 
     // Save to IndexedDB & queue sync mutations

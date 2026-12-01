@@ -120,16 +120,21 @@ export function SyncDetailsModal({ isOpen, onClose, onSyncNow }: SyncDetailsModa
     switch (tableName) {
       case "orders":
       case "order_items":
+      case "b2c_deliveries":
         return <ShoppingBag className="w-4 h-4 text-blue-600" />;
       case "daily_expenses":
       case "monthly_expenses":
+      case "b2c_payments":
+      case "b2c_expenses":
         return <Receipt className="w-4 h-4 text-amber-600" />;
       case "timesheets":
       case "leaves":
+      case "b2c_customers":
         return <UserCheck className="w-4 h-4 text-emerald-600" />;
       case "inventory_items":
       case "stock_ledger":
       case "purchase_orders":
+      case "b2c_products":
         return <Package className="w-4 h-4 text-purple-600" />;
       default:
         return <Layers className="w-4 h-4 text-slate-600" />;

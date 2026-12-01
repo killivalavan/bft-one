@@ -12,7 +12,7 @@ import {
   resolveBusinessByHostname,
   resolveImpersonationGrantFromRequest,
 } from "@/lib/data/serverDal";
-import { verifySameOriginCsrf } from "@/lib/security/csrf";
+import { verifySameOriginCsrf, getTrustedClientIp } from "@/lib/security/csrf";
 
 export interface AuthenticatedUser {
   id: string;
@@ -92,7 +92,7 @@ export async function authenticateRequest(
   request: Request,
   options: AuthenticateRequestOptions = {}
 ): Promise<AuthSuccess | AuthFailure> {
-  const ip = request.headers.get("x-forwarded-for") || "unknown";
+  const ip = getTrustedClientIp(request);
 
   if (!checkRateLimit(`ip_${ip}`, 120, 60000)) {
     return {
@@ -300,7 +300,7 @@ export async function authenticateRequest(
       id: userId,
       email: userEmail,
       isAdmin: authz.membership.isTenantAdmin,
-      isSuperAdmin,
+      isSuperAdmin: Boolean(isSuperAdmin && aal === "aal2"),
       isStockManager: authz.membership.isStockManager,
       businessId: authz.businessId,
       aal,

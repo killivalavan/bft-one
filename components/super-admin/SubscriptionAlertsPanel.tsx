@@ -467,9 +467,11 @@ export function SubscriptionAlertsPanel() {
                     </label>
                   )}
 
-                  <div
-                    className="border border-[#E2E8F0] rounded-xl p-3 bg-slate-50 max-h-64 overflow-y-auto"
-                    dangerouslySetInnerHTML={{ __html: previewData.html }}
+                  <iframe
+                    title="Subscription Alert Email Preview"
+                    sandbox=""
+                    srcDoc={previewData.html}
+                    className="w-full h-64 border border-[#E2E8F0] rounded-xl bg-white"
                   />
                 </div>
               ) : null}

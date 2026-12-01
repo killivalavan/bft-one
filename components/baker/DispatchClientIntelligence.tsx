@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { cn } from "@/lib/utils/cn";
 import {
   Package,
@@ -146,6 +146,14 @@ export default function DispatchClientIntelligence({
   // "columns" (Vertical Bar Chart) | "leaderboard" (Ranked Progress Cards) | "table" (Data Table)
   const [productsViewMode, setProductsViewMode] = useState<"columns" | "leaderboard" | "table">("columns");
   const [clientsViewMode, setClientsViewMode] = useState<"chart" | "table">("chart");
+  const [isCompactViewport, setIsCompactViewport] = useState(false);
+
+  useEffect(() => {
+    const syncViewport = () => setIsCompactViewport(window.innerWidth < 640);
+    syncViewport();
+    window.addEventListener("resize", syncViewport);
+    return () => window.removeEventListener("resize", syncViewport);
+  }, []);
 
   // =========================================================================
   // Executive Insights Calculations
@@ -198,22 +206,42 @@ export default function DispatchClientIntelligence({
     return productAnalytics.slice(0, productLimit);
   }, [productAnalytics, productLimit]);
 
-  const productBarSize = getDynamicBarSize(displayProducts.length);
-  const productAxisMaxLen = displayProducts.length <= 4 ? 26 : displayProducts.length <= 6 ? 20 : 14;
+  const rawProductBarSize = getDynamicBarSize(displayProducts.length);
+  const productBarSize = isCompactViewport
+    ? Math.min(rawProductBarSize, displayProducts.length > 5 ? 20 : 32)
+    : rawProductBarSize;
+  const productAxisMaxLen = isCompactViewport
+    ? 11
+    : displayProducts.length <= 4
+      ? 26
+      : displayProducts.length <= 6
+        ? 20
+        : 14;
 
   const [clientLimit, setClientLimit] = useState<number>(8);
   const displayClients = useMemo(() => {
     return clientAnalytics.slice(0, clientLimit);
   }, [clientAnalytics, clientLimit]);
-  const clientBarSize = displayClients.length <= 2 ? 40 : displayClients.length <= 4 ? 30 : displayClients.length <= 6 ? 24 : 18;
-  const clientAxisMaxLen = displayClients.length <= 4 ? 24 : 16;
+  const rawClientBarSize =
+    displayClients.length <= 2 ? 40 : displayClients.length <= 4 ? 30 : displayClients.length <= 6 ? 24 : 18;
+  const clientBarSize = isCompactViewport ? Math.min(rawClientBarSize, 16) : rawClientBarSize;
+  const clientAxisMaxLen = isCompactViewport ? 11 : displayClients.length <= 4 ? 24 : 16;
 
   const [matrixLimit, setMatrixLimit] = useState<number>(10);
   const displayMatrix = useMemo(() => {
     return matrixData.slice(0, matrixLimit);
   }, [matrixData, matrixLimit]);
-  const matrixBarSize = getDynamicBarSize(displayMatrix.length);
-  const matrixAxisMaxLen = displayMatrix.length <= 4 ? 26 : displayMatrix.length <= 6 ? 20 : 14;
+  const rawMatrixBarSize = getDynamicBarSize(displayMatrix.length);
+  const matrixBarSize = isCompactViewport
+    ? Math.min(rawMatrixBarSize, displayMatrix.length > 5 ? 20 : 32)
+    : rawMatrixBarSize;
+  const matrixAxisMaxLen = isCompactViewport
+    ? 11
+    : displayMatrix.length <= 4
+      ? 26
+      : displayMatrix.length <= 6
+        ? 20
+        : 14;
 
   return (
     <div className="relative bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden transition-all duration-200 hover:shadow-md">
@@ -247,7 +275,7 @@ export default function DispatchClientIntelligence({
 
           {/* Segmented Tab Switcher */}
           <div
-            className="flex items-center gap-1 p-1 bg-slate-100/90 rounded-2xl overflow-x-auto scrollbar-none w-full lg:w-auto border border-slate-200/60"
+            className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-slate-100/90 rounded-2xl w-full lg:w-auto border border-slate-200/60"
             role="tablist"
             aria-label="Intelligence Views"
           >
@@ -257,7 +285,7 @@ export default function DispatchClientIntelligence({
               aria-selected={activeChartTab === "products"}
               onClick={() => setActiveChartTab("products")}
               className={cn(
-                "flex-1 lg:flex-initial text-center px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap",
+                "sm:flex-1 lg:flex-initial h-8 text-center px-2.5 sm:px-3 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap",
                 activeChartTab === "products"
                   ? "bg-white text-blue-700 shadow-xs font-extrabold border border-slate-200/50"
                   : "text-slate-600 hover:text-slate-900"
@@ -273,7 +301,7 @@ export default function DispatchClientIntelligence({
               aria-selected={activeChartTab === "clients"}
               onClick={() => setActiveChartTab("clients")}
               className={cn(
-                "flex-1 lg:flex-initial text-center px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap",
+                "sm:flex-1 lg:flex-initial h-8 text-center px-2.5 sm:px-3 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap",
                 activeChartTab === "clients"
                   ? "bg-white text-indigo-700 shadow-xs font-extrabold border border-slate-200/50"
                   : "text-slate-600 hover:text-slate-900"
@@ -289,7 +317,7 @@ export default function DispatchClientIntelligence({
               aria-selected={activeChartTab === "matrix"}
               onClick={() => setActiveChartTab("matrix")}
               className={cn(
-                "flex-1 lg:flex-initial text-center px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap",
+                "sm:flex-1 lg:flex-initial h-8 text-center px-2.5 sm:px-3 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap",
                 activeChartTab === "matrix"
                   ? "bg-white text-teal-700 shadow-xs font-extrabold border border-slate-200/50"
                   : "text-slate-600 hover:text-slate-900"
@@ -305,7 +333,7 @@ export default function DispatchClientIntelligence({
               aria-selected={activeChartTab === "trend"}
               onClick={() => setActiveChartTab("trend")}
               className={cn(
-                "flex-1 lg:flex-initial text-center px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap",
+                "sm:flex-1 lg:flex-initial h-8 text-center px-2.5 sm:px-3 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap",
                 activeChartTab === "trend"
                   ? "bg-white text-emerald-700 shadow-xs font-extrabold border border-slate-200/50"
                   : "text-slate-600 hover:text-slate-900"
@@ -441,55 +469,57 @@ export default function DispatchClientIntelligence({
         {activeChartTab === "products" && (
           <div className="space-y-3.5 animate-in fade-in duration-200">
             {/* Sub-header Controls Bar */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+              <div className="flex items-center justify-between sm:justify-start gap-2 flex-wrap">
                 <span className="text-xs font-bold text-slate-600">
                   Ranked breakdown across delivery slips
                 </span>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200">
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap shrink-0">
                   {periodDateRanges.label}
                 </span>
               </div>
 
-              <div className="flex items-center gap-2 justify-between sm:justify-start w-full sm:w-auto">
+              <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto">
                 {/* Metric Switcher: Pieces vs Gross Revenue */}
-                <div className="inline-flex items-center gap-1 p-0.5 bg-slate-100 rounded-xl border border-slate-200/60">
+                <div className="inline-flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-xl border border-slate-200/60 shrink-0">
                   <button
                     type="button"
                     onClick={() => setProductMetric("units")}
                     className={cn(
-                      "flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer",
+                      "h-7 inline-flex items-center justify-center gap-1 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap",
                       productMetric === "units"
                         ? "bg-white text-blue-700 shadow-2xs font-black"
                         : "text-slate-600 hover:text-slate-900"
                     )}
                   >
-                    <Package size={12} className={productMetric === "units" ? "text-blue-600" : "text-slate-400"} />
-                    <span>Pieces (pcs)</span>
+                    <Package size={12} className={cn("shrink-0", productMetric === "units" ? "text-blue-600" : "text-slate-400")} />
+                    <span className="xs:hidden">Pieces</span>
+                    <span className="hidden xs:inline">Pieces (pcs)</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setProductMetric("revenue")}
                     className={cn(
-                      "flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer",
+                      "h-7 inline-flex items-center justify-center gap-1 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap",
                       productMetric === "revenue"
                         ? "bg-white text-emerald-700 shadow-2xs font-black"
                         : "text-slate-600 hover:text-slate-900"
                     )}
                   >
-                    <IndianRupee size={12} className={productMetric === "revenue" ? "text-emerald-600" : "text-slate-400"} />
-                    <span>Revenue (₹)</span>
+                    <IndianRupee size={12} className={cn("shrink-0", productMetric === "revenue" ? "text-emerald-600" : "text-slate-400")} />
+                    <span className="xs:hidden">Revenue</span>
+                    <span className="hidden xs:inline">Revenue (₹)</span>
                   </button>
                 </div>
 
                 {/* Dynamic Tower Count Selector when catalog has more products */}
                 {productAnalytics.length > 5 && (
-                  <div className="inline-flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-xl border border-slate-200/60 text-[10.5px] font-bold">
+                  <div className="inline-flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-xl border border-slate-200/60 text-[11px] font-bold shrink-0">
                     <button
                       type="button"
                       onClick={() => setProductLimit(5)}
                       className={cn(
-                        "px-2 py-1 rounded-lg transition-all cursor-pointer",
+                        "h-7 px-2.5 rounded-lg inline-flex items-center justify-center transition-all cursor-pointer whitespace-nowrap",
                         productLimit === 5
                           ? "bg-white text-blue-700 shadow-2xs font-black"
                           : "text-slate-600 hover:text-slate-900"
@@ -501,7 +531,7 @@ export default function DispatchClientIntelligence({
                       type="button"
                       onClick={() => setProductLimit(10)}
                       className={cn(
-                        "px-2 py-1 rounded-lg transition-all cursor-pointer",
+                        "h-7 px-2.5 rounded-lg inline-flex items-center justify-center transition-all cursor-pointer whitespace-nowrap",
                         productLimit === 10
                           ? "bg-white text-blue-700 shadow-2xs font-black"
                           : "text-slate-600 hover:text-slate-900"
@@ -514,7 +544,7 @@ export default function DispatchClientIntelligence({
                         type="button"
                         onClick={() => setProductLimit(productAnalytics.length)}
                         className={cn(
-                          "px-2 py-1 rounded-lg transition-all cursor-pointer",
+                          "h-7 px-2.5 rounded-lg inline-flex items-center justify-center transition-all cursor-pointer whitespace-nowrap",
                           productLimit > 10
                             ? "bg-white text-blue-700 shadow-2xs font-black"
                             : "text-slate-600 hover:text-slate-900"
@@ -527,13 +557,13 @@ export default function DispatchClientIntelligence({
                 )}
 
                 {/* View Mode Switcher: Columns vs Leaderboard vs Table */}
-                <div className="inline-flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-xl border border-slate-200/60">
+                <div className="inline-flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-xl border border-slate-200/60 shrink-0 ml-auto sm:ml-0">
                   <button
                     type="button"
                     onClick={() => setProductsViewMode("columns")}
                     title="Column Bar Chart"
                     className={cn(
-                      "p-1.5 rounded-lg text-slate-600 hover:text-blue-600 transition-all cursor-pointer",
+                      "h-7 w-7 rounded-lg inline-flex items-center justify-center text-slate-600 hover:text-blue-600 transition-all cursor-pointer shrink-0",
                       productsViewMode === "columns" && "bg-white text-blue-700 shadow-2xs"
                     )}
                   >
@@ -544,7 +574,7 @@ export default function DispatchClientIntelligence({
                     onClick={() => setProductsViewMode("leaderboard")}
                     title="Ranked Progress Leaderboard"
                     className={cn(
-                      "p-1.5 rounded-lg text-slate-600 hover:text-blue-600 transition-all cursor-pointer",
+                      "h-7 w-7 rounded-lg inline-flex items-center justify-center text-slate-600 hover:text-blue-600 transition-all cursor-pointer shrink-0",
                       productsViewMode === "leaderboard" && "bg-white text-blue-700 shadow-2xs"
                     )}
                   >
@@ -555,7 +585,7 @@ export default function DispatchClientIntelligence({
                     onClick={() => setProductsViewMode("table")}
                     title="Data Table View"
                     className={cn(
-                      "p-1.5 rounded-lg text-slate-600 hover:text-blue-600 transition-all cursor-pointer",
+                      "h-7 w-7 rounded-lg inline-flex items-center justify-center text-slate-600 hover:text-blue-600 transition-all cursor-pointer shrink-0",
                       productsViewMode === "table" && "bg-white text-blue-700 shadow-2xs"
                     )}
                   >
@@ -677,16 +707,21 @@ export default function DispatchClientIntelligence({
                           dataKey={productMetric === "units" ? "units" : "revenue"}
                           position="top"
                           offset={8}
-                          formatter={(val: any) =>
-                            productMetric === "revenue"
-                              ? `₹${Number(val).toLocaleString("en-IN")}`
-                              : `${val} pcs`
-                          }
+                          formatter={(val: any) => {
+                            const num = Number(val);
+                            if (productMetric === "revenue") {
+                              if (isCompactViewport && num >= 1000) {
+                                return `₹${(num / 1000).toFixed(1)}k`;
+                              }
+                              return `₹${num.toLocaleString("en-IN")}`;
+                            }
+                            return isCompactViewport && displayProducts.length > 4 ? `${val}` : `${val} pcs`;
+                          }}
                           fill="#334155"
                           fontSize={10.5}
                           fontWeight={700}
                         />
-                        {productAnalytics.slice(0, 7).map((entry, idx) => (
+                        {displayProducts.map((entry, idx) => (
                           <Cell
                             key={`cell-${idx}`}
                             fill={
@@ -762,7 +797,7 @@ export default function DispatchClientIntelligence({
                                   ? `₹${prod.revenue.toLocaleString("en-IN")}`
                                   : `${prod.units} pcs`}
                               </span>
-                              <span className="font-bold text-blue-600 bg-blue-50 px-1.5 py-0.2 rounded">
+                              <span className="font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded whitespace-nowrap">
                                 {sharePct}% share
                               </span>
                             </div>
@@ -876,12 +911,12 @@ export default function DispatchClientIntelligence({
 
               <div className="flex items-center gap-3 text-xs font-semibold justify-between sm:justify-start">
                 <div className="flex items-center gap-3">
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-gradient-to-r from-indigo-500 to-indigo-600 inline-block shadow-2xs" />
+                  <span className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-gradient-to-r from-indigo-500 to-indigo-600 inline-block shadow-2xs shrink-0" />
                     <span className="text-slate-600 font-bold text-[11px]">Billed</span>
                   </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-gradient-to-r from-rose-500 to-rose-600 inline-block shadow-2xs" />
+                  <span className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-gradient-to-r from-rose-500 to-rose-600 inline-block shadow-2xs shrink-0" />
                     <span className="text-rose-700 font-bold text-[11px]">Dues</span>
                   </span>
                 </div>
@@ -889,9 +924,9 @@ export default function DispatchClientIntelligence({
                 <button
                   type="button"
                   onClick={() => setClientsViewMode(clientsViewMode === "chart" ? "table" : "chart")}
-                  className="p-1 px-2.5 rounded-lg border border-slate-200 text-slate-600 hover:text-indigo-600 hover:bg-slate-50 transition-all text-[11px] font-bold flex items-center gap-1 cursor-pointer ml-1"
+                  className="h-7 px-2.5 rounded-lg border border-slate-200 text-slate-600 hover:text-indigo-600 hover:bg-slate-50 transition-all text-[11px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ml-1"
                 >
-                  <Table size={13} aria-hidden="true" />
+                  <Table size={13} className="shrink-0" aria-hidden="true" />
                   <span>{clientsViewMode === "chart" ? "Table" : "Chart"}</span>
                 </button>
               </div>
@@ -1070,7 +1105,7 @@ export default function DispatchClientIntelligence({
                   type="button"
                   onClick={() => setSelectedMatrixClient("all")}
                   className={cn(
-                    "px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap",
+                    "h-7 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center justify-center shrink-0 whitespace-nowrap",
                     selectedMatrixClient === "all"
                       ? "bg-slate-900 text-white shadow-xs font-extrabold"
                       : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -1084,7 +1119,7 @@ export default function DispatchClientIntelligence({
                     type="button"
                     onClick={() => setSelectedMatrixClient(name)}
                     className={cn(
-                      "px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap",
+                      "h-7 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center justify-center shrink-0 whitespace-nowrap",
                       selectedMatrixClient === name
                         ? "bg-teal-600 text-white shadow-xs font-extrabold"
                         : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -1170,7 +1205,9 @@ export default function DispatchClientIntelligence({
                         dataKey="units"
                         position="top"
                         offset={8}
-                        formatter={(v: any) => `${v} pcs`}
+                        formatter={(v: any) =>
+                          isCompactViewport && displayMatrix.length > 4 ? `${v}` : `${v} pcs`
+                        }
                         fill="#334155"
                         fontSize={10.5}
                         fontWeight={700}
@@ -1193,17 +1230,17 @@ export default function DispatchClientIntelligence({
         {/* ========================================================= */}
         {activeChartTab === "trend" && (
           <div className="space-y-3.5 animate-in fade-in duration-200">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <span className="text-xs font-bold text-slate-600">
                 Supply velocity and gross revenue billed across dispatch dates
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap shrink-0">
                 {peakTimelineDay && (
-                  <span className="text-[10.5px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 hidden sm:inline">
+                  <span className="text-[10.5px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 hidden sm:inline whitespace-nowrap shrink-0">
                     Peak: {peakTimelineDay.date} ({peakTimelineDay.units} pcs)
                   </span>
                 )}
-                <span className="text-[10.5px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200">
+                <span className="text-[10.5px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200 whitespace-nowrap shrink-0">
                   Dual: Revenue &amp; Pieces
                 </span>
               </div>

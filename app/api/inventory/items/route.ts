@@ -39,7 +39,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const auth = await authenticateRequest(req);
+    const auth = await authenticateRequest(req, { requiredPermission: "inventory:write" });
     if ("errorResponse" in auth) return auth.errorResponse;
 
     const { user, supa } = auth;
@@ -105,7 +105,7 @@ export async function POST(req: Request) {
 
 export async function PUT(req: Request) {
   try {
-    const auth = await authenticateRequest(req);
+    const auth = await authenticateRequest(req, { requiredPermission: "inventory:write" });
     if ("errorResponse" in auth) return auth.errorResponse;
 
     const { user, supa } = auth;
@@ -151,7 +151,7 @@ export async function PUT(req: Request) {
 
 export async function DELETE(req: Request) {
   try {
-    const auth = await authenticateRequest(req);
+    const auth = await authenticateRequest(req, { requiredPermission: "inventory:write" });
     if ("errorResponse" in auth) return auth.errorResponse;
 
     const { user, supa } = auth;

@@ -5,6 +5,7 @@ import { supabaseClient } from "@/lib/supabaseClient";
 import { useTenant } from "@/lib/context/TenantContext";
 import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/utils/cn";
+import { sanitizeCsvCell } from "@/lib/utils/csv";
 import {
   TrendingUp, Calendar, Search, ArrowRight,
   Receipt, ShoppingBag, Coffee, QrCode, Banknote, CreditCard,
@@ -563,9 +564,9 @@ export default function DailySalesPage() {
     const headers = ["Rank", "Product Name", "Category", "Unit Label", "Unit Price (INR)", "Quantity Sold", "Total Revenue (INR)", "Revenue Share %", "Distinct Bills Count"];
     const rows = itemizedSales.map(i => [
       i.rank,
-      `"${i.productName.replace(/"/g, '""')}"`,
-      `"${i.categoryName}"`,
-      `"${i.unitLabel}"`,
+      sanitizeCsvCell(i.productName),
+      sanitizeCsvCell(i.categoryName),
+      sanitizeCsvCell(i.unitLabel),
       (i.unitPriceCents / 100).toFixed(2),
       i.totalQty,
       (i.totalRevenueCents / 100).toFixed(2),

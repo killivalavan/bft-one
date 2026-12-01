@@ -315,7 +315,7 @@ export function B2BCityDashboard({
       ref={containerRef}
       className={cn(
         "relative isolate z-0 w-full overflow-hidden rounded-3xl border border-slate-200/90 bg-slate-900 shadow-sm",
-        isFullScreenPage ? "h-[calc(100vh-5.5rem)] min-h-[600px]" : "h-[560px] sm:h-[620px]"
+        isFullScreenPage ? "h-[calc(100vh-5.5rem)] min-h-[600px]" : "h-[500px] sm:h-[620px]"
       )}
     >
       {/* ================================================================= */}
@@ -358,7 +358,7 @@ export function B2BCityDashboard({
           <button
             type="button"
             onClick={() => setIsPlaying(true)}
-            className="group flex items-center gap-3 px-6 py-3.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-black text-sm shadow-2xl ring-4 ring-white/30 transition-all hover:scale-105 active:scale-95 cursor-pointer"
+            className="mx-3 max-w-[calc(100%-1.5rem)] group flex items-center gap-3 px-6 py-3.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-black text-sm shadow-2xl ring-4 ring-white/30 transition-all hover:scale-105 active:scale-95 cursor-pointer"
           >
             <span className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center">
               <Play size={16} className="fill-white text-white ml-0.5" />
@@ -424,7 +424,7 @@ export function B2BCityDashboard({
               {!isSimulating ? (!isInViewport ? "AUTO-PAUSED" : "PAUSED") : "LIVE"}
             </span>
             {!isInViewport && (
-              <span className="hidden sm:inline px-1.5 py-0.2 rounded-md bg-amber-50 text-amber-700 font-bold text-[9.5px] border border-amber-200">
+              <span className="hidden sm:inline px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-700 font-bold text-[9.5px] border border-amber-200">
                 Off-Screen
               </span>
             )}
@@ -597,7 +597,7 @@ export function B2BCityDashboard({
       {/* 3. FROSTED-GLASS LIVE STATS CARD OVERLAY (ON OBJECT CLICK)        */}
       {/* ================================================================= */}
       {activeSelectedPlacement && (
-        <div className="pointer-events-auto absolute top-20 right-3 sm:right-4 z-30 w-[calc(100%-1.5rem)] sm:w-88 rounded-3xl bg-white/88 backdrop-blur-xl border border-white/90 shadow-2xl p-4 sm:p-5 space-y-4 animate-in fade-in slide-in-from-right-4 duration-200">
+        <div className="pointer-events-auto absolute top-20 right-3 sm:right-4 z-40 w-[calc(100%-1.5rem)] sm:w-88 max-h-[calc(100%-5.75rem)] overflow-y-auto rounded-3xl bg-white/88 backdrop-blur-xl border border-white/90 shadow-2xl p-4 sm:p-5 space-y-4 animate-in fade-in slide-in-from-right-4 duration-200">
           {/* Card Header */}
           <div className="flex items-start justify-between gap-2.5 border-b border-slate-200/80 pb-3">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -716,13 +716,13 @@ export function B2BCityDashboard({
               <div className="flex items-center gap-2 pt-1">
                 <Link
                   href="/b2b/dispatch"
-                  className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold text-center transition"
+                  className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold text-center transition whitespace-nowrap"
                 >
                   + New Dispatch Slip
                 </Link>
                 <Link
                   href="/b2b/reports"
-                  className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition"
+                  className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition whitespace-nowrap shrink-0"
                 >
                   Reports →
                 </Link>
@@ -863,13 +863,13 @@ export function B2BCityDashboard({
               <div className="flex items-center gap-2 pt-1">
                 <Link
                   href="/b2b/payments"
-                  className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold text-center transition"
+                  className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold text-center transition whitespace-nowrap"
                 >
                   Record Payment
                 </Link>
                 <Link
                   href="/b2b/expenses"
-                  className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition"
+                  className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition whitespace-nowrap shrink-0"
                 >
                   Expenses →
                 </Link>
@@ -1054,22 +1054,22 @@ export function B2BCityDashboard({
               <div className="flex items-center gap-2 pt-1">
                 <Link
                   href={`/b2b/dispatch?client=${encodeURIComponent(activeSelectedPlacement.storeNode.name)}`}
-                  className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold text-center transition flex items-center justify-center gap-1.5"
+                  className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold text-center transition flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
-                  <Send size={12} />
+                  <Send size={12} className="shrink-0" />
                   <span>New Slip</span>
                 </Link>
                 {activeSelectedPlacement.storeNode.unpaidDues > 0 && (
                   <Link
                     href={`/b2b/payments?store=${encodeURIComponent(activeSelectedPlacement.storeNode.name)}`}
-                    className="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition"
+                    className="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition whitespace-nowrap shrink-0"
                   >
                     Collect Due
                   </Link>
                 )}
                 <Link
                   href="/b2b/customers"
-                  className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition"
+                  className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition whitespace-nowrap shrink-0"
                 >
                   Ledger
                 </Link>
@@ -1169,14 +1169,14 @@ export function B2BCityDashboard({
                   href={`/b2b/dispatch?client=${encodeURIComponent(
                     activeSelectedPlacement.topProductMeta?.storeName || ""
                   )}`}
-                  className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold text-center transition flex items-center justify-center gap-1.5"
+                  className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold text-center transition flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
-                  <Send size={12} />
+                  <Send size={12} className="shrink-0" />
                   <span>Dispatch More</span>
                 </Link>
                 <Link
                   href="/b2b/products"
-                  className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition"
+                  className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition whitespace-nowrap shrink-0"
                 >
                   Catalog Specs
                 </Link>
@@ -1195,7 +1195,7 @@ export function B2BCityDashboard({
           !isSceneReady && "opacity-0 invisible"
         )}
       >
-        <div className="pointer-events-auto inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-2xl bg-white/85 backdrop-blur-md border border-slate-200/80 shadow-xs text-[11px] font-bold text-slate-700">
+        <div className="pointer-events-auto inline-flex flex-nowrap sm:flex-wrap items-center gap-2 px-3 py-1.5 rounded-2xl bg-white/85 backdrop-blur-md border border-slate-200/80 shadow-xs text-[11px] font-bold text-slate-700 overflow-x-auto no-scrollbar max-w-full whitespace-nowrap">
           <button
             type="button"
             onClick={() => setFocusTargetId("building-hq")}

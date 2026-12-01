@@ -160,6 +160,12 @@ export async function PATCH(request: Request) {
     }
 
     const { user: caller, supa } = auth;
+    if (!caller.isAdmin && !caller.isSuperAdmin) {
+      return NextResponse.json(
+        { error: "Unauthorized. Only store administrators or Super Admins can update support tickets." },
+        { status: 403 }
+      );
+    }
     const body = await request.json().catch(() => ({}));
     const { ticketId, status, resolutionNotes } = body;
 

@@ -32,7 +32,7 @@ export async function POST(req: Request) {
   const startMs = Date.now();
 
   try {
-    const auth = await authenticateRequest(req);
+    const auth = await authenticateRequest(req, { requiredPermission: "imports:manage" });
     if ("errorResponse" in auth) {
       return auth.errorResponse;
     }
@@ -81,6 +81,12 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: "No staged records provided for import." },
         { status: 400 }
+      );
+    }
+    if (stagedRecords.length > 5000) {
+      return NextResponse.json(
+        { error: "Import batch exceeds the maximum 5,000 records per request." },
+        { status: 413 }
       );
     }
 

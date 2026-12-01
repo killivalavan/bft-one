@@ -733,10 +733,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   function isModuleEnabled(moduleName: string): boolean {
     if (!business?.enabled_modules) {
-      if (moduleName === "baker_mode" || moduleName === "b2b_bridge") return false;
+      if (moduleName === "baker_mode" || moduleName === "b2b_bridge" || moduleName === "b2c_mode") return false;
       return true;
     }
-    if (moduleName === "baker_mode" || moduleName === "b2b_bridge") {
+    if (moduleName === "baker_mode" || moduleName === "b2b_bridge" || moduleName === "b2c_mode") {
       return Boolean(business.enabled_modules[moduleName]);
     }
     return business.enabled_modules[moduleName] !== false;

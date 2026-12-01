@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   try {
-    const auth = await authenticateRequest(req);
+    const auth = await authenticateRequest(req, { requiredPermission: "imports:manage" });
     if ("errorResponse" in auth) {
       return auth.errorResponse;
     }

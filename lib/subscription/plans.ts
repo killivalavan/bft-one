@@ -350,11 +350,16 @@ export async function getTenantUsageCounts(
       b2bProducts = fallbackProducts.filter((p: any) => p?.is_active !== false).length;
     }
   }
+  const fallbackB2cProducts = bizRes.data?.enabled_modules?._b2c_data?.products;
+  const b2cFallbackCount =
+    b2bRes.error && Array.isArray(fallbackB2cProducts)
+      ? fallbackB2cProducts.filter((p: any) => p?.is_active !== false).length
+      : 0;
 
   return {
-    activeProducts: posProducts + b2bProducts,
+    activeProducts: posProducts + b2bProducts + b2cFallbackCount,
     posProducts,
-    b2bProducts,
+    b2bProducts: b2bProducts + b2cFallbackCount,
     employeeLogins: empRes.count || 0,
     adminLogins: adminRes.count || 0,
   };

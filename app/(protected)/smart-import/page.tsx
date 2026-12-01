@@ -10,6 +10,7 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { getAuthHeaders } from "@/lib/auth/clientAuth";
 import { useB2BWorkspace } from "@/lib/hooks/useB2BData";
 import { cn } from "@/lib/utils/cn";
+import { sanitizeCsvCell } from "@/lib/utils/csv";
 import {
   Sparkles,
   Upload,
@@ -734,7 +735,7 @@ export default function SmartImportPage() {
 
     let csv = "\uFEFFFile,Sheet,Row Number,Entity,Field,Severity,Code,Message,Original Value\n";
     for (const iss of allIssues) {
-      csv += `"${iss.fileName}","${iss.sheetName}",${iss.rowNumber},"${iss.entityType}","${iss.field}","${iss.severity}","${iss.code}","${iss.message.replace(/"/g, '""')}","${(iss.originalValue || "").replace(/"/g, '""')}"\n`;
+      csv += `${sanitizeCsvCell(iss.fileName)},${sanitizeCsvCell(iss.sheetName)},${iss.rowNumber},${sanitizeCsvCell(iss.entityType)},${sanitizeCsvCell(iss.field)},${sanitizeCsvCell(iss.severity)},${sanitizeCsvCell(iss.code)},${sanitizeCsvCell(iss.message)},${sanitizeCsvCell(iss.originalValue || "")}\n`;
     }
 
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });

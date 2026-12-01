@@ -85,7 +85,14 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+}
+
+.brandRow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
 }
 
 .wordmark {
@@ -208,7 +215,8 @@
   border-radius: 12px;
   border: 1px solid var(--lp-border);
   background: #ffffff;
-  font-size: 16px; /* >=16px avoids iOS zoom-on-focus */
+  font-size: 16px;
+  /* >=16px avoids iOS zoom-on-focus */
   color: var(--lp-text);
   outline: none;
   transition: border-color 150ms ease, box-shadow 150ms ease;
@@ -390,6 +398,7 @@
 
 /* Short screens (e.g. 360x640, landscape phones): tighter rhythm */
 @media (max-height: 640px) and (max-width: 1023px) {
+
   .panel,
   .inner {
     gap: 18px;
@@ -452,7 +461,8 @@
     flex: 1 1 46%;
     height: 100%;
     padding: 24px clamp(24px, 3.5vw, 56px);
-    overflow: hidden; /* No unwanted right-side scrolling in LV */
+    overflow: hidden;
+    /* No unwanted right-side scrolling in LV */
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -491,6 +501,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   .input,
   .submit,
   .toggle,

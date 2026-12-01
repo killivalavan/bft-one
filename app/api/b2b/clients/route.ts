@@ -307,7 +307,7 @@ export async function PUT(req: Request) {
 
 export async function DELETE(req: Request) {
   try {
-    const auth = await authenticateRequest(req);
+    const auth = await authenticateRequest(req, { requireAdmin: true });
     if ("errorResponse" in auth) {
       return auth.errorResponse;
     }

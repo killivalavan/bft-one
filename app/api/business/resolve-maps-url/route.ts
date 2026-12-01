@@ -71,18 +71,53 @@ export async function POST(request: Request) {
     }
 
     try {
-      const response = await fetch(targetUrl, {
-        redirect: "follow",
-        signal: AbortSignal.timeout(5000),
-        headers: {
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-          "Accept-Language": "en-US,en;q=0.9",
-        },
-      });
+      // Manual redirect loop so every intermediate hop is validated against the Google Maps allowlist (prevents redirect SSRF)
+      let currentUrl = targetUrl;
+      let response: Response | null = null;
+      for (let hop = 0; hop < 5; hop++) {
+        if (!isSafeGoogleMapsUrl(currentUrl)) {
+          return NextResponse.json(
+            { error: "Resolved URL redirected outside allowed Google Maps domains." },
+            { status: 400 }
+          );
+        }
 
-      const finalUrl = response.url;
+        response = await fetch(currentUrl, {
+          redirect: "manual",
+          signal: AbortSignal.timeout(5000),
+          headers: {
+            "User-Agent":
+              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+            Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+          },
+        });
+
+        if (response.status >= 300 && response.status < 400) {
+          const location = response.headers.get("location");
+          if (!location) break;
+          const nextUrl = new URL(location, currentUrl).toString();
+          if (!isSafeGoogleMapsUrl(nextUrl)) {
+            return NextResponse.json(
+              { error: "Resolved URL redirected outside allowed Google Maps domains." },
+              { status: 400 }
+            );
+          }
+          const parsedFromHop = parseCoordinatesInput(nextUrl);
+          if (parsedFromHop) {
+            return NextResponse.json({ success: true, ...parsedFromHop });
+          }
+          currentUrl = nextUrl;
+          continue;
+        }
+        break;
+      }
+
+      if (!response) {
+        return NextResponse.json({ error: "Could not resolve Google Maps link" }, { status: 422 });
+      }
+
+      const finalUrl = response.url || currentUrl;
       if (finalUrl) {
         if (!isSafeGoogleMapsUrl(finalUrl)) {
           return NextResponse.json(
@@ -97,9 +132,21 @@ export async function POST(request: Request) {
         }
       }
 
-      // 3. Inspect response HTML body (capped at 100KB to prevent memory exhaustion)
-      const rawText = await response.text();
-      const html = rawText.slice(0, 100000);
+      // 3. Stream-cap response HTML body at 100KB to prevent memory exhaustion
+      let html = "";
+      if (response.body) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        while (html.length < 100000) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          html += decoder.decode(value, { stream: true });
+        }
+        await reader.cancel().catch(() => {});
+        html = html.slice(0, 100000);
+      } else {
+        html = (await response.text()).slice(0, 100000);
+      }
 
       // Check meta tags or static map URLs
       // e.g. center=12.8439%2C80.2268 or center=12.8439,80.2268

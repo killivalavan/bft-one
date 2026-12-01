@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { checkRateLimit } from "@/lib/auth/serverAuth";
+import { getTrustedClientIp } from "@/lib/security/csrf";
 import { resolveRequestHostname } from "@/lib/tenant/hostnameResolver";
 
 /**
@@ -14,7 +15,7 @@ import { resolveRequestHostname } from "@/lib/tenant/hostnameResolver";
  * - Returns 403 when a `<tenant-slug>.countercub.com` workspace is suspended (`is_active === false`).
  */
 export async function GET(request: Request) {
-  const ip = request.headers.get("x-forwarded-for") || "unknown";
+  const ip = getTrustedClientIp(request);
   if (!checkRateLimit(`tenant_resolve_${ip}`, 60, 60000)) {
     return NextResponse.json(
       { error: "Too many requests.", code: "RATE_LIMITED" },
@@ -124,6 +125,7 @@ export async function GET(request: Request) {
       analytics: rawMods.analytics !== false,
       employees: rawMods.employees !== false,
       baker_mode: Boolean(rawMods.baker_mode),
+      b2c_mode: Boolean(rawMods.b2c_mode),
     };
 
     return NextResponse.json(

@@ -6,14 +6,17 @@ const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || "https://www.countercub.com"
 export const metadata: Metadata = {
   title: {
     absolute:
-      "CounterCub — POS Billing Software for Cafes, Pharmacies, Retail, Bakeries & B2B Wholesale",
+      "CounterCub — POS Billing, B2B Wholesale & Mobile B2C Delivery Software (Water Cans, Home Food & Retail)",
   },
   description:
-    "All-in-one cloud & offline POS billing, GST invoicing, inventory, recipe & stock control, GPS geofenced staff attendance, automated payroll, and B2B wholesale dispatch software for cafes, pharmacies, supermarkets, bakeries, retail shops, and distributors across India and 36+ global currencies.",
+    "All-in-one cloud & offline POS billing, GST invoicing, inventory, GPS staff payroll, B2B wholesale dispatch, and mobile-first B2C delivery software for water can suppliers, home food/tiffin services, cafes, pharmacies, supermarkets, and retail shops across India and 36+ global currencies.",
   keywords: [
     "POS billing software India",
     "cafe POS software India",
     "pharmacy billing software India",
+    "water can delivery billing app India",
+    "home food tiffin delivery pending ledger software",
+    "B2C daily delivery empty jar tracking app",
     "medical store billing software",
     "supermarket grocery kirana POS",
     "tea shop bakery billing software",
@@ -22,12 +25,8 @@ export const metadata: Metadata = {
     "staff geofence attendance payroll software India",
     "B2B wholesale dispatch ledger software",
     "cloud POS system",
-    "pharmacy and retail point of sale",
-    "restaurant and cafe POS software",
-    "bakery wholesale ERP",
     "offline PWA billing software",
     "multi-currency POS system",
-    "retail inventory and payroll software UAE UK USA Singapore Malaysia",
   ],
   alternates: {
     canonical: BASE_URL,
@@ -82,9 +81,14 @@ export const metadata: Metadata = {
 
 const SITE_FAQS: LandingFaqItem[] = [
   {
-    question: "Which businesses can use CounterCub POS & billing software?",
+    question: "Which businesses can use CounterCub POS, B2B & B2C software?",
     answer:
-      "CounterCub works for cafes, tea shops, bakeries, pharmacies and medical stores, supermarkets and kirana grocery stores, apparel/electronics/hardware retail shops, and B2B wholesale distributors or manufacturers.",
+      "CounterCub works for cafes, tea shops, bakeries, pharmacies, supermarkets, retail shops, B2B wholesale distributors, and small mobile-first B2C vendors like 20L water can suppliers, home food / tiffin services, and fresh milk delivery.",
+  },
+  {
+    question: "I run a water can supply or home food delivery business with only a smartphone — do I need a laptop?",
+    answer:
+      "No laptop or desktop is needed. CounterCub's B2C Mobile Mode is built 100% smartphone-first with big thumb buttons, a daily apartment/area route checklist, empty can/tiffin return tracking, prepaid advance wallet & monthly pending ledger, and 1-tap WhatsApp UPI bills.",
   },
   {
     question: "Can I generate GST or tax invoices and send bills on WhatsApp?",
@@ -167,6 +171,7 @@ const JSON_LD_GRAPH = {
         "AI Expense Inflation Advisor & AI Smart Excel/CSV Import",
         "Offline-First PWA Billing & IndexedDB Sync Engine",
         "B2B Wholesale Dispatch, Customer Ledgers & 3D Business City Dashboard",
+        "Mobile-First B2C Home Delivery Mode for Water Can Suppliers, Home Food & Tiffin Services with Empty Container & Pending Tracking",
       ],
       offers: [
         {

@@ -60,10 +60,10 @@ export function PresentStaffModal({ open, onClose, date }: PresentStaffModalProp
             if (profError) throw profError;
 
             // Filter out admins
-            const nonAdminProfiles = (profiles || []).filter(p => !p.is_admin && !p.email?.toLowerCase().includes("admin"));
+            const nonAdminProfiles = (profiles || []).filter(p => !p.is_admin);
             const adminUserIds = new Set(
                 (profiles || [])
-                    .filter(p => p.is_admin || p.email?.toLowerCase().includes("admin"))
+                    .filter(p => p.is_admin)
                     .map(p => p.id)
             );
 

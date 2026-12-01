@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/Toast";
+import { sanitizeCsvCell } from "@/lib/utils/csv";
 import {
   Globe, Plus, Shield, Users, CheckCircle, XCircle, ExternalLink,
   Loader2, Building2, Sliders, Lock, Sparkles, AlertTriangle, ArrowLeft,
@@ -13,7 +14,8 @@ import {
   Check, Edit3, Coffee, Receipt, CalendarCheck2, Boxes, Contact, Eye, EyeOff,
   ChevronRight, KeyRound, Sparkle, Store, BarChart3, Layers, Trash2, Download,
   MapPin, Clock, DollarSign, LayoutGrid, List, AlertOctagon, CheckSquare, ShieldAlert,
-  LifeBuoy, Bug, MessageSquare, Tag, Image as ImageIcon, Send, FileText, PackageCheck
+  LifeBuoy, Bug, MessageSquare, Tag, Image as ImageIcon, Send, FileText, PackageCheck, Smartphone,
+  Droplets, UtensilsCrossed, Milk
 } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/lib/utils/cn";
@@ -30,6 +32,7 @@ import {
   type SubscriptionRequest,
   type TenantSubscription,
 } from "@/lib/subscription/plans";
+import { B2C_VENDOR_PRESETS, type B2CVendorPresetKey } from "@/lib/services/b2cEngine";
 import { PlanConfigurationPanel } from "@/components/super-admin/PlanConfigurationPanel";
 import { SubscriptionManagementModal } from "@/components/super-admin/SubscriptionManagementModal";
 import { RenewalRequestsPanel } from "@/components/super-admin/RenewalRequestsPanel";
@@ -70,7 +73,7 @@ export interface ClientBusiness {
   geofence_lng?: number | null;
   geofence_radius_meters?: number;
   geofence_enabled?: boolean;
-  enabled_modules: Record<string, boolean>;
+  enabled_modules: Record<string, any>;
   created_at: string;
   total_sales?: number;
   total_expenses?: number;
@@ -120,12 +123,183 @@ const CORE_MODULE_DEFINITIONS = [
 
 const SPECIALIZED_MODULE_DEFINITIONS = [
   { key: "baker_mode", label: "B2B Supply & Wholesale", icon: PackageCheck, desc: "Enable wholesale supplier dispatches, product catalog & store ledgers" },
+  { key: "b2c_mode", label: "B2C Home Delivery & Micro-Vendor", icon: Smartphone, desc: "Mobile-first water can, home food/tiffin & daily customer delivery with empty jar & pending tracking" },
 ];
 
 const MODULE_DEFINITIONS = [
   ...CORE_MODULE_DEFINITIONS,
   ...SPECIALIZED_MODULE_DEFINITIONS,
 ];
+
+type B2CPresetSelection = B2CVendorPresetKey | "custom";
+
+function formatB2CModuleBadge(vendorPreset?: string | null): string {
+  if (vendorPreset === "water_can") return "B2C · Water";
+  if (vendorPreset === "home_food") return "B2C · Tiffin";
+  if (vendorPreset === "milk_daily") return "B2C · Milk";
+  return "B2C";
+}
+
+function B2CPresetSelectorPanel(props: {
+  selectedPreset: B2CPresetSelection;
+  onSelectPreset: (preset: B2CPresetSelection) => void;
+  isStandaloneB2C: boolean;
+  onToggleWorkspaceMode: (standalone: boolean) => void;
+  showSeedCheckbox?: boolean;
+  seedProducts?: boolean;
+  onToggleSeedProducts?: (checked: boolean) => void;
+}) {
+  const {
+    selectedPreset,
+    onSelectPreset,
+    isStandaloneB2C,
+    onToggleWorkspaceMode,
+    showSeedCheckbox = false,
+    seedProducts = false,
+    onToggleSeedProducts,
+  } = props;
+
+  return (
+    <div className="p-3.5 rounded-2xl border border-blue-200 bg-[#EFF6FF]/60 space-y-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <div className="text-xs font-black text-[#1E3A8A]">
+            B2C Business Type &amp; Starter Catalog
+          </div>
+          <p className="text-[11px] text-[#3B82F6]">
+            {showSeedCheckbox
+              ? "Configure the B2C business type and optionally load missing starter items."
+              : "Creates a B2C workspace pre-loaded with starter items and container tracking."}
+          </p>
+        </div>
+
+        <div className="inline-flex items-center p-0.5 rounded-xl bg-white border border-blue-200 shrink-0 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => onToggleWorkspaceMode(true)}
+            className={cn(
+              "px-2.5 py-1 rounded-lg text-[10px] font-extrabold transition cursor-pointer",
+              isStandaloneB2C ? "bg-[#2563EB] text-white shadow-xs" : "text-[#64748B] hover:text-[#0F172A]"
+            )}
+          >
+            Standalone B2C User
+          </button>
+          <button
+            type="button"
+            onClick={() => onToggleWorkspaceMode(false)}
+            className={cn(
+              "px-2.5 py-1 rounded-lg text-[10px] font-extrabold transition cursor-pointer",
+              !isStandaloneB2C ? "bg-[#2563EB] text-white shadow-xs" : "text-[#64748B] hover:text-[#0F172A]"
+            )}
+          >
+            POS + B2C Hybrid
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        {B2C_VENDOR_PRESETS.map((preset) => {
+          const PresetIcon =
+            preset.key === "water_can"
+              ? Droplets
+              : preset.key === "home_food"
+                ? UtensilsCrossed
+                : Milk;
+          const isSelected = selectedPreset === preset.key;
+          return (
+            <button
+              key={preset.key}
+              type="button"
+              onClick={() => onSelectPreset(preset.key)}
+              className={cn(
+                "p-2.5 rounded-xl border text-left transition-all flex items-start gap-2.5 cursor-pointer",
+                isSelected
+                  ? "bg-white border-[#2563EB] ring-2 ring-[#2563EB]/15 shadow-xs"
+                  : "bg-white/80 border-blue-100 hover:border-blue-300"
+              )}
+            >
+              <div
+                className={cn(
+                  "w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border",
+                  isSelected
+                    ? "bg-[#2563EB] text-white border-[#2563EB]"
+                    : "bg-[#EFF6FF] text-[#2563EB] border-blue-100"
+                )}
+              >
+                <PresetIcon size={15} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-extrabold text-[#0F172A] truncate">
+                    {preset.title}
+                  </span>
+                  {isSelected && (
+                    <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-[#DBEAFE] text-[#1E40AF] shrink-0">
+                      Selected
+                    </span>
+                  )}
+                </div>
+                <p className="text-[10px] text-[#64748B] mt-0.5 leading-snug">
+                  {preset.subtitle}
+                </p>
+                <div className="text-[10px] font-bold text-[#2563EB] mt-1">
+                  Pre-loads {preset.products.length} items · Tracks {preset.containerLabel}
+                </div>
+              </div>
+            </button>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={() => onSelectPreset("custom")}
+          className={cn(
+            "p-2.5 rounded-xl border text-left transition-all flex items-start gap-2.5 cursor-pointer",
+            selectedPreset === "custom"
+              ? "bg-white border-[#2563EB] ring-2 ring-[#2563EB]/15 shadow-xs"
+              : "bg-white/80 border-blue-100 hover:border-blue-300"
+          )}
+        >
+          <div
+            className={cn(
+              "w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border",
+              selectedPreset === "custom"
+                ? "bg-[#2563EB] text-white border-[#2563EB]"
+                : "bg-slate-100 text-slate-600 border-slate-200"
+            )}
+          >
+            <Sliders size={15} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-xs font-extrabold text-[#0F172A]">Custom / Empty Catalog</span>
+              {selectedPreset === "custom" && (
+                <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-[#DBEAFE] text-[#1E40AF] shrink-0">
+                  Selected
+                </span>
+              )}
+            </div>
+            <p className="text-[10px] text-[#64748B] mt-0.5 leading-snug">
+              Start with an empty catalog so items can be added manually later.
+            </p>
+          </div>
+        </button>
+      </div>
+
+      {showSeedCheckbox && selectedPreset !== "custom" && onToggleSeedProducts && (
+        <label className="flex items-center gap-2 text-xs font-semibold text-[#1E3A8A] bg-white/80 border border-blue-100 rounded-xl px-3 py-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={seedProducts}
+            onChange={(e) => onToggleSeedProducts(e.target.checked)}
+            className="rounded text-[#2563EB] focus:ring-[#2563EB] w-4 h-4 cursor-pointer"
+          />
+          <span>Pre-load starter items for selected preset (skips existing item names)</span>
+        </label>
+      )}
+    </div>
+  );
+}
 
 enum SuperAdminView {
   Loading,
@@ -178,7 +352,9 @@ export default function SuperAdminPage() {
     geofence_lng: string;
     geofence_radius_meters: number;
     geofence_enabled: boolean;
-    enabled_modules: Record<string, boolean>;
+    enabled_modules: Record<string, any>;
+    b2cVendorPreset: B2CVendorPresetKey | "custom";
+    seedB2cPresetProducts: boolean;
     newAdminPassword?: string;
   }>({
     name: "",
@@ -192,6 +368,8 @@ export default function SuperAdminPage() {
     geofence_radius_meters: 150,
     geofence_enabled: true,
     enabled_modules: {},
+    b2cVendorPreset: "water_can",
+    seedB2cPresetProducts: false,
     newAdminPassword: "",
   });
   const [isEditSubmitting, setIsEditSubmitting] = useState(false);
@@ -259,7 +437,9 @@ export default function SuperAdminPage() {
       contacts: true,
       b2b_bridge: false,
       baker_mode: false,
+      b2c_mode: false,
     } as Record<string, boolean>,
+    b2cVendorPreset: "water_can" as B2CVendorPresetKey | "custom",
   });
 
   function copyToClipboard(text: string, key: string, label: string) {
@@ -603,12 +783,12 @@ export default function SuperAdminPage() {
     ];
 
     const rows = businesses.map((b) => [
-      `"${b.name.replace(/"/g, '""')}"`,
-      `"${b.slug}"`,
+      sanitizeCsvCell(b.name),
+      sanitizeCsvCell(b.slug),
       b.is_active ? "Active" : "Suspended",
       b.plan_type.toUpperCase(),
       b.user_count,
-      `"${b.admin_email}"`,
+      sanitizeCsvCell(b.admin_email),
       b.total_sales || 0,
       b.total_expenses || 0,
       b.net_profit || 0,
@@ -1138,6 +1318,7 @@ export default function SuperAdminPage() {
             geofenceRadiusMeters: Number(formData.geofenceRadius) || 150,
             geofenceEnabled: formData.geofenceEnabled,
             enabledModules: formData.modules,
+            b2cVendorPreset: formData.modules.b2c_mode ? formData.b2cVendorPreset : undefined,
           }),
         });
 
@@ -1196,13 +1377,18 @@ export default function SuperAdminPage() {
         geofenceEnabled: true,
         modules: {
           billing: true,
+          invoices: true,
           sales: true,
           expenses: true,
           timesheet: true,
           stock: true,
           salary: true,
           contacts: true,
+          b2b_bridge: false,
+          baker_mode: false,
+          b2c_mode: false,
         },
+        b2cVendorPreset: "water_can",
       });
 
       await loadBusinessesData(true);
@@ -1220,6 +1406,14 @@ export default function SuperAdminPage() {
   function openEditModal(biz: ClientBusiness) {
     setEditingBiz(biz);
     setEditTab("profile");
+    const existingPreset = biz.enabled_modules?._b2c_data?.vendorPreset;
+    const resolvedEditPreset: B2CVendorPresetKey | "custom" =
+      existingPreset === "water_can" || existingPreset === "home_food" || existingPreset === "milk_daily"
+        ? existingPreset
+        : Boolean(biz.enabled_modules?.b2c_mode)
+          ? "custom"
+          : "water_can";
+
     setEditFormData({
       name: biz.name || "",
       slug: biz.slug || "",
@@ -1232,6 +1426,8 @@ export default function SuperAdminPage() {
       geofence_radius_meters: biz.geofence_radius_meters || 150,
       geofence_enabled: biz.geofence_enabled !== false,
       newAdminPassword: "",
+      b2cVendorPreset: resolvedEditPreset,
+      seedB2cPresetProducts: false,
       enabled_modules: {
         billing: biz.enabled_modules?.billing ?? true,
         invoices: biz.enabled_modules?.invoices ?? true,
@@ -1243,6 +1439,7 @@ export default function SuperAdminPage() {
         contacts: biz.enabled_modules?.contacts ?? true,
         b2b_bridge: Boolean(biz.enabled_modules?.b2b_bridge),
         baker_mode: Boolean(biz.enabled_modules?.baker_mode),
+        b2c_mode: Boolean(biz.enabled_modules?.b2c_mode),
         ...(biz.enabled_modules || {}),
       },
     });
@@ -1277,6 +1474,12 @@ export default function SuperAdminPage() {
           geofence_radius_meters: Number(editFormData.geofence_radius_meters) || 150,
           geofence_enabled: editFormData.geofence_enabled,
           enabled_modules: editFormData.enabled_modules,
+          b2cVendorPreset: editFormData.enabled_modules.b2c_mode
+            ? editFormData.b2cVendorPreset
+            : undefined,
+          seedB2cPresetProducts: Boolean(
+            editFormData.enabled_modules.b2c_mode && editFormData.seedB2cPresetProducts
+          ),
         }),
       });
 
@@ -2224,16 +2427,27 @@ export default function SuperAdminPage() {
 
                         {/* Active Modules */}
                         <td className="py-4 px-4">
-                          <div className="space-y-1">
+                          <div className="space-y-1.5">
                             <div className="flex items-center gap-1 text-xs font-bold text-[#0F172A]">
                               <Sliders size={13} className="text-[#2563EB]" />
                               <span>{enabledCount} / {totalModules} active</span>
                             </div>
-                            <div className="w-24 h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                              <div
-                                className="h-full bg-[#2563EB] rounded-full"
-                                style={{ width: `${(enabledCount / totalModules) * 100}%` }}
-                              />
+                            <div className="flex flex-wrap items-center gap-1">
+                              {biz.enabled_modules?.billing !== false && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200">
+                                  POS
+                                </span>
+                              )}
+                              {Boolean(biz.enabled_modules?.baker_mode) && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">
+                                  B2B
+                                </span>
+                              )}
+                              {Boolean(biz.enabled_modules?.b2c_mode) && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                  {formatB2CModuleBadge(biz.enabled_modules?._b2c_data?.vendorPreset)}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </td>
@@ -3015,6 +3229,119 @@ export default function SuperAdminPage() {
 
                 {/* Module Toggles */}
                 <div className="space-y-4 pt-2">
+                  {/* 1-Click Quick Setup Presets */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-[#0F172A] uppercase tracking-wider block">
+                        Quick Setup Preset
+                      </label>
+                      <span className="text-[10px] font-semibold text-[#64748B]">
+                        Auto-configures modules below
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            modules: {
+                              billing: true,
+                              invoices: true,
+                              sales: true,
+                              expenses: true,
+                              timesheet: true,
+                              stock: true,
+                              salary: true,
+                              contacts: true,
+                              b2b_bridge: false,
+                              baker_mode: false,
+                              b2c_mode: false,
+                            },
+                          }))
+                        }
+                        className={cn(
+                          "p-2.5 rounded-xl border text-left transition cursor-pointer",
+                          formData.modules.billing !== false && !formData.modules.baker_mode && !formData.modules.b2c_mode
+                            ? "border-[#2563EB] bg-[#EFF6FF]/60 ring-2 ring-[#2563EB]/15"
+                            : "border-[#E2E8F0] bg-white hover:border-[#2563EB]"
+                        )}
+                      >
+                        <div className="text-xs font-extrabold text-[#0F172A] flex items-center gap-1.5">
+                          <Coffee size={13} className="text-[#2563EB]" />
+                          Cafe / Retail POS
+                        </div>
+                        <p className="text-[10px] text-[#64748B] mt-0.5">Full counter POS, GST &amp; staff</p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            modules: {
+                              billing: false,
+                              invoices: true,
+                              sales: false,
+                              expenses: true,
+                              timesheet: false,
+                              stock: false,
+                              salary: false,
+                              contacts: true,
+                              b2b_bridge: true,
+                              baker_mode: true,
+                              b2c_mode: false,
+                            },
+                          }))
+                        }
+                        className={cn(
+                          "p-2.5 rounded-xl border text-left transition cursor-pointer",
+                          formData.modules.baker_mode && formData.modules.billing === false && !formData.modules.b2c_mode
+                            ? "border-amber-500 bg-amber-50/70 ring-2 ring-amber-500/15"
+                            : "border-[#E2E8F0] bg-white hover:border-amber-500"
+                        )}
+                      >
+                        <div className="text-xs font-extrabold text-[#0F172A] flex items-center gap-1.5">
+                          <PackageCheck size={13} className="text-amber-600" />
+                          Standalone B2B
+                        </div>
+                        <p className="text-[10px] text-[#64748B] mt-0.5">Wholesale dispatches &amp; ledgers</p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            modules: {
+                              billing: false,
+                              invoices: false,
+                              sales: false,
+                              expenses: true,
+                              timesheet: false,
+                              stock: false,
+                              salary: false,
+                              contacts: false,
+                              b2b_bridge: false,
+                              baker_mode: false,
+                              b2c_mode: true,
+                            },
+                          }))
+                        }
+                        className={cn(
+                          "p-2.5 rounded-xl border text-left transition cursor-pointer",
+                          formData.modules.b2c_mode && formData.modules.billing === false && !formData.modules.baker_mode
+                            ? "border-[#2563EB] bg-[#EFF6FF] ring-2 ring-[#2563EB]/20"
+                            : "border-blue-200 bg-[#EFF6FF]/60 hover:border-[#2563EB]"
+                        )}
+                      >
+                        <div className="text-xs font-extrabold text-[#1E3A8A] flex items-center gap-1.5">
+                          <Smartphone size={13} className="text-[#2563EB]" />
+                          Standalone B2C Mobile
+                        </div>
+                        <p className="text-[10px] text-[#2563EB] mt-0.5">Water cans, tiffin &amp; small vendors</p>
+                      </button>
+                    </div>
+                  </div>
+
                   <div className="space-y-2">
                     <label className="text-xs font-bold text-[#0F172A] uppercase tracking-wider block">
                       Enabled Feature Modules
@@ -3065,54 +3392,118 @@ export default function SuperAdminPage() {
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
                       <label className="text-xs font-bold text-[#0F172A] uppercase tracking-wider block">
-                        Industry Mode
+                        Industry Modes (B2B &amp; B2C)
                       </label>
                       <span className="text-[10px] font-semibold text-[#64748B]">
-                        Select at most one vertical
+                        Enable standalone or multi-mode
                       </span>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-1.5 border border-amber-200/80 rounded-2xl bg-amber-50/30">
                       {SPECIALIZED_MODULE_DEFINITIONS.map((m) => {
                         const Icon = m.icon;
                         const isChecked = Boolean(formData.modules[m.key]);
+                        const isB2C = m.key === "b2c_mode";
                         return (
                           <button
                             key={m.key}
                             type="button"
-                            onClick={() =>
-                              setFormData((prev) => {
-                                const nextVal = !Boolean(prev.modules[m.key]);
-                                const updated: Record<string, boolean> = { ...prev.modules };
-                                for (const spec of SPECIALIZED_MODULE_DEFINITIONS) {
-                                  updated[spec.key] = spec.key === m.key ? nextVal : false;
-                                }
-                                if (m.key === "baker_mode") {
-                                  updated.b2b_bridge = nextVal;
-                                }
-                                return { ...prev, modules: updated };
-                              })
-                            }
+                              onClick={() =>
+                                setFormData((prev) => {
+                                  const nextVal = !Boolean(prev.modules[m.key]);
+                                  const updated: Record<string, boolean> = {
+                                    ...prev.modules,
+                                    [m.key]: nextVal,
+                                  };
+                                  if (m.key === "baker_mode") {
+                                    updated.b2b_bridge = nextVal;
+                                  }
+                                  if (m.key === "b2c_mode" && nextVal) {
+                                    updated.billing = false;
+                                    updated.invoices = false;
+                                    updated.sales = false;
+                                    updated.expenses = true;
+                                    updated.timesheet = false;
+                                    updated.stock = false;
+                                    updated.salary = false;
+                                    updated.contacts = false;
+                                    updated.baker_mode = false;
+                                    updated.b2b_bridge = false;
+                                  } else if (m.key === "b2c_mode" && !nextVal && !updated.baker_mode) {
+                                    updated.billing = true;
+                                    updated.invoices = true;
+                                    updated.sales = true;
+                                    updated.expenses = true;
+                                    updated.timesheet = true;
+                                    updated.stock = true;
+                                    updated.salary = true;
+                                    updated.contacts = true;
+                                  }
+                                  return { ...prev, modules: updated };
+                                })
+                              }
                             className={cn(
                               "flex items-center gap-2.5 p-2.5 rounded-xl border transition-all cursor-pointer text-xs text-left",
                               isChecked
-                                ? "bg-white border-amber-400 shadow-xs text-[#0F172A]"
+                                ? isB2C
+                                  ? "bg-[#EFF6FF] border-[#2563EB] shadow-xs text-[#0F172A]"
+                                  : "bg-white border-amber-400 shadow-xs text-[#0F172A]"
                                 : "bg-white/60 border-transparent text-[#64748B]"
                             )}
                           >
                             <span
                               className={cn(
                                 "w-4 h-4 rounded-full border flex items-center justify-center shrink-0",
-                                isChecked ? "border-amber-600 bg-amber-600" : "border-slate-300 bg-white"
+                                isChecked
+                                  ? isB2C
+                                    ? "border-[#2563EB] bg-[#2563EB]"
+                                    : "border-amber-600 bg-amber-600"
+                                  : "border-slate-300 bg-white"
                               )}
                             >
                               {isChecked && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
                             </span>
-                            <Icon size={16} className={isChecked ? "text-amber-600" : "text-[#94A3B8]"} />
+                            <Icon
+                              size={16}
+                              className={
+                                isChecked
+                                  ? isB2C
+                                    ? "text-[#2563EB]"
+                                    : "text-amber-600"
+                                  : "text-[#94A3B8]"
+                              }
+                            />
                             <span className="font-semibold">{m.label}</span>
                           </button>
                         );
                       })}
                     </div>
+
+                    {Boolean(formData.modules.b2c_mode) && (
+                      <B2CPresetSelectorPanel
+                        selectedPreset={formData.b2cVendorPreset}
+                        onSelectPreset={(preset) =>
+                          setFormData((prev) => ({ ...prev, b2cVendorPreset: preset }))
+                        }
+                        isStandaloneB2C={formData.modules.billing === false}
+                        onToggleWorkspaceMode={(standalone) =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            modules: {
+                              ...prev.modules,
+                              billing: !standalone,
+                              invoices: !standalone,
+                              sales: !standalone,
+                              expenses: true,
+                              timesheet: !standalone,
+                              stock: !standalone,
+                              salary: !standalone,
+                              contacts: !standalone,
+                              b2c_mode: true,
+                            },
+                          }))
+                        }
+                      />
+                    )}
                   </div>
                 </div>
               </div>
@@ -3274,7 +3665,7 @@ export default function SuperAdminPage() {
                   <p className="text-xs text-[#64748B] font-medium">
                     Enabling or disabling a module immediately adds or hides it from the client shop's navigation bar and mobile layout.
                   </p>
-                  <div className="space-y-4 max-h-72 overflow-y-auto p-1">
+                  <div className="space-y-4 max-h-[420px] overflow-y-auto p-1">
                     <div>
                       <div className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider mb-2">
                         Core Store Modules
@@ -3335,42 +3726,58 @@ export default function SuperAdminPage() {
                     <div>
                       <div className="flex items-center justify-between mb-2">
                         <div className="text-[11px] font-bold text-amber-700 uppercase tracking-wider">
-                          Industry Mode
+                          Industry Modes (B2B &amp; B2C)
                         </div>
                         <span className="text-[10px] font-semibold text-[#64748B]">
-                          Single-select vertical
+                          Toggle independently or combine with POS
                         </span>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {SPECIALIZED_MODULE_DEFINITIONS.map((m) => {
                           const Icon = m.icon;
                           const isEnabled = Boolean(editFormData.enabled_modules[m.key]);
+                          const isB2C = m.key === "b2c_mode";
                           return (
                             <div
                               key={m.key}
                               onClick={() =>
                                 setEditFormData((prev) => {
                                   const nextVal = !isEnabled;
-                                  const updated: Record<string, boolean> = { ...prev.enabled_modules };
-                                  for (const spec of SPECIALIZED_MODULE_DEFINITIONS) {
-                                    updated[spec.key] = spec.key === m.key ? nextVal : false;
-                                  }
+                                  const updated: Record<string, any> = {
+                                    ...prev.enabled_modules,
+                                    [m.key]: nextVal,
+                                  };
                                   if (m.key === "baker_mode") {
                                     updated.b2b_bridge = nextVal;
                                   }
-                                  return { ...prev, enabled_modules: updated };
+                                  const shouldAutoSeed =
+                                    m.key === "b2c_mode" &&
+                                    nextVal &&
+                                    !Boolean(editingBiz?.enabled_modules?.b2c_mode) &&
+                                    prev.b2cVendorPreset !== "custom";
+                                  return {
+                                    ...prev,
+                                    enabled_modules: updated,
+                                    ...(shouldAutoSeed ? { seedB2cPresetProducts: true } : {}),
+                                  };
                                 })
                               }
                               className={cn(
                                 "flex items-start gap-3 p-3 rounded-2xl border transition-all cursor-pointer",
                                 isEnabled
-                                  ? "bg-amber-50 border-amber-400 shadow-xs"
+                                  ? isB2C
+                                    ? "bg-[#EFF6FF] border-[#2563EB]/60 shadow-xs"
+                                    : "bg-amber-50 border-amber-400 shadow-xs"
                                   : "bg-slate-50 border-[#E2E8F0] text-[#64748B] opacity-60"
                               )}
                             >
                               <div className={cn(
                                 "p-2 rounded-xl shrink-0 mt-0.5",
-                                isEnabled ? "bg-amber-600 text-white" : "bg-slate-200 text-slate-500"
+                                isEnabled
+                                  ? isB2C
+                                    ? "bg-[#2563EB] text-white"
+                                    : "bg-amber-600 text-white"
+                                  : "bg-slate-200 text-slate-500"
                               )}>
                                 <Icon size={16} />
                               </div>
@@ -3379,7 +3786,11 @@ export default function SuperAdminPage() {
                                   <h4 className="font-extrabold text-xs text-[#0F172A]">{m.label}</h4>
                                   <span className={cn(
                                     "text-[10px] font-bold px-1.5 py-0.5 rounded",
-                                    isEnabled ? "bg-amber-200 text-amber-900" : "bg-slate-200 text-slate-600"
+                                    isEnabled
+                                      ? isB2C
+                                        ? "bg-[#DBEAFE] text-[#1E40AF]"
+                                        : "bg-amber-200 text-amber-900"
+                                      : "bg-slate-200 text-slate-600"
                                   )}>
                                     {isEnabled ? "ON" : "OFF"}
                                   </span>
@@ -3390,6 +3801,50 @@ export default function SuperAdminPage() {
                           );
                         })}
                       </div>
+
+                      {Boolean(editFormData.enabled_modules.b2c_mode) && (
+                        <div className="mt-3">
+                          <B2CPresetSelectorPanel
+                            selectedPreset={editFormData.b2cVendorPreset}
+                            onSelectPreset={(preset) => {
+                              const currentSavedPreset =
+                                editingBiz?.enabled_modules?._b2c_data?.vendorPreset || null;
+                              setEditFormData((prev) => ({
+                                ...prev,
+                                b2cVendorPreset: preset,
+                                seedB2cPresetProducts:
+                                  preset !== "custom" && preset !== currentSavedPreset,
+                              }));
+                            }}
+                            isStandaloneB2C={editFormData.enabled_modules.billing === false}
+                            onToggleWorkspaceMode={(standalone) =>
+                              setEditFormData((prev) => ({
+                                ...prev,
+                                enabled_modules: {
+                                  ...prev.enabled_modules,
+                                  billing: !standalone,
+                                  invoices: !standalone,
+                                  sales: !standalone,
+                                  expenses: true,
+                                  timesheet: !standalone,
+                                  stock: !standalone,
+                                  salary: !standalone,
+                                  contacts: !standalone,
+                                  b2c_mode: true,
+                                },
+                              }))
+                            }
+                            showSeedCheckbox
+                            seedProducts={editFormData.seedB2cPresetProducts}
+                            onToggleSeedProducts={(checked) =>
+                              setEditFormData((prev) => ({
+                                ...prev,
+                                seedB2cPresetProducts: checked,
+                              }))
+                            }
+                          />
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

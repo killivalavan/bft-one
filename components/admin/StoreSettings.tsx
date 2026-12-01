@@ -5,23 +5,20 @@ import { supabaseClient } from "@/lib/supabaseClient";
 import { useTenant, isValidCustomLogo, isValidCustomSig } from "@/lib/context/TenantContext";
 import { getAuthHeaders } from "@/lib/auth/clientAuth";
 import { useToast } from "@/components/ui/Toast";
-import { Card, CardContent, CardHeader } from "@/components/ui/Card";
-import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { ImageCropperModal } from "@/components/ui/ImageCropperModal";
 import {
   Store, Image as ImageIcon, Save,
-  Phone, MapPin, Receipt, Upload, RefreshCw,
-  FileSignature, Building2, CheckCircle2, Crop,
+  Phone, MapPin, Receipt, RefreshCw,
+  FileSignature, Building2, Crop,
   Navigation, Crosshair, ExternalLink, ShieldCheck, LocateFixed,
-  ClipboardPaste, Check, Loader2, CreditCard, CalendarCheck2
+  ClipboardPaste, Check, Loader2, CreditCard, CalendarCheck2, Copy
 } from "lucide-react";
 import { saveShopGeofence, parseCoordinatesInput, metersBetween } from "@/lib/geofence";
 import { useProfile } from "@/lib/hooks/useProfile";
 import { formatCafeName } from "@/lib/utils/bakerUtils";
 import { cn } from "@/lib/utils/cn";
 import { getBusinessStoreId } from "@/lib/utils/storeIdGenerator";
-import { Copy } from "lucide-react";
 
 export function StoreSettings() {
   const { business, refreshBusiness, isModuleEnabled } = useTenant();
@@ -449,9 +446,10 @@ export function StoreSettings() {
     if (!parsed && (raw.startsWith("http://") || raw.startsWith("https://") || raw.includes("goo.gl") || raw.includes("maps"))) {
       setSavingLocation(true);
       try {
+        const headers = await getAuthHeaders();
         const res = await fetch("/api/business/resolve-maps-url", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers,
           body: JSON.stringify({ url: raw }),
         });
         const data = await res.json();
@@ -679,59 +677,56 @@ export function StoreSettings() {
   }
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
-      <Card className="border border-slate-200 shadow-sm rounded-2xl overflow-hidden bg-white">
-        <CardHeader className="bg-slate-50 border-b border-slate-200 p-6">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#EFF6FF] text-[#2563EB] border border-[#2563EB]/20 flex items-center justify-center font-bold shadow-xs shrink-0">
-              <Store className="w-5 h-5 shrink-0" />
+    <div className="max-w-4xl mx-auto">
+      <form onSubmit={saveSettings} className="space-y-4 sm:space-y-5">
+        {/* Card 1: Brand Assets (Logo & Signature) */}
+        <section className="bg-white rounded-2xl border border-[#E2E8F0] shadow-2xs overflow-hidden">
+          <div className="px-4 py-3.5 sm:px-5 border-b border-slate-100 flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[#2563EB] flex items-center justify-center shrink-0">
+              <ImageIcon className="w-4 h-4" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-bold text-slate-900">Store Profile, Logo &amp; Signature</h2>
-              <p className="text-xs text-slate-500">
-                Manage your store branding, official address, and authorised signature for PDF invoices
+              <h2 className="text-sm font-extrabold text-[#0F172A] truncate">Brand Assets</h2>
+              <p className="text-xs text-[#64748B] truncate">
+                Logo &amp; authorised signature for bills and PDFs
               </p>
             </div>
           </div>
-        </CardHeader>
 
-        <CardContent className="p-6">
-          <form onSubmit={saveSettings} className="space-y-6">
-            {/* 1. Shop Logo Section */}
-            <div className="p-5 rounded-2xl bg-zinc-50 border border-zinc-200/80 flex flex-col sm:flex-row items-center gap-6">
-              {/* Logo Preview */}
-              <div className="relative w-28 h-28 rounded-2xl bg-white border-2 border-dashed border-zinc-300 flex items-center justify-center overflow-hidden shadow-xs shrink-0 group">
+          <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {/* Shop Logo */}
+            <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] flex items-start gap-3.5">
+              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-white border border-[#E2E8F0] flex items-center justify-center overflow-hidden shadow-2xs shrink-0">
                 {logoUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={logoUrl.startsWith("/dummy-logo.svg") ? `/dummy-logo.svg?v=5` : logoUrl}
+                    src={logoUrl.startsWith("/dummy-logo.svg") ? "/dummy-logo.svg?v=6" : logoUrl}
                     alt="Store Logo"
-                    className="w-full h-full object-contain p-2"
+                    className="w-full h-full object-contain p-1.5"
                   />
                 ) : (
-                  <div className="text-center p-2">
-                    <ImageIcon className="w-8 h-8 text-zinc-300 mx-auto mb-1" />
-                    <span className="text-[10px] text-zinc-400 font-semibold">No Logo</span>
+                  <div className="text-center p-1">
+                    <ImageIcon className="w-6 h-6 text-slate-300 mx-auto mb-0.5" aria-hidden="true" />
+                    <span className="text-[10px] text-slate-400 font-semibold block">No Logo</span>
                   </div>
                 )}
               </div>
 
-              {/* Logo Controls */}
-              <div className="flex-1 space-y-3 min-w-0 text-center sm:text-left">
-                <div>
-                  <h4 className="text-sm font-bold text-zinc-900 flex items-center gap-1.5 justify-center sm:justify-start">
-                    <span>Shop Logo</span>
-                    <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-md">Fixed 1:1 Square Crop</span>
-                  </h4>
-                  <p className="text-xs text-zinc-500 mt-0.5">
-                    Strict image format only (PNG, JPG, WEBP). Selecting an image opens the cropper to frame the logo.
-                  </p>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <h3 className="text-sm font-extrabold text-[#0F172A]">Shop Logo</h3>
+                  <span className="bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] text-[10px] font-bold px-1.5 py-0.5 rounded whitespace-nowrap">
+                    1:1 Square
+                  </span>
                 </div>
+                <p className="text-[11px] text-[#64748B] mt-0.5">
+                  PNG, JPG or WEBP · Max 5MB
+                </p>
 
-                <div className="flex flex-wrap items-center gap-2 justify-center sm:justify-start">
-                  <label className="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-zinc-100 text-zinc-700 text-xs font-bold rounded-xl border border-zinc-300 shadow-2xs transition-all">
-                    <Crop className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Select &amp; Crop Logo</span>
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  <label className="h-8 px-3 rounded-lg bg-white hover:bg-slate-50 border border-[#E2E8F0] text-[#0F172A] text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer transition">
+                    <Crop className="w-3.5 h-3.5 text-[#2563EB]" aria-hidden="true" />
+                    <span>Upload &amp; Crop</span>
                     <input
                       type="file"
                       accept="image/png, image/jpeg, image/jpg, image/webp"
@@ -778,54 +773,47 @@ export function StoreSettings() {
                         } catch {}
                       }
                     }}
-                    className="px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 rounded-xl transition-colors cursor-pointer"
+                    className="h-8 px-2.5 rounded-lg text-xs font-semibold text-[#64748B] hover:text-[#0F172A] hover:bg-slate-200/60 transition cursor-pointer"
                   >
-                    Reset to Default Logo
+                    Reset
                   </button>
                 </div>
               </div>
             </div>
 
-            {/* 2. Authorised Signature Section */}
-            <div className="p-5 rounded-2xl bg-indigo-50/60 border border-indigo-100 flex flex-col sm:flex-row items-center gap-6">
-              {/* Signature Preview */}
-              <div className="relative w-28 h-28 rounded-2xl bg-white border-2 border-dashed border-indigo-200 flex items-center justify-center overflow-hidden shadow-xs shrink-0 group">
+            {/* Authorised Signature */}
+            <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] flex items-start gap-3.5">
+              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-white border border-[#E2E8F0] flex items-center justify-center overflow-hidden shadow-2xs shrink-0">
                 {signatureUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={signatureUrl}
                     alt="Authorised Signature"
-                    className="w-full h-full object-contain p-2"
+                    className="w-full h-full object-contain p-1.5"
                   />
                 ) : (
-                  <div className="text-center p-2">
-                    <FileSignature className="w-6 h-6 text-indigo-300 mx-auto mb-1" />
-                    <span className="text-[10px] text-zinc-400 font-semibold">No Signature</span>
+                  <div className="text-center p-1">
+                    <FileSignature className="w-6 h-6 text-slate-300 mx-auto mb-0.5" aria-hidden="true" />
+                    <span className="text-[10px] text-slate-400 font-semibold block">No Sign</span>
                   </div>
                 )}
               </div>
 
-              {/* Signature Controls */}
-              <div className="flex-1 space-y-3 min-w-0 text-center sm:text-left">
-                <div>
-                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5 sm:gap-2">
-                    <h4 className="text-sm font-bold text-indigo-950 flex items-center gap-1.5">
-                      <FileSignature className="w-4 h-4 text-indigo-600 shrink-0" />
-                      <span>Authorised Signature / Stamp</span>
-                    </h4>
-                    <span className="text-[10px] bg-indigo-100 text-indigo-800 font-bold px-2 py-0.5 rounded-md whitespace-nowrap">
-                      Square / Rectangle Crop
-                    </span>
-                  </div>
-                  <p className="text-xs text-zinc-500 mt-1">
-                    Strict image format only (PNG, JPG, WEBP). Selecting an image opens the cropper to frame your signature.
-                  </p>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <h3 className="text-sm font-extrabold text-[#0F172A]">Signature / Stamp</h3>
+                  <span className="bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] text-[10px] font-bold px-1.5 py-0.5 rounded whitespace-nowrap">
+                    1:1 Crop
+                  </span>
                 </div>
+                <p className="text-[11px] text-[#64748B] mt-0.5">
+                  Appears on tax invoices &amp; ledger PDFs
+                </p>
 
-                <div className="flex flex-wrap items-center gap-2 justify-center sm:justify-start">
-                  <label className="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-zinc-100 text-zinc-700 text-xs font-bold rounded-xl border border-zinc-300 shadow-2xs transition-all">
-                    <Crop className="w-3.5 h-3.5 text-indigo-600" />
-                    <span>Select &amp; Crop Signature</span>
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  <label className="h-8 px-3 rounded-lg bg-white hover:bg-slate-50 border border-[#E2E8F0] text-[#0F172A] text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer transition">
+                    <Crop className="w-3.5 h-3.5 text-[#2563EB]" aria-hidden="true" />
+                    <span>Upload &amp; Crop</span>
                     <input
                       type="file"
                       accept="image/png, image/jpeg, image/jpg, image/webp"
@@ -872,514 +860,558 @@ export function StoreSettings() {
                         } catch {}
                       }
                     }}
-                    className="px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 rounded-xl transition-colors cursor-pointer"
+                    className="h-8 px-2.5 rounded-lg text-xs font-semibold text-[#64748B] hover:text-[#0F172A] hover:bg-slate-200/60 transition cursor-pointer"
                   >
-                    Use Default Signature
+                    Reset
                   </button>
                 </div>
               </div>
             </div>
+          </div>
+        </section>
 
-            {/* 3. Store Information & Billed By Details */}
-            <div className="space-y-4">
-              <h4 className="text-xs font-bold text-zinc-900 uppercase tracking-wider flex items-center gap-1.5 flex-wrap">
-                <Building2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>Store &amp; Billing Information</span>
-                <span className="text-[10px] font-semibold text-zinc-400 normal-case whitespace-nowrap">(Billed by)</span>
-              </h4>
-              {storeReferenceId && (
-                <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200/80 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="px-2.5 py-1.5 rounded-lg bg-blue-600 text-white font-mono text-xs font-extrabold tracking-wider shadow-2xs shrink-0">
-                      {storeReferenceId}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-900">Store Reference ID</div>
-                      <div className="text-[11px] text-slate-600">
-                        Employee Login IDs for this store start with{" "}
-                        <span className="font-mono font-bold text-blue-700 bg-blue-100/80 px-1.5 py-0.5 rounded">{employeePrefix}</span>{" "}
-                        (e.g. <span className="font-mono">{employeePrefix}10121997</span>)
-                      </div>
+        {/* Card 2: Store & Billing Details */}
+        <section className="bg-white rounded-2xl border border-[#E2E8F0] shadow-2xs overflow-hidden">
+          <div className="px-4 py-3.5 sm:px-5 border-b border-slate-100 flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[#2563EB] flex items-center justify-center shrink-0">
+              <Building2 className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-extrabold text-[#0F172A] truncate">
+                Store &amp; Billing Information
+              </h2>
+              <p className="text-xs text-[#64748B] truncate">
+                Shown on customer bills, slips &amp; WhatsApp reminders
+              </p>
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-5 space-y-4">
+            {storeReferenceId && (
+              <div className="p-3 rounded-xl bg-[#EFF6FF]/65 border border-[#BFDBFE] flex items-center justify-between gap-2.5 flex-wrap">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="bg-[#2563EB] text-white font-mono text-xs font-extrabold px-2.5 py-1 rounded-lg shadow-2xs shrink-0">
+                    {storeReferenceId}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-[#0F172A]">Store Reference ID</div>
+                    <div className="text-[11px] text-[#64748B]">
+                      Staff IDs start with{" "}
+                      <span className="font-mono font-bold text-[#1D4ED8]">{employeePrefix}</span>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(storeReferenceId);
-                      toast({ title: "Store ID Copied", description: `${storeReferenceId} copied to clipboard.`, variant: "success" });
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold shadow-2xs transition-colors cursor-pointer shrink-0"
-                  >
-                    <Copy size={13} />
-                    <span>Copy ID</span>
-                  </button>
                 </div>
-              )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(storeReferenceId);
+                    toast({ title: "Store ID Copied", description: `${storeReferenceId} copied to clipboard.`, variant: "success" });
+                  }}
+                  className="h-8 px-2.5 rounded-lg bg-white hover:bg-blue-50 text-[#1D4ED8] border border-[#BFDBFE] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer"
+                >
+                  <Copy size={13} aria-hidden="true" />
+                  <span>Copy ID</span>
+                </button>
+              </div>
+            )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <label className="text-xs font-bold text-zinc-700 flex items-center gap-1.5">
-                      <Store className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span>Store / Business Name</span>
-                    </label>
-                    {!isSuperAdmin ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200 shadow-2xs whitespace-nowrap">
-                        🔒 Locked by Admin
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">
-                        👑 Super Admin Editable
-                      </span>
-                    )}
-                  </div>
-                  <Input
-                    required
-                    disabled={!isSuperAdmin}
-                    placeholder="e.g. Royal Baker"
-                    value={formatCafeName(name)}
-                    onChange={(e) => setName(e.target.value)}
-                    className={cn(
-                      "bg-white text-xs h-10 font-bold",
-                      !isSuperAdmin && "bg-slate-100/90 text-slate-700 border-slate-200 cursor-not-allowed select-none opacity-90"
-                    )}
-                  />
-                  {!isSuperAdmin && (
-                    <p className="text-[11px] text-slate-500 font-medium">
-                      Store identity is locked to your licensed CounterCub ID. To update your registered store name, contact CounterCub Super Admin.
-                    </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="store-profile-name"
+                    className="text-xs font-bold text-[#0F172A] flex items-center gap-1.5"
+                  >
+                    <Store className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
+                    <span>Store / Business Name</span>
+                  </label>
+                  {!isSuperAdmin ? (
+                    <span className="bg-slate-100 text-[#64748B] border border-[#E2E8F0] text-[10px] font-bold px-2 py-0.5 rounded-md whitespace-nowrap">
+                      Locked
+                    </span>
+                  ) : (
+                    <span className="bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] text-[10px] font-bold px-2 py-0.5 rounded-md whitespace-nowrap">
+                      Editable
+                    </span>
                   )}
                 </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-zinc-700 flex items-center gap-1.5">
-                    <Phone className="w-3.5 h-3.5 text-emerald-600" /> Store Phone Number
-                  </label>
-                  <Input
-                    placeholder="e.g. +91 98765 43210"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    className="bg-white text-xs h-10"
-                  />
-                </div>
+                <Input
+                  id="store-profile-name"
+                  required
+                  disabled={!isSuperAdmin}
+                  placeholder="e.g. Royal Baker"
+                  value={formatCafeName(name)}
+                  onChange={(e) => setName(e.target.value)}
+                  className={cn(
+                    "font-bold placeholder:text-[13px]",
+                    !isSuperAdmin && "bg-slate-100/90 text-slate-700 border-slate-200 cursor-not-allowed select-none"
+                  )}
+                />
+                {!isSuperAdmin && (
+                  <p className="text-[11px] text-[#64748B]">
+                    Locked to your licensed CounterCub ID. Contact Super Admin to rename.
+                  </p>
+                )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-zinc-700 flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 text-emerald-600" /> Official Store Address
-                  </label>
-                  <textarea
-                    rows={3}
-                    placeholder="e.g. 255, Rajiv Gandhi Salai (OMR), Navalur, Chennai, Tamil Nadu, India - 600130"
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-zinc-200 focus:border-emerald-600 outline-none text-xs text-zinc-900 bg-white"
-                  />
-                </div>
-
-                <div className="space-y-3">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-zinc-700 flex items-center gap-1.5">
-                      <Receipt className="w-3.5 h-3.5 text-emerald-600" /> Store GSTIN / Tax ID
-                    </label>
-                    <Input
-                      placeholder="e.g. 33AAAAA0000A1Z5 (Optional)"
-                      value={gstin}
-                      onChange={(e) => setGstin(e.target.value)}
-                      className="bg-white text-xs h-10"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-zinc-700 flex items-center gap-1.5">
-                      <CreditCard className="w-3.5 h-3.5 text-blue-600" /> Store UPI ID (Settlements &amp; Reminders)
-                    </label>
-                    <Input
-                      placeholder="e.g. royalbaker@okaxis or 9876543210@upi"
-                      value={upiId}
-                      onChange={(e) => setUpiId(e.target.value)}
-                      className="bg-white text-xs h-10 font-mono"
-                    />
-                    <p className="text-[11px] text-zinc-500 font-medium">
-                      Used automatically in WhatsApp collection reminders, delivery slips, and customer statements.
-                    </p>
-                  </div>
-                </div>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="store-profile-phone"
+                  className="text-xs font-bold text-[#0F172A] flex items-center gap-1.5"
+                >
+                  <Phone className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
+                  <span>Store Phone Number</span>
+                </label>
+                <Input
+                  id="store-profile-phone"
+                  type="tel"
+                  placeholder="e.g. +91 98765 43210"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="placeholder:text-[13px]"
+                />
               </div>
             </div>
 
-            {/* 4. Store Physical Location & Attendance Geofence */}
-            <div className="p-5 rounded-2xl bg-sky-50/50 border border-sky-100/90 space-y-5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center font-bold shrink-0">
-                    <Navigation className="w-5 h-5 text-sky-600" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h4 className="text-sm font-bold text-slate-900">Store Physical Location &amp; Geofence</h4>
-                      <span className={cn(
-                        "text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1",
-                        timesheetEnabled ? "bg-sky-100 text-sky-800" : "bg-slate-200 text-slate-600"
-                      )}>
-                        <LocateFixed className="w-3 h-3 text-sky-600" /> {timesheetEnabled ? "Timesheet Active" : "Timesheet Inactive"}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="store-profile-upi"
+                  className="text-xs font-bold text-[#0F172A] flex items-center gap-1.5"
+                >
+                  <CreditCard className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
+                  <span>Store UPI ID</span>
+                </label>
+                <Input
+                  id="store-profile-upi"
+                  placeholder="e.g. royalbaker@okaxis"
+                  value={upiId}
+                  onChange={(e) => setUpiId(e.target.value)}
+                  className="font-mono placeholder:font-sans placeholder:text-[13px]"
+                />
+                <p className="text-[11px] text-[#64748B]">
+                  Auto-included in WhatsApp collection links &amp; PDF statements.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="store-profile-gstin"
+                  className="text-xs font-bold text-[#0F172A] flex items-center gap-1.5"
+                >
+                  <Receipt className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
+                  <span>Store GSTIN / Tax ID</span>
+                </label>
+                <Input
+                  id="store-profile-gstin"
+                  placeholder="e.g. 33AAAAA0000A1Z5 (Optional)"
+                  value={gstin}
+                  onChange={(e) => setGstin(e.target.value)}
+                  className="placeholder:text-[13px]"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="store-profile-address"
+                className="text-xs font-bold text-[#0F172A] flex items-center gap-1.5"
+              >
+                <MapPin className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
+                <span>Official Store Address</span>
+              </label>
+              <textarea
+                id="store-profile-address"
+                rows={2}
+                placeholder="e.g. 255, Rajiv Gandhi Salai (OMR), Navalur, Chennai - 600130"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] bg-white text-base sm:text-sm text-[#0F172A] placeholder:text-[13px] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] transition shadow-2xs"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Card 3: Location & Attendance Geofence */}
+        <section className="bg-white rounded-2xl border border-[#E2E8F0] shadow-2xs overflow-hidden">
+          <div className="px-4 py-3.5 sm:px-5 border-b border-slate-100 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1 flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[#2563EB] flex items-center justify-center shrink-0">
+                <Navigation className="w-4 h-4" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm font-extrabold text-[#0F172A] truncate">
+                  Store Location &amp; Geofence
+                </h2>
+                <p className="text-xs text-[#64748B] truncate">
+                  GPS attendance verification for staff timesheets
+                </p>
+              </div>
+            </div>
+
+            <div className="shrink-0 flex items-center gap-2">
+              <span
+                className={cn(
+                  "text-[10.5px] font-bold px-2 py-0.5 rounded-md border",
+                  timesheetEnabled
+                    ? "bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]"
+                    : "bg-slate-100 text-[#64748B] border-[#E2E8F0]"
+                )}
+              >
+                {timesheetEnabled ? "Active" : "Off"}
+              </span>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  aria-label="Enable Timesheet Attendance"
+                  checked={timesheetEnabled}
+                  onChange={(e) => handleToggleTimesheet(e.target.checked)}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#2563EB]" />
+              </label>
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-5 space-y-4">
+            {!timesheetEnabled ? (
+              <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-center space-y-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-[#2563EB] mx-auto flex items-center justify-center">
+                  <CalendarCheck2 className="w-4 h-4" aria-hidden="true" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-xs font-extrabold text-[#0F172A]">
+                    Timesheet Attendance is turned off
+                  </p>
+                  <p className="text-[11px] text-[#64748B] max-w-md mx-auto">
+                    Turn on Timesheet to enable staff GPS check-ins and configure your store&apos;s geofence pin.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleToggleTimesheet(true)}
+                  className="h-9 px-4 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer inline-flex items-center gap-1.5 transition"
+                >
+                  <CalendarCheck2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Turn On Timesheet</span>
+                </button>
+              </div>
+            ) : (
+              <>
+                {/* GPS Actions Box */}
+                <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <div className="text-[#64748B] min-w-0 truncate">
+                      Coordinates:{" "}
+                      <span className="font-mono font-bold text-[#0F172A]">
+                        {geofenceLat && geofenceLng
+                          ? `${Number(geofenceLat).toFixed(4)}, ${Number(geofenceLng).toFixed(4)}`
+                          : "Not set"}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Exact GPS location of your shop. Used to verify employee presence before allowing timesheet attendance check-in.
-                    </p>
+                    <span className="bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] text-[10.5px] font-extrabold px-2 py-0.5 rounded-md shrink-0">
+                      {geofenceRadius}m
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 xs:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleDetectShopLocation}
+                      disabled={detectingLocation || savingLocation}
+                      className="h-9 px-3 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer disabled:opacity-60"
+                    >
+                      {detectingLocation ? (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+                          <span>Detecting GPS...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Crosshair className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>Get Current Location</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const numLat = Number(geofenceLat);
+                        const numLng = Number(geofenceLng);
+                        if (isNaN(numLat) || isNaN(numLng)) {
+                          toast({
+                            title: "Invalid coordinates",
+                            description: "Please enter valid numeric latitude and longitude",
+                            variant: "error",
+                          });
+                          return;
+                        }
+                        saveLocationDirectly(numLat, numLng, Number(geofenceRadius) || 150, geofenceEnabled);
+                      }}
+                      disabled={savingLocation || detectingLocation}
+                      className="h-9 px-3 rounded-xl bg-white hover:bg-slate-50 border border-[#E2E8F0] text-[#0F172A] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer disabled:opacity-60"
+                    >
+                      {savingLocation ? (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0 text-[#2563EB]" aria-hidden="true" />
+                          <span>Saving...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Save className="w-3.5 h-3.5 shrink-0 text-[#2563EB]" aria-hidden="true" />
+                          <span>Save Location</span>
+                        </>
+                      )}
+                    </button>
                   </div>
                 </div>
 
-                {/* Master Timesheet Module Toggle */}
-                <div className="flex items-center gap-3 shrink-0">
-                  <label className="relative inline-flex items-center cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={timesheetEnabled}
-                      onChange={(e) => handleToggleTimesheet(e.target.checked)}
-                      className="sr-only peer"
+                {/* Quick Paste from Google Maps */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="store-geofence-paste"
+                    className="text-xs font-bold text-[#0F172A] flex items-center gap-1.5"
+                  >
+                    <ClipboardPaste className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
+                    <span>Quick Paste Google Maps Link or Coordinates</span>
+                  </label>
+                  <div className="flex flex-col xs:flex-row gap-2">
+                    <Input
+                      id="store-geofence-paste"
+                      placeholder="Paste Maps URL or 12.8439, 80.2268"
+                      value={quickPasteInput}
+                      onChange={(e) => setQuickPasteInput(e.target.value)}
+                      className="font-mono placeholder:font-sans placeholder:text-[13px] flex-1"
                     />
-                    <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-sky-600"></div>
-                    <span className="ml-2.5 text-xs font-bold text-slate-700 select-none">
-                      {timesheetEnabled ? "Timesheet Enabled" : "Turn On Timesheet"}
-                    </span>
-                  </label>
-                </div>
-              </div>
-
-              {!timesheetEnabled ? (
-                <div className="p-4 bg-white/90 rounded-xl border border-dashed border-sky-200 text-center space-y-2">
-                  <div className="w-8 h-8 rounded-full bg-sky-50 text-sky-600 mx-auto flex items-center justify-center">
-                    <CalendarCheck2 className="w-4 h-4" />
+                    <button
+                      type="button"
+                      onClick={handleApplyQuickPaste}
+                      disabled={!quickPasteInput.trim() || savingLocation}
+                      className="h-10 px-3.5 rounded-xl bg-[#EFF6FF] hover:bg-blue-100/80 border border-[#BFDBFE] text-[#1D4ED8] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 transition cursor-pointer disabled:opacity-50"
+                    >
+                      {savingLocation ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+                          <span>Resolving...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>Parse &amp; Save</span>
+                        </>
+                      )}
+                    </button>
                   </div>
-                  <p className="text-xs text-slate-700 font-bold">
-                    Timesheet Attendance is currently turned off for this store
-                  </p>
-                  <p className="text-[11px] text-slate-500 max-w-md mx-auto">
-                    Turn on the switch above to display the Timesheet entries in the B2B sidebar, enable the timesheet attendance page, and configure your shop&apos;s GPS geofence.
-                  </p>
-                  <Button
-                    type="button"
-                    onClick={() => handleToggleTimesheet(true)}
-                    className="h-8 px-4 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-lg shadow-xs cursor-pointer inline-flex items-center gap-1.5"
-                  >
-                    <CalendarCheck2 className="w-3.5 h-3.5" />
-                    <span>Turn On Timesheet Now</span>
-                  </Button>
                 </div>
-              ) : (
-                <>
-                  {/* Action Buttons: Detect GPS & Save Location */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-white/70 rounded-xl border border-sky-100">
-                    <div className="text-xs text-slate-600 font-medium">
-                      GPS Coordinates: <strong className="text-slate-800">{geofenceLat && geofenceLng ? `${Number(geofenceLat).toFixed(4)}, ${Number(geofenceLng).toFixed(4)}` : "Not detected"}</strong> (Radius: <strong className="text-slate-800">{geofenceRadius}m</strong>)
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        type="button"
-                        onClick={handleDetectShopLocation}
-                        disabled={detectingLocation || savingLocation}
-                        className="h-8 px-3 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-lg shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-                      >
-                        {detectingLocation ? (
-                          <>
-                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                            <span>Detecting GPS...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Crosshair className="w-3.5 h-3.5" />
-                            <span>Get Current Location</span>
-                          </>
-                        )}
-                      </Button>
 
-                      <Button
-                        type="button"
-                        onClick={() => {
-                          const numLat = Number(geofenceLat);
-                          const numLng = Number(geofenceLng);
-                          if (isNaN(numLat) || isNaN(numLng)) {
-                            toast({
-                              title: "Invalid coordinates",
-                              description: "Please enter valid numeric latitude and longitude",
-                              variant: "error"
-                            });
-                            return;
-                          }
-                          saveLocationDirectly(numLat, numLng, Number(geofenceRadius) || 150, geofenceEnabled);
-                        }}
-                        disabled={savingLocation || detectingLocation}
-                        className="h-8 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-                      >
-                        {savingLocation ? (
-                          <>
-                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                            <span>Saving...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Save className="w-3.5 h-3.5" />
-                            <span>Save Location</span>
-                          </>
-                        )}
-                      </Button>
-                    </div>
+                {locationAccuracy !== null && (
+                  <div className="text-xs bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] rounded-xl px-3.5 py-2 flex items-center justify-between gap-2 flex-wrap">
+                    <span>
+                      GPS captured with accuracy: <strong>±{locationAccuracy}m</strong>
+                    </span>
+                    <span className="text-[11px] font-bold">Saved &amp; active</span>
+                  </div>
+                )}
+
+                {/* Side-by-Side Coordinates */}
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="store-geofence-lat"
+                      className="text-xs font-bold text-[#0F172A] flex items-center gap-1.5"
+                    >
+                      <MapPin className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
+                      <span>Latitude (GPS)</span>
+                    </label>
+                    <Input
+                      id="store-geofence-lat"
+                      type="number"
+                      step="any"
+                      placeholder="12.8439000"
+                      value={geofenceLat}
+                      onChange={(e) => setGeofenceLat(e.target.value)}
+                      className="font-mono placeholder:text-[13px]"
+                    />
                   </div>
 
-              {/* Quick Paste Bar for Google Maps URLs or Lat, Lng */}
-              <div className="p-3 bg-white/90 rounded-xl border border-sky-200/70 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-                    <ClipboardPaste className="w-3.5 h-3.5 text-sky-600" />
-                    <span>Quick Paste from Google Maps:</span>
-                  </label>
-                  <span className="text-[10px] text-slate-400">
-                    Paste &quot;lat, lng&quot; or Google Maps URL
-                  </span>
-                </div>
-                <div className="flex gap-2">
-                  <Input
-                    placeholder="e.g. 12.8439, 80.2268 or https://maps.google.com/?q=12.8439,80.2268"
-                    value={quickPasteInput}
-                    onChange={(e) => setQuickPasteInput(e.target.value)}
-                    className="bg-slate-50 text-xs h-9 font-mono flex-1"
-                  />
-                  <Button
-                    type="button"
-                    onClick={handleApplyQuickPaste}
-                    disabled={!quickPasteInput.trim() || savingLocation}
-                    className="h-9 px-3 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-lg shrink-0 cursor-pointer disabled:opacity-50"
-                  >
-                    {savingLocation ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />
-                        <span>Resolving...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Check className="w-3.5 h-3.5 mr-1" />
-                        <span>Parse &amp; Save</span>
-                      </>
-                    )}
-                  </Button>
-                </div>
-              </div>
-
-              {locationAccuracy !== null && (
-                <div className="text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl px-3.5 py-2 flex items-center justify-between">
-                  <span>📍 GPS coordinates captured with high accuracy: <strong>±{locationAccuracy} meters</strong></span>
-                  <span className="text-[10px] text-emerald-600 font-bold">Saved to database &amp; active!</span>
-                </div>
-              )}
-
-              {/* Coordinates Inputs */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-sky-600" /> Shop Latitude (GPS)
-                    </span>
-                    <span className="text-[10px] font-normal text-slate-400">e.g. 12.8439000</span>
-                  </label>
-                  <Input
-                    type="number"
-                    step="any"
-                    placeholder="12.8439000"
-                    value={geofenceLat}
-                    onChange={(e) => setGeofenceLat(e.target.value)}
-                    className="bg-white text-xs h-10 font-mono"
-                  />
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="store-geofence-lng"
+                      className="text-xs font-bold text-[#0F172A] flex items-center gap-1.5"
+                    >
+                      <MapPin className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
+                      <span>Longitude (GPS)</span>
+                    </label>
+                    <Input
+                      id="store-geofence-lng"
+                      type="number"
+                      step="any"
+                      placeholder="80.2268000"
+                      value={geofenceLng}
+                      onChange={(e) => setGeofenceLng(e.target.value)}
+                      className="font-mono placeholder:text-[13px]"
+                    />
+                  </div>
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-sky-600" /> Shop Longitude (GPS)
-                    </span>
-                    <span className="text-[10px] font-normal text-slate-400">e.g. 80.2268000</span>
-                  </label>
-                  <Input
-                    type="number"
-                    step="any"
-                    placeholder="80.2268000"
-                    value={geofenceLng}
-                    onChange={(e) => setGeofenceLng(e.target.value)}
-                    className="bg-white text-xs h-10 font-mono"
-                  />
-                </div>
-              </div>
-
-              {/* Interactive Verification & Live Map Preview */}
-              {geofenceLat && geofenceLng && !isNaN(Number(geofenceLat)) && !isNaN(Number(geofenceLng)) && (
-                <div className="p-4 bg-slate-50/90 rounded-2xl border border-sky-200/90 space-y-3.5 shadow-2xs">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-2">
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                      <div className="min-w-0">
-                        <span className="text-xs font-bold text-slate-800">
-                          Active Store Pin:{" "}
-                          <code className="text-[11px] text-sky-800 font-mono bg-sky-100/70 px-2 py-0.5 rounded-md border border-sky-200/60 font-semibold">
-                            {Number(geofenceLat).toFixed(6)}, {Number(geofenceLng).toFixed(6)}
-                          </code>
+                {/* Visual Geofence Radar Pin Card (replaces CSP-blocked Google Maps iframe) */}
+                {geofenceLat && geofenceLng && !isNaN(Number(geofenceLat)) && !isNaN(Number(geofenceLng)) && (
+                  <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] overflow-hidden">
+                    <div className="h-32 sm:h-36 relative bg-linear-to-br from-[#EFF6FF] via-white to-[#EFF6FF]/60 border-b border-[#E2E8F0] flex items-center justify-center overflow-hidden">
+                      <div className="bg-[linear-gradient(to_right,#2563eb12_1px,transparent_1px),linear-gradient(to_bottom,#2563eb12_1px,transparent_1px)] bg-[size:20px_20px] absolute inset-0" />
+                      <div className="relative w-28 h-28 rounded-full border border-[#2563EB]/25 bg-[#2563EB]/[0.06] flex items-center justify-center">
+                        <div className="w-16 h-16 rounded-full border border-dashed border-[#2563EB]/45 bg-[#2563EB]/10 flex items-center justify-center">
+                          <div className="w-9 h-9 rounded-full bg-[#2563EB] text-white shadow-md ring-4 ring-white flex items-center justify-center">
+                            <MapPin size={16} aria-hidden="true" />
+                          </div>
+                        </div>
+                      </div>
+                      <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-white/95 border border-[#E2E8F0] text-[10.5px] font-mono font-bold text-[#0F172A] inline-flex items-center gap-1.5 shadow-2xs">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                        <span>
+                          {Number(geofenceLat).toFixed(6)}, {Number(geofenceLng).toFixed(6)}
                         </span>
+                      </span>
+                      <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-[#EFF6FF] border border-[#BFDBFE] text-[10.5px] font-extrabold text-[#1D4ED8]">
+                        {geofenceRadius}m zone
+                      </span>
+                    </div>
+
+                    <div className="p-3 space-y-2.5">
+                      <div className="grid grid-cols-2 gap-2">
+                        <a
+                          href={`https://www.google.com/maps?q=${geofenceLat},${geofenceLng}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="h-9 px-3 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-2xs transition"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>Open in Maps</span>
+                        </a>
+                        <a
+                          href={`https://www.google.com/maps/dir/?api=1&destination=${geofenceLat},${geofenceLng}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="h-9 px-3 rounded-xl bg-white hover:bg-slate-50 border border-[#E2E8F0] text-[#0F172A] text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition"
+                        >
+                          <Navigation className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
+                          <span>Directions</span>
+                        </a>
+                      </div>
+
+                      <div className="pt-2.5 border-t border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                        <div className="flex items-start sm:items-center gap-1.5 text-[#64748B]">
+                          <LocateFixed className="w-4 h-4 text-[#2563EB] shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+                          {deviceTestResult ? (
+                            <span className="font-semibold text-[#0F172A]">{deviceTestResult}</span>
+                          ) : (
+                            <span>Check whether your current device GPS is inside this store pin.</span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleTestDeviceDistance}
+                          disabled={testingDevice}
+                          className="h-9 px-3 rounded-xl bg-white hover:bg-slate-50 border border-[#E2E8F0] text-[#1D4ED8] text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs transition cursor-pointer disabled:opacity-50 self-start sm:self-auto"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${testingDevice ? "animate-spin" : ""}`} aria-hidden="true" />
+                          <span>{testingDevice ? "Testing GPS..." : "Test My Device Distance"}</span>
+                        </button>
                       </div>
                     </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <a
-                        href={`https://www.google.com/maps?q=${geofenceLat},${geofenceLng}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs shadow-xs transition-colors"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        <span>Open Pin in Google Maps ↗</span>
-                      </a>
-
-                      <a
-                        href={`https://www.google.com/maps/dir/?api=1&destination=${geofenceLat},${geofenceLng}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold text-xs transition-colors"
-                      >
-                        <Navigation className="w-3.5 h-3.5 text-sky-600" />
-                        <span>Directions</span>
-                      </a>
-                    </div>
                   </div>
+                )}
 
-                  {/* Live Embedded Map Preview */}
-                  <div className="relative w-full h-48 sm:h-56 rounded-xl overflow-hidden border border-slate-200 shadow-inner bg-slate-100">
-                    <iframe
-                      title="Store Location Pin Preview"
-                      className="w-full h-full border-0"
-                      src={`https://maps.google.com/maps?q=${geofenceLat},${geofenceLng}&hl=en&z=17&output=embed`}
-                      loading="lazy"
-                    />
-                  </div>
-
-                  {/* Real-time Device Distance Verification */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-slate-200/70 text-xs">
-                    <div className="flex items-start sm:items-center gap-1.5 text-slate-600">
-                      <LocateFixed className="w-4 h-4 text-sky-600 shrink-0 mt-0.5 sm:mt-0" />
-                      {deviceTestResult ? (
-                        <span className="font-semibold text-slate-800">{deviceTestResult}</span>
-                      ) : (
-                        <span>Verify whether your current phone or laptop GPS is recognized inside this store pin.</span>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleTestDeviceDistance}
-                      disabled={testingDevice}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 active:scale-95 font-bold text-xs shadow-2xs transition-all cursor-pointer disabled:opacity-50 shrink-0 self-start sm:self-auto"
+                {/* Allowed Radius & Presets */}
+                <div className="space-y-2">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                    <label
+                      htmlFor="store-geofence-radius"
+                      className="text-xs font-bold text-[#0F172A] flex items-center gap-1.5"
                     >
-                      <RefreshCw className={`w-3.5 h-3.5 text-sky-600 ${testingDevice ? "animate-spin" : ""}`} />
-                      <span>{testingDevice ? "Testing Device GPS..." : "Test My Device Distance"}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Allowed Radius & Presets */}
-              <div className="space-y-2">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                  <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-sky-600" /> Allowed Attendance Radius (Meters)
-                  </label>
-                  <span className="text-xs text-slate-500">
-                    Employees within <strong>{geofenceRadius}m</strong> can mark attendance
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {[50, 100, 150, 250, 500].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setGeofenceRadius(preset)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${geofenceRadius === preset
-                          ? "bg-sky-600 text-white shadow-xs"
-                          : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
-                        }`}
-                    >
-                      {preset}m {preset === 150 ? "(Recommended)" : preset === 50 ? "(Strict)" : ""}
-                    </button>
-                  ))}
-                  <div className="flex items-center gap-1.5 ml-auto">
-                    <span className="text-xs text-slate-500 font-medium">Custom:</span>
-                    <Input
-                      type="number"
-                      min={10}
-                      max={5000}
-                      value={geofenceRadius}
-                      onChange={(e) => setGeofenceRadius(Number(e.target.value) || 150)}
-                      className="w-20 h-8 text-xs bg-white text-center font-bold"
-                    />
-                    <span className="text-xs text-slate-500">m</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Status and Verification Link */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between pt-3 border-t border-sky-100 gap-3">
-                <label className="inline-flex items-center gap-2.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={geofenceEnabled}
-                    onChange={(e) => setGeofenceEnabled(e.target.checked)}
-                    className="w-4 h-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500 cursor-pointer"
-                  />
-                  <div>
-                    <span className="text-xs font-bold text-slate-800">
-                      Enforce Shop Geofence for Staff Timesheet Attendance
+                      <ShieldCheck className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
+                      <span>Allowed Attendance Radius</span>
+                    </label>
+                    <span className="text-xs text-[#64748B]">
+                      Staff within <strong className="text-[#0F172A]">{geofenceRadius}m</strong> can mark attendance
                     </span>
-                    <p className="text-[11px] text-slate-500">
-                      When enabled, employees must be physically at the store to mark attendance.
-                    </p>
                   </div>
-                </label>
 
-                {geofenceLat && geofenceLng && (
-                  <a
-                    href={`https://www.google.com/maps?q=${geofenceLat},${geofenceLng}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs text-sky-600 hover:text-sky-800 font-bold hover:underline shrink-0"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Verify Location in Google Maps ↗</span>
-                  </a>
-                )}
-              </div>
-            </>
-          )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {[50, 100, 150, 250, 500].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setGeofenceRadius(preset)}
+                        className={cn(
+                          "h-8 px-3 rounded-lg text-xs font-bold border transition cursor-pointer",
+                          geofenceRadius === preset
+                            ? "bg-[#2563EB] text-white border-[#2563EB] shadow-2xs"
+                            : "bg-white border-[#E2E8F0] text-[#0F172A] hover:bg-slate-50"
+                        )}
+                      >
+                        {preset}m {preset === 150 ? "(Default)" : preset === 50 ? "(Strict)" : ""}
+                      </button>
+                    ))}
+                    <div className="flex items-center gap-1.5 ml-auto">
+                      <span className="text-xs text-[#64748B] font-medium">Custom:</span>
+                      <Input
+                        id="store-geofence-radius"
+                        type="number"
+                        min={10}
+                        max={5000}
+                        value={geofenceRadius}
+                        onChange={(e) => setGeofenceRadius(Number(e.target.value) || 150)}
+                        className="w-20 h-8 text-center font-bold px-2"
+                      />
+                      <span className="text-xs text-[#64748B]">m</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Enforce Geofence Toggle */}
+                <div className="pt-3 border-t border-slate-100">
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={geofenceEnabled}
+                      onChange={(e) => setGeofenceEnabled(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 rounded border-slate-300 accent-[#2563EB] cursor-pointer shrink-0"
+                    />
+                    <div>
+                      <span className="text-xs font-bold text-[#0F172A] block">
+                        Enforce Shop Geofence for Staff Timesheet Attendance
+                      </span>
+                      <span className="text-[11px] text-[#64748B] block mt-0.5">
+                        When enabled, employees must be physically at the store to mark attendance.
+                      </span>
+                    </div>
+                  </label>
+                </div>
+              </>
+            )}
+          </div>
+        </section>
+
+        {/* Bottom Primary Save Bar */}
+        <div className="flex items-center justify-end pt-1">
+          <button
+            type="submit"
+            disabled={saving}
+            className="w-full sm:w-auto h-11 px-6 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.99] disabled:opacity-60 text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-xs transition cursor-pointer"
+          >
+            {saving ? (
+              <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <>
+                <Save className="w-4 h-4" aria-hidden="true" />
+                <span>Save All Changes</span>
+              </>
+            )}
+          </button>
         </div>
-
-            {/* Action Bar */}
-            <div className="pt-4 border-t border-zinc-100 flex items-center justify-end gap-3">
-              <Button
-                type="submit"
-                disabled={saving}
-                className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-2 cursor-pointer"
-              >
-                {saving ? (
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                ) : (
-                  <>
-                    <Save className="w-4 h-4" />
-                    <span>Save All Changes</span>
-                  </>
-                )}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
+      </form>
 
       {/* Interactive Image Cropper Modal */}
       <ImageCropperModal

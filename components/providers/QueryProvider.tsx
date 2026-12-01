@@ -26,7 +26,11 @@ export function QueryProvider({ children }: QueryProviderProps) {
             },
           },
           mutations: {
-            retry: 1,
+            networkMode: "always",
+            retry: (failureCount) => {
+              if (typeof navigator !== "undefined" && !navigator.onLine) return false;
+              return failureCount < 1;
+            },
           },
         },
       })

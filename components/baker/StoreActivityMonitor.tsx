@@ -169,7 +169,7 @@ export default function StoreActivityMonitor({
   return (
     <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-[#E2E8F0] shadow-xs space-y-4">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-3">
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center font-bold shrink-0">
             <Activity size={18} />
@@ -179,7 +179,7 @@ export default function StoreActivityMonitor({
               <h2 className="text-sm sm:text-base font-extrabold text-[#0F172A] tracking-tight">
                 Supply Intelligence &amp; Action Center
               </h2>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200/90 text-blue-700 text-[10.5px] font-extrabold tracking-tight shrink-0 shadow-2xs">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200/90 text-blue-700 text-[10.5px] font-extrabold tracking-tight whitespace-nowrap shrink-0 shadow-2xs">
                 <Sparkles size={11} className="text-blue-600 shrink-0" />
                 <span>CounterCub AI</span>
               </span>
@@ -191,7 +191,7 @@ export default function StoreActivityMonitor({
         </div>
 
         {/* Search Input */}
-        <div className="relative w-full sm:w-64 shrink-0">
+        <div className="relative w-full md:w-60 lg:w-64 shrink-0">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
@@ -239,17 +239,17 @@ export default function StoreActivityMonitor({
           aria-selected={activeTab === "actions_needed"}
           onClick={() => setActiveTab("actions_needed")}
           className={cn(
-            "px-2.5 sm:px-3 py-1.5 rounded-xl border transition-all cursor-pointer flex items-center gap-1.5 shrink-0 text-xs font-semibold",
+            "px-2.5 sm:px-3 h-8 rounded-xl border transition-all cursor-pointer inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap text-xs font-semibold",
             activeTab === "actions_needed"
               ? "bg-rose-50 border-rose-300 ring-2 ring-rose-500/20 text-rose-800 font-bold shadow-2xs"
               : "bg-white hover:bg-slate-50 border-slate-200 text-slate-600"
           )}
         >
-          <BadgeAlert size={12} className={actionsNeededStores.length > 0 ? "text-rose-600" : "text-slate-400"} />
+          <BadgeAlert size={12} className={cn("shrink-0", actionsNeededStores.length > 0 ? "text-rose-600" : "text-slate-400")} />
           <span className="whitespace-nowrap">Action Needed</span>
           <span
             className={cn(
-              "text-[10px] font-black px-1.5 py-0.2 rounded-full",
+              "text-[10px] font-black px-1.5 py-0.5 leading-none rounded-full",
               actionsNeededStores.length > 0 ? "bg-rose-600 text-white" : "bg-slate-100 text-slate-500"
             )}
           >
@@ -264,7 +264,7 @@ export default function StoreActivityMonitor({
           aria-selected={activeTab === "not_ordering"}
           onClick={() => setActiveTab("not_ordering")}
           className={cn(
-            "px-2.5 sm:px-3 py-1.5 rounded-xl border transition-all cursor-pointer flex items-center gap-1.5 shrink-0 text-xs font-semibold",
+            "px-2.5 sm:px-3 h-8 rounded-xl border transition-all cursor-pointer inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap text-xs font-semibold",
             activeTab === "not_ordering"
               ? "bg-rose-50 border-rose-300 ring-2 ring-rose-500/20 text-rose-800 font-bold shadow-2xs"
               : "bg-white hover:bg-slate-50 border-slate-200 text-slate-600"
@@ -274,7 +274,7 @@ export default function StoreActivityMonitor({
           <span className="whitespace-nowrap">Reorder Overdue</span>
           <span
             className={cn(
-              "text-[10px] font-black px-1.5 py-0.2 rounded-full",
+              "text-[10px] font-black px-1.5 py-0.5 leading-none rounded-full",
               overdueStores.length > 0 ? "bg-rose-600 text-white" : "bg-slate-100 text-slate-500"
             )}
           >
@@ -289,7 +289,7 @@ export default function StoreActivityMonitor({
           aria-selected={activeTab === "reduced_orders"}
           onClick={() => setActiveTab("reduced_orders")}
           className={cn(
-            "px-2.5 sm:px-3 py-1.5 rounded-xl border transition-all cursor-pointer flex items-center gap-1.5 shrink-0 text-xs font-semibold",
+            "px-2.5 sm:px-3 h-8 rounded-xl border transition-all cursor-pointer inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap text-xs font-semibold",
             activeTab === "reduced_orders"
               ? "bg-amber-50 border-amber-300 ring-2 ring-amber-500/20 text-amber-800 font-bold shadow-2xs"
               : "bg-white hover:bg-slate-50 border-slate-200 text-slate-600"
@@ -299,7 +299,7 @@ export default function StoreActivityMonitor({
           <span className="whitespace-nowrap">Volume Drops</span>
           <span
             className={cn(
-              "text-[10px] font-black px-1.5 py-0.2 rounded-full",
+              "text-[10px] font-black px-1.5 py-0.5 leading-none rounded-full",
               reducedStores.length > 0 ? "bg-amber-500 text-white" : "bg-slate-100 text-slate-500"
             )}
           >
@@ -314,7 +314,7 @@ export default function StoreActivityMonitor({
           aria-selected={activeTab === "high_dues"}
           onClick={() => setActiveTab("high_dues")}
           className={cn(
-            "px-2.5 sm:px-3 py-1.5 rounded-xl border transition-all cursor-pointer flex items-center gap-1.5 shrink-0 text-xs font-semibold",
+            "px-2.5 sm:px-3 h-8 rounded-xl border transition-all cursor-pointer inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap text-xs font-semibold",
             activeTab === "high_dues"
               ? "bg-purple-50 border-purple-300 ring-2 ring-purple-500/20 text-purple-800 font-bold shadow-2xs"
               : "bg-white hover:bg-slate-50 border-slate-200 text-slate-600"
@@ -324,7 +324,7 @@ export default function StoreActivityMonitor({
           <span className="whitespace-nowrap">High Dues</span>
           <span
             className={cn(
-              "text-[10px] font-black px-1.5 py-0.2 rounded-full",
+              "text-[10px] font-black px-1.5 py-0.5 leading-none rounded-full",
               highDuesStores.length > 0 ? "bg-purple-600 text-white" : "bg-slate-100 text-slate-500"
             )}
           >
@@ -339,7 +339,7 @@ export default function StoreActivityMonitor({
           aria-selected={activeTab === "normal"}
           onClick={() => setActiveTab("normal")}
           className={cn(
-            "px-2.5 sm:px-3 py-1.5 rounded-xl border transition-all cursor-pointer flex items-center gap-1.5 shrink-0 text-xs font-semibold",
+            "px-2.5 sm:px-3 h-8 rounded-xl border transition-all cursor-pointer inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap text-xs font-semibold",
             activeTab === "normal"
               ? "bg-emerald-50 border-emerald-300 ring-2 ring-emerald-500/20 text-emerald-800 font-bold shadow-2xs"
               : "bg-white hover:bg-slate-50 border-slate-200 text-slate-600"
@@ -347,7 +347,7 @@ export default function StoreActivityMonitor({
         >
           <CheckCircle2 size={12} className="text-emerald-600 shrink-0" />
           <span className="whitespace-nowrap">On Cadence</span>
-          <span className="text-[10px] font-black px-1.5 py-0.2 rounded-full bg-emerald-600 text-white">
+          <span className="text-[10px] font-black px-1.5 py-0.5 leading-none rounded-full bg-emerald-600 text-white">
             {normalStores.length}
           </span>
         </button>
@@ -359,7 +359,7 @@ export default function StoreActivityMonitor({
           aria-selected={activeTab === "all"}
           onClick={() => setActiveTab("all")}
           className={cn(
-            "px-2.5 sm:px-3 py-1.5 rounded-xl border transition-all cursor-pointer flex items-center gap-1.5 shrink-0 text-xs font-semibold",
+            "px-2.5 sm:px-3 h-8 rounded-xl border transition-all cursor-pointer inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap text-xs font-semibold",
             activeTab === "all"
               ? "bg-blue-50 border-blue-300 ring-2 ring-blue-500/20 text-blue-800 font-bold shadow-2xs"
               : "bg-white hover:bg-slate-50 border-slate-200 text-slate-600"
@@ -367,7 +367,7 @@ export default function StoreActivityMonitor({
         >
           <Store size={12} className="text-blue-600 shrink-0" />
           <span className="whitespace-nowrap">All Stores</span>
-          <span className="text-[10px] font-black px-1.5 py-0.2 rounded-full bg-slate-200 text-slate-700">
+          <span className="text-[10px] font-black px-1.5 py-0.5 leading-none rounded-full bg-slate-200 text-slate-700">
             {cadenceSummary.totalStoresCount}
           </span>
         </button>
@@ -427,7 +427,7 @@ export default function StoreActivityMonitor({
                 )}
               >
                 {/* Row 1: Store Name + Badges + Contextual Action Buttons */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
                     <button
                       type="button"
@@ -440,7 +440,7 @@ export default function StoreActivityMonitor({
 
                     {/* Status Badge */}
                     {isNotOrdering && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200 shrink-0">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200 whitespace-nowrap shrink-0">
                         <Clock size={10} className="shrink-0 text-rose-600" />
                         {store.daysSinceLastOrder !== null
                           ? `${store.daysSinceLastOrder}d Overdue`
@@ -449,21 +449,21 @@ export default function StoreActivityMonitor({
                     )}
 
                     {isReduced && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200 shrink-0">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200 whitespace-nowrap shrink-0">
                         <TrendingDown size={10} className="shrink-0 text-amber-600" />
                         {store.dropPercentage}% Order Drop
                       </span>
                     )}
 
                     {store.hasHighDues && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-900 border border-purple-200 shrink-0">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-900 border border-purple-200 whitespace-nowrap shrink-0">
                         <CreditCard size={10} className="shrink-0 text-purple-600" />
                         ₹{store.unpaidDues.toLocaleString("en-IN")} Pending
                       </span>
                     )}
 
                     {isNormal && !store.hasHighDues && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap shrink-0">
                         <CheckCircle2 size={10} className="shrink-0 text-emerald-600" />
                         On Cadence
                       </span>
@@ -471,22 +471,22 @@ export default function StoreActivityMonitor({
                   </div>
 
                   {/* Action Buttons: Symmetrical & Full-Width Friendly on Mobile */}
-                  <div className="flex items-center gap-1.5 w-full sm:w-auto pt-1 sm:pt-0 shrink-0">
+                  <div className="flex items-center gap-1.5 w-full md:w-auto pt-0.5 md:pt-0 shrink-0">
                     {/* Primary Contextual Action */}
                     {isNotOrdering ? (
                       <Link
                         href={`/b2b/dispatch?client=${encodeURIComponent(store.storeName)}`}
-                        className="flex-1 sm:flex-initial justify-center px-2.5 py-1.5 sm:py-1 rounded-xl text-[11px] font-extrabold bg-blue-600 hover:bg-blue-700 text-white transition-all shadow-2xs flex items-center gap-1 cursor-pointer active:scale-95"
+                        className="flex-1 md:flex-initial h-8 md:h-7 justify-center px-2.5 rounded-xl text-[11px] font-extrabold bg-blue-600 hover:bg-blue-700 text-white transition-all shadow-2xs inline-flex items-center gap-1 whitespace-nowrap cursor-pointer active:scale-95"
                       >
-                        <Plus size={12} />
+                        <Plus size={12} className="shrink-0" />
                         <span>New Slip</span>
                       </Link>
                     ) : hasDues ? (
                       <Link
                         href={`/b2b/payments?store=${encodeURIComponent(store.storeName)}`}
-                        className="flex-1 sm:flex-initial justify-center px-2.5 py-1.5 sm:py-1 rounded-xl text-[11px] font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white transition-all shadow-2xs flex items-center gap-1 cursor-pointer active:scale-95"
+                        className="flex-1 md:flex-initial h-8 md:h-7 justify-center px-2.5 rounded-xl text-[11px] font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white transition-all shadow-2xs inline-flex items-center gap-1 whitespace-nowrap cursor-pointer active:scale-95"
                       >
-                        <CreditCard size={12} />
+                        <CreditCard size={12} className="shrink-0" />
                         <span>Record Payment</span>
                       </Link>
                     ) : null}
@@ -496,10 +496,10 @@ export default function StoreActivityMonitor({
                       <button
                         type="button"
                         onClick={() => onSelectClient(store.storeName)}
-                        className="hidden sm:inline-flex px-2 py-1 rounded-xl text-[11px] font-bold bg-slate-100 text-slate-700 hover:bg-blue-50 hover:text-blue-700 border border-slate-200 transition-all items-center gap-1 cursor-pointer"
+                        className="hidden md:inline-flex h-7 px-2.5 rounded-xl text-[11px] font-bold bg-slate-100 text-slate-700 hover:bg-blue-50 hover:text-blue-700 border border-slate-200 transition-all items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
                         title="View item demand for this store"
                       >
-                        <BarChart2 size={11} />
+                        <BarChart2 size={11} className="shrink-0" />
                         <span>Mix</span>
                       </button>
                     )}
@@ -507,10 +507,10 @@ export default function StoreActivityMonitor({
                     {/* View Client Ledger Button */}
                     <Link
                       href={`/b2b/customers/${encodeURIComponent(store.storeId || store.storeName)}`}
-                      className="flex-1 sm:flex-initial justify-center px-2.5 py-1.5 sm:py-1 rounded-xl text-[11px] font-bold bg-white text-slate-700 hover:bg-slate-50 border border-slate-200 hover:border-slate-300 transition-all flex items-center gap-1 shadow-2xs hover:text-blue-600 cursor-pointer active:scale-95"
+                      className="flex-1 md:flex-initial h-8 md:h-7 justify-center px-2.5 rounded-xl text-[11px] font-bold bg-white text-slate-700 hover:bg-slate-50 border border-slate-200 hover:border-slate-300 transition-all inline-flex items-center gap-1 whitespace-nowrap shadow-2xs hover:text-blue-600 cursor-pointer active:scale-95"
                     >
                       <span>Ledger</span>
-                      <ArrowRight size={11} className="text-slate-400" />
+                      <ArrowRight size={11} className="text-slate-400 shrink-0" />
                     </Link>
                   </div>
                 </div>

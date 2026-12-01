@@ -117,6 +117,10 @@ export default function LoginPage() {
 
         try {
           const storedMode = localStorage.getItem("seyalpro_app_mode");
+          if (storedMode === "b2c") {
+            router.replace("/b2c");
+            return;
+          }
           if (storedMode === "baker") {
             router.replace("/b2b");
             return;
@@ -341,6 +345,10 @@ export default function LoginPage() {
           typeof window !== "undefined"
             ? localStorage.getItem("seyalpro_app_mode")
             : null;
+        if (storedMode === "b2c") {
+          window.location.href = "/b2c";
+          return;
+        }
         if (storedMode === "baker") {
           window.location.href = "/b2b";
           return;
@@ -369,11 +377,13 @@ export default function LoginPage() {
       <main className={styles.panel}>
         <div className={styles.inner}>
           <header className={styles.brand}>
-            <CounterCubMark size={44} className="text-[#2563EB]" title="CounterCub" />
-            <h1 className={styles.wordmark}>
-              <span className={styles.wordmarkSeyal}>Counter</span>
-              <span className={styles.wordmarkPro}>Cub</span>
-            </h1>
+            <div className={styles.brandRow}>
+              <CounterCubMark size={26} className="text-[#2563EB]" title="CounterCub" />
+              <h1 className={styles.wordmark}>
+                <span className={styles.wordmarkSeyal}>Counter</span>
+                <span className={styles.wordmarkPro}>Cub</span>
+              </h1>
+            </div>
             {business?.id && business?.name ? (
               <div className={styles.workspaceBadge}>
                 <span>Workspace:</span>
