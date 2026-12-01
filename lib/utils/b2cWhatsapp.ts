@@ -40,7 +40,7 @@ function resolveBusinessContact(business?: B2CWhatsAppBusiness | null): {
   };
 }
 
-function buildWaUrl(customerPhone: string | undefined, message: string): string {
+export function buildB2CWhatsAppUrl(customerPhone: string | undefined, message: string): string {
   const digits = (customerPhone || "").replace(/[^0-9]/g, "");
   const targetPhone = digits
     ? digits.startsWith("91") && digits.length >= 12
@@ -65,25 +65,48 @@ export function generateB2CDeliveryWhatsApp(params: {
   totalPendingKhata?: number;
   business?: B2CWhatsAppBusiness | null;
   containerLabel?: string;
+  receiptTitle?: string;
+  isWalkIn?: boolean;
 }): { message: string; waUrl: string } {
-  const { delivery, customer, totalPendingKhata = 0, business, containerLabel = "Can" } = params;
+  const {
+    delivery,
+    customer,
+    totalPendingKhata = 0,
+    business,
+    containerLabel = "Can",
+    receiptTitle,
+    isWalkIn = false,
+  } = params;
   const biz = resolveBusinessContact(business);
   const sym = biz.currency;
   const dateStr = formatSlipDisplayDate(delivery.date);
 
-  const itemLines = (delivery.items || []).map(
-    (it) => `• ${it.qty} × ${it.name} = ${sym}${Math.round(it.amount).toLocaleString("en-IN")}`
-  );
+  const itemLines = (delivery.items || []).map((it) => {
+    const ratePart =
+      Number(it.rate) > 0 ? ` (${sym}${Math.round(it.rate).toLocaleString("en-IN")})` : "";
+    return `• ${it.qty} × ${it.name}${ratePart} = *${sym}${Math.round(it.amount).toLocaleString("en-IN")}*`;
+  });
+
+  const headerLine = receiptTitle
+    ? `🧾 *${receiptTitle} — ${biz.shopName}*`
+    : `✅ *Delivery Update — ${biz.shopName}*`;
 
   const lines: string[] = [
-    `✅ *Delivery Update — ${biz.shopName}*`,
+    headerLine,
     `📅 ${dateStr}${customer?.b2c_meta?.flat_no ? ` · Flat ${customer.b2c_meta.flat_no}` : ""}`,
     `👤 ${delivery.client_name}`,
+  ];
+
+  if (delivery.slip_number?.trim()) {
+    lines.push(`🔖 *Bill No:* ${delivery.slip_number.trim()}`);
+  }
+
+  lines.push(
     "",
     ...itemLines,
     "────────────────",
-    `💰 *Today's Bill:* ${sym}${Math.round(delivery.total_amount).toLocaleString("en-IN")}`,
-  ];
+    `💰 *Total Bill:* ${sym}${Math.round(delivery.total_amount).toLocaleString("en-IN")}`
+  );
 
   if (delivery.b2c_meta.paid_via_wallet > 0) {
     lines.push(
@@ -91,17 +114,24 @@ export function generateB2CDeliveryWhatsApp(params: {
     );
   }
 
+  const modeLabel =
+    delivery.b2c_meta.payment_mode === "khata"
+      ? "DUE/PENDING"
+      : delivery.b2c_meta.payment_mode.toUpperCase();
+
   lines.push(
     delivery.status === "paid"
-      ? `📌 *Status:* Paid (${delivery.b2c_meta.payment_mode.toUpperCase()})`
-      : `📌 *Status:* Marked as Pending (${sym}${Math.round(delivery.balance_due).toLocaleString("en-IN")} due)`
+      ? `✅ *Payment:* Paid (${modeLabel})`
+      : `📌 *Payment:* Due / Pending (${sym}${Math.round(delivery.balance_due).toLocaleString("en-IN")} due)`
   );
 
-  if (
-    delivery.b2c_meta.containers_delivered > 0 ||
+  const showContainers =
     delivery.b2c_meta.containers_returned > 0 ||
-    (customer?.b2c_meta?.empty_jars_held || 0) > 0
-  ) {
+    ((!isWalkIn || Boolean(customer)) &&
+      (delivery.b2c_meta.containers_delivered > 0 ||
+        (customer?.b2c_meta?.empty_jars_held || 0) > 0));
+
+  if (showContainers) {
     const held = customer?.b2c_meta?.empty_jars_held ?? 0;
     lines.push(
       `🔄 *Empty ${containerLabel}s:* Returned ${delivery.b2c_meta.containers_returned} · With you: ${held}`
@@ -126,12 +156,12 @@ export function generateB2CDeliveryWhatsApp(params: {
   if (biz.phone) {
     lines.push(`📞 *Contact:* ${biz.phone}`);
   }
-  lines.push("", "🙏 Thank you!");
+  lines.push("", `🙏 Thank you for shopping with *${biz.shopName}*!`);
 
   const message = lines.join("\n");
   return {
     message,
-    waUrl: buildWaUrl(delivery.client_phone || customer?.phone, message),
+    waUrl: buildB2CWhatsAppUrl(delivery.client_phone || customer?.phone, message),
   };
 }
 
@@ -181,6 +211,6 @@ export function generateB2CKhataReminderWhatsApp(params: {
   const message = lines.join("\n");
   return {
     message,
-    waUrl: buildWaUrl(customer.phone, message),
+    waUrl: buildB2CWhatsAppUrl(customer.phone, message),
   };
 }

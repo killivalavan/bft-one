@@ -13,8 +13,9 @@ import {
   CreditCard, QrCode, Banknote, Printer, Download, FileText,
   Grid, List, ArrowRight,
   Hash, Coffee, Zap, CheckCircle2, Phone, MessageCircle, Copy, Check, ExternalLink,
-  Boxes, Lock, Shield
+  Boxes, Lock, Shield, Menu
 } from "lucide-react";
+import { getBusinessStoreId } from "@/lib/utils/storeIdGenerator";
 import { BoldFilledLock } from "@/components/ui/BoldFilledLock";
 import { generateBillPdf } from "@/lib/utils/billPdf";
 import { InvoiceDetailsModal } from "@/components/billing/InvoiceDetailsModal";
@@ -266,6 +267,7 @@ function RetailBillingView() {
   const { toast } = useToast();
   const { business } = useTenant();
   const { flags } = useProfile();
+  const { storeId } = getBusinessStoreId(business);
 
   // State
   const [categories, setCategories] = useState<Category[]>([]);
@@ -769,21 +771,39 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ₹${(order.taxCents / 100).toFixed(
       {/* ======================================================== */}
       {/* 1. TOP RESPONSIVE POS HEADER BAR                         */}
       {/* ======================================================== */}
-      <header className="bg-white border-b border-slate-200/90 shrink-0 z-30 px-3 sm:px-6 py-3 shadow-2xs">
-        <div className="flex items-center justify-between gap-3">
-          {/* Left: Terminal & Business Badge */}
-          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#EFF6FF] text-[#2563EB] border border-[#2563EB]/20 flex items-center justify-center font-bold shadow-xs shrink-0">
-              <Zap className="w-4 h-4 sm:w-5 sm:h-5" />
+      <header className="bg-white border-b border-[#E2E8F0] shrink-0 z-30 px-3.5 sm:px-6 py-2.5 sm:py-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <div className="flex items-center justify-between gap-2.5 sm:gap-3">
+          {/* Left: Hamburger (mobile) / Terminal Icon (desktop) & Store Identity */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== "undefined") {
+                  window.dispatchEvent(new CustomEvent("countercub_open_mobile_drawer"));
+                }
+              }}
+              aria-label="Open Navigation Menu"
+              title="Open Navigation Menu"
+              className="md:hidden w-11 h-11 rounded-xl bg-white hover:bg-slate-50 active:bg-slate-100 text-[#0F172A] flex items-center justify-center border border-[#E2E8F0] shadow-2xs shrink-0 cursor-pointer transition-colors"
+            >
+              <Menu size={19} strokeWidth={2.2} aria-hidden="true" />
+            </button>
+            <div className="hidden md:flex w-10 h-10 rounded-xl bg-[#EFF6FF] text-[#2563EB] border border-[#2563EB]/20 items-center justify-center font-bold shadow-xs shrink-0">
+              <Zap className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="text-sm sm:text-base font-bold text-slate-900 leading-tight truncate">
+                <h1 className="text-[14px] sm:text-base font-extrabold text-[#0F172A] leading-tight truncate">
                   {business?.name || "CounterCub POS Terminal"}
                 </h1>
-                <SyncStatusBadge />
+                <SyncStatusBadge variant="compact" />
               </div>
-              <p className="text-[11px] text-slate-500 hidden sm:block">
+              {storeId && (
+                <p className="text-[11px] font-semibold text-[#64748B] truncate leading-tight mt-0.5 md:hidden">
+                  {storeId}
+                </p>
+              )}
+              <p className="text-[11px] text-slate-500 hidden md:block">
                 Express Billing Counter • Currency: ₹ (INR)
               </p>
             </div>

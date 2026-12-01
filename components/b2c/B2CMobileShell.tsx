@@ -8,6 +8,7 @@ import { useB2CWorkspace } from "@/lib/hooks/useB2CData";
 import { buildDailyRunSheet } from "@/lib/services/b2cEngine";
 import { toLocalDateIso } from "@/lib/services/b2cAnalytics";
 import { SyncStatusBadge } from "@/components/offline/SyncStatusBadge";
+import { getBusinessStoreId } from "@/lib/utils/storeIdGenerator";
 import { cn } from "@/lib/utils/cn";
 import {
   ClipboardCheck,
@@ -15,7 +16,7 @@ import {
   Users,
   Package,
   Wallet,
-  PanelLeftOpen,
+  Menu,
   ArrowLeftRight,
 } from "lucide-react";
 
@@ -29,6 +30,8 @@ export function B2CMobileShell({ children }: { children: React.ReactNode }) {
   const isBillingEnabled = isModuleEnabled ? isModuleEnabled("billing") : false;
   const isBakerEnabled = isModuleEnabled ? isModuleEnabled("baker_mode") : false;
   const hasOtherModes = isBillingEnabled || isBakerEnabled;
+
+  const { storeId } = getBusinessStoreId(business);
 
   const pendingDropsCount = useMemo(() => {
     if (!workspace) return 0;
@@ -56,7 +59,7 @@ export function B2CMobileShell({ children }: { children: React.ReactNode }) {
   const tabs = [
     {
       href: "/b2c",
-      label: "Today",
+      label: "Route",
       icon: ClipboardCheck,
       badge: pendingDropsCount > 0 ? pendingDropsCount : undefined,
       active: pathname === "/b2c",
@@ -82,7 +85,7 @@ export function B2CMobileShell({ children }: { children: React.ReactNode }) {
     },
     {
       href: "/b2c/money",
-      label: "Money",
+      label: "Sales",
       icon: Wallet,
       active: pathname.startsWith("/b2c/money"),
     },
@@ -91,37 +94,44 @@ export function B2CMobileShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC]">
       {/* Compact Mobile-First Header (hidden on md+ where AdminSidebar is shown) */}
-      <header className="md:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90 px-3 h-14 flex items-center justify-between gap-2 shadow-2xs">
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <button
-            type="button"
-            onClick={handleOpenMobileMenu}
-            aria-label="Open Navigation Menu"
-            title="Open Navigation Menu"
-            className="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-[#2563EB] flex items-center justify-center border border-slate-200/80 shadow-2xs shrink-0 cursor-pointer transition"
-          >
-            <PanelLeftOpen size={18} aria-hidden="true" />
-          </button>
-          <Link href="/b2c" className="min-w-0 flex-1">
-            <div className="text-sm font-black text-[#0F172A] truncate leading-tight">
-              {business?.name || "B2C Delivery"}
-            </div>
-          </Link>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <SyncStatusBadge />
-          {hasOtherModes && (
+      <header className="md:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#E2E8F0] pt-[env(safe-area-inset-top)] shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <div className="px-3.5 h-[60px] flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <button
               type="button"
-              onClick={handleQuickSwitchMode}
-              className="h-9 px-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#1E40AF] text-[11px] font-extrabold inline-flex items-center gap-1 border border-blue-200 cursor-pointer"
-              title="Switch Operating Mode"
+              onClick={handleOpenMobileMenu}
+              aria-label="Open Navigation Menu"
+              title="Open Navigation Menu"
+              className="w-11 h-11 rounded-xl bg-white hover:bg-slate-50 active:bg-slate-100 text-[#0F172A] flex items-center justify-center border border-[#E2E8F0] shadow-2xs shrink-0 cursor-pointer transition-colors"
             >
-              <ArrowLeftRight size={13} aria-hidden="true" />
-              <span>{isBillingEnabled ? "POS" : "B2B"}</span>
+              <Menu size={19} strokeWidth={2.2} aria-hidden="true" />
             </button>
-          )}
+            <Link href="/b2c" className="min-w-0 flex-1 group">
+              <div className="text-[14px] font-extrabold text-[#0F172A] tracking-tight truncate leading-tight">
+                {business?.name || "B2C Delivery"}
+              </div>
+              {storeId && (
+                <div className="text-[11px] font-semibold text-[#64748B] truncate leading-tight mt-0.5">
+                  {storeId}
+                </div>
+              )}
+            </Link>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <SyncStatusBadge variant="compact" />
+            {hasOtherModes && (
+              <button
+                type="button"
+                onClick={handleQuickSwitchMode}
+                className="h-9 min-w-[44px] px-2.5 rounded-full bg-[#EFF6FF] hover:bg-blue-100 active:bg-blue-200/60 text-[#1D4ED8] text-[11px] font-extrabold inline-flex items-center justify-center gap-1 border border-[#BFDBFE] cursor-pointer transition-colors"
+                title="Switch Operating Mode"
+              >
+                <ArrowLeftRight size={13} aria-hidden="true" />
+                <span>{isBillingEnabled ? "POS" : "B2B"}</span>
+              </button>
+            )}
+          </div>
         </div>
       </header>
 

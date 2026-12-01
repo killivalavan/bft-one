@@ -22,6 +22,9 @@ import {
   MessageCircle,
   Loader2,
   Package,
+  Copy,
+  Check,
+  X,
 } from "lucide-react";
 
 export default function B2CQuickSalePage() {
@@ -44,9 +47,14 @@ export default function B2CQuickSalePage() {
   const [paymentMode, setPaymentMode] = useState<B2CPaymentMode>("cash");
   const [completedReceipt, setCompletedReceipt] = useState<{
     customerName: string;
+    phone: string;
     total: number;
+    message: string;
     waUrl: string;
   } | null>(null);
+  const [shareSheetOpen, setShareSheetOpen] = useState(false);
+  const [copiedReceipt, setCopiedReceipt] = useState(false);
+  const [submitIntent, setSubmitIntent] = useState<"save" | "whatsapp" | null>(null);
 
   const selectedCustomer = useMemo(
     () => customers.find((c) => c.id === selectedCustomerId) || null,
@@ -91,7 +99,8 @@ export default function B2CQuickSalePage() {
 
   const containerLabel = resolveB2CContainerLabel(products, workspace?.vendorPreset);
 
-  const handleCheckout = async () => {
+  const handleCheckout = async (openWhatsAppSheet = false) => {
+    if (createDelivery.isPending) return;
     if (cartSummary.items.length === 0) {
       toast({ title: "Tap an item first", variant: "error" });
       return;
@@ -105,6 +114,7 @@ export default function B2CQuickSalePage() {
       return;
     }
 
+    setSubmitIntent(openWhatsAppSheet ? "whatsapp" : "save");
     try {
       const res = await createDelivery.mutateAsync({
         client_id: selectedCustomer ? selectedCustomer.id : "walk-in",
@@ -130,31 +140,54 @@ export default function B2CQuickSalePage() {
         totalPendingKhata: nextDue,
         business,
         containerLabel,
+        receiptTitle: "Sale Receipt",
+        isWalkIn: !selectedCustomer,
       });
 
+      const resolvedPhone = res.delivery.client_phone || selectedCustomer?.phone || "";
       setCompletedReceipt({
         customerName: res.delivery.client_name,
+        phone: resolvedPhone,
         total: res.delivery.total_amount,
+        message: wa.message,
         waUrl: wa.waUrl,
       });
       setCart({});
       setEmptyReturned(0);
+      if (openWhatsAppSheet) {
+        setCopiedReceipt(false);
+        setShareSheetOpen(true);
+      }
       toast({
         title: res?.offline ? "Saved Offline (Will Auto-Sync)" : "Sale Recorded",
         description: `${sym}${cartSummary.totalAmount} saved (${paymentMode.toUpperCase()}).`,
         variant: "success",
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast({
         title: "Could not save sale",
-        description: err?.message || "Try again.",
+        description: err instanceof Error ? err.message : "Try again.",
         variant: "error",
       });
+    } finally {
+      setSubmitIntent(null);
+    }
+  };
+
+  const handleCopyReceipt = async () => {
+    if (!completedReceipt) return;
+    try {
+      await navigator.clipboard.writeText(completedReceipt.message);
+      setCopiedReceipt(true);
+      setTimeout(() => setCopiedReceipt(false), 2000);
+      toast({ title: "Receipt copied to clipboard", variant: "success" });
+    } catch {
+      toast({ title: "Could not copy automatically", variant: "error" });
     }
   };
 
   return (
-    <div className="space-y-4 pb-44 md:pb-12">
+    <div className="space-y-4 pb-52 md:pb-12">
       <div>
         <h1 className="text-lg font-black text-[#0F172A]">Quick Sale</h1>
         <p className="text-xs text-[#64748B]">
@@ -175,15 +208,17 @@ export default function B2CQuickSalePage() {
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            <a
-              href={completedReceipt.waUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="h-10 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5"
+            <button
+              type="button"
+              onClick={() => {
+                setCopiedReceipt(false);
+                setShareSheetOpen(true);
+              }}
+              className="h-10 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <MessageCircle size={14} />
               <span>WhatsApp</span>
-            </a>
+            </button>
             <button
               type="button"
               onClick={() => setCompletedReceipt(null)}
@@ -397,6 +432,18 @@ export default function B2CQuickSalePage() {
       {/* Sticky Bottom Checkout Bar (Positioned cleanly above mobile bottom bar + center FAB) */}
       {cartSummary.totalQty > 0 && (
         <div className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-4 inset-x-3 md:left-72 md:right-8 z-30 max-w-4xl mx-auto bg-[#0F172A] text-white rounded-2xl p-3 shadow-xl space-y-2.5">
+          <div className="flex items-center justify-between gap-2 text-xs px-1">
+            <span className="font-black text-white tabular-nums">
+              {cartSummary.totalQty} item{cartSummary.totalQty === 1 ? "" : "s"} · {sym}
+              {cartSummary.totalAmount.toLocaleString("en-IN")}
+            </span>
+            <span className="text-slate-300 font-semibold truncate max-w-[55%]">
+              {selectedCustomer
+                ? `${selectedCustomer.b2c_meta.flat_no ? `${selectedCustomer.b2c_meta.flat_no} · ` : ""}${selectedCustomer.name}`
+                : "Walk-in Cash"}
+            </span>
+          </div>
+
           <div className="grid grid-cols-3 gap-1.5">
             {(["cash", "upi", "khata"] as const).map((pm) => {
               const disabled = pm === "khata" && !selectedCustomer;
@@ -421,18 +468,14 @@ export default function B2CQuickSalePage() {
             })}
           </div>
 
-          <button
-            type="button"
-            disabled={createDelivery.isPending}
-            onClick={handleCheckout}
-            className="w-full h-12 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-black text-sm flex items-center justify-between px-4 cursor-pointer active:scale-[0.99]"
-          >
-            <span>
-              {cartSummary.totalQty} item{cartSummary.totalQty === 1 ? "" : "s"} · {sym}
-              {cartSummary.totalAmount.toLocaleString("en-IN")}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              {createDelivery.isPending ? (
+          <div className="grid grid-cols-[1fr_auto] gap-2">
+            <button
+              type="button"
+              disabled={createDelivery.isPending}
+              onClick={() => handleCheckout(false)}
+              className="h-12 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-black text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.99] disabled:opacity-60"
+            >
+              {createDelivery.isPending && submitIntent === "save" ? (
                 <Loader2 size={16} className="animate-spin" />
               ) : (
                 <>
@@ -440,10 +483,89 @@ export default function B2CQuickSalePage() {
                   <span>Complete Sale</span>
                 </>
               )}
-            </span>
-          </button>
+            </button>
+
+            <button
+              type="button"
+              disabled={createDelivery.isPending}
+              onClick={() => handleCheckout(true)}
+              className="h-12 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.99] disabled:opacity-60 whitespace-nowrap"
+              title="Save sale and share formatted receipt on WhatsApp"
+            >
+              {createDelivery.isPending && submitIntent === "whatsapp" ? (
+                <Loader2 size={16} className="animate-spin" />
+              ) : (
+                <>
+                  <MessageCircle size={17} />
+                  <span>WhatsApp</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       )}
-    </div>
-  );
+
+      {/* WhatsApp Share Receipt Modal / Bottom Sheet */}
+      {shareSheetOpen && completedReceipt && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setShareSheetOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="b2c-wa-share-title"
+            className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl border border-[#E2E8F0] p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3.5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h2 id="b2c-wa-share-title" className="text-base font-black text-[#0F172A]">
+                  Share Sale Receipt
+                </h2>
+                <p className="text-xs font-semibold text-[#64748B] truncate mt-0.5">
+                  {completedReceipt.customerName}
+                  {completedReceipt.phone ? ` · ${completedReceipt.phone}` : ""} · {sym}
+                  {completedReceipt.total.toLocaleString("en-IN")}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShareSheetOpen(false)}
+                aria-label="Close share sheet"
+                className="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+              <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-3.5 text-xs text-[#0F172A] whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto font-mono">
+                {completedReceipt.message}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleCopyReceipt}
+                  className="h-12 rounded-xl bg-white hover:bg-slate-50 border border-[#E2E8F0] text-[#0F172A] font-extrabold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  {copiedReceipt ? <Check size={16} className="text-emerald-600" /> : <Copy size={16} />}
+                  <span>{copiedReceipt ? "Copied" : "Copy Message"}</span>
+                </button>
+
+                <a
+                  href={completedReceipt.waUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-12 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs inline-flex items-center justify-center gap-1.5"
+                >
+                  <MessageCircle size={16} />
+                  <span>Send on WhatsApp</span>
+                </a>
+              </div>
+            </div>
+          </div>
+      )}
+        </div>
+      );
 }

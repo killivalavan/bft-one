@@ -87,7 +87,7 @@ export default function B2CProductsPage() {
     <div className="space-y-4 pb-6">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h1 className="text-lg font-black text-[#0F172A]">Items &amp; Menu</h1>
+          <h1 className="text-lg font-black text-[#0F172A]">Products &amp; Rates</h1>
           <p className="text-xs text-[#64748B]">
             Set simple prices and choose which items need empty container tracking.
           </p>

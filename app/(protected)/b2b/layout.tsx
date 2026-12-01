@@ -1,16 +1,59 @@
 "use client";
 
 import React, { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useTenant } from "@/lib/context/TenantContext";
-import { ShieldAlert } from "lucide-react";
+import {
+  Building2,
+  CreditCard,
+  LayoutDashboard,
+  Send,
+  ShieldAlert,
+  TrendingUp,
+} from "lucide-react";
 import Link from "next/link";
 import { runClientDataMigration } from "@/lib/services/dataMigrationService";
 import { useB2BWorkspace } from "@/lib/hooks/useB2BData";
+import { cn } from "@/lib/utils/cn";
 
 export default function BakerLayout({ children }: { children: React.ReactNode }) {
   const { isModuleEnabled, loading, business } = useTenant();
   const router = useRouter();
+  const pathname = usePathname() || "";
+
+  const mobileTabs = [
+    {
+      href: "/b2b",
+      label: "Hub",
+      icon: LayoutDashboard,
+      active: pathname === "/b2b" || pathname === "/baker",
+    },
+    {
+      href: "/b2b/customers",
+      label: "Clients",
+      icon: Building2,
+      active: pathname.startsWith("/b2b/customers"),
+    },
+    {
+      href: "/b2b/dispatch",
+      label: "Dispatch",
+      icon: Send,
+      active: pathname.startsWith("/b2b/dispatch"),
+      isCenter: true,
+    },
+    {
+      href: "/b2b/payments",
+      label: "Payments",
+      icon: CreditCard,
+      active: pathname.startsWith("/b2b/payments"),
+    },
+    {
+      href: "/b2b/reports",
+      label: "Reports",
+      icon: TrendingUp,
+      active: pathname.startsWith("/b2b/reports"),
+    },
+  ];
 
   const isBakerEnabled = isModuleEnabled ? isModuleEnabled("baker_mode") : false;
   const activeBizId = business?.id || "default";
@@ -89,5 +132,73 @@ export default function BakerLayout({ children }: { children: React.ReactNode })
     );
   }
 
-  return <>{children}</>;
+  return (
+    <>
+      <div className="pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-0">
+        {children}
+      </div>
+
+      <nav
+        aria-label="B2B Mobile Navigation"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/98 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.06)] pb-[max(0.25rem,env(safe-area-inset-bottom))]"
+      >
+        <div className="grid grid-cols-5 items-center h-16 px-1">
+          {mobileTabs.map((tab) => {
+            const Icon = tab.icon;
+            if (tab.isCenter) {
+              return (
+                <Link
+                  key={tab.href}
+                  href={tab.href}
+                  aria-current={tab.active ? "page" : undefined}
+                  className="h-full min-h-[48px] flex flex-col items-center justify-center -mt-6"
+                >
+                  <span
+                    className={cn(
+                      "w-11 h-11 rounded-2xl flex items-center justify-center shadow-md transition-transform active:scale-95",
+                      tab.active
+                        ? "bg-[#1D4ED8] text-white ring-4 ring-blue-100"
+                        : "bg-[#2563EB] text-white"
+                    )}
+                  >
+                    <Icon size={20} strokeWidth={2.4} aria-hidden="true" />
+                  </span>
+                  <span
+                    className={cn(
+                      "text-[10px] mt-1 leading-none whitespace-nowrap",
+                      tab.active ? "text-[#2563EB] font-extrabold" : "text-slate-600 font-bold"
+                    )}
+                  >
+                    {tab.label}
+                  </span>
+                </Link>
+              );
+            }
+
+            return (
+              <Link
+                key={tab.href}
+                href={tab.href}
+                aria-current={tab.active ? "page" : undefined}
+                className={cn(
+                  "h-full flex flex-col items-center justify-center min-h-[48px] rounded-xl transition-colors relative",
+                  tab.active ? "text-[#2563EB]" : "text-slate-500 hover:text-slate-800"
+                )}
+              >
+                <Icon size={20} strokeWidth={tab.active ? 2.4 : 2} aria-hidden="true" />
+                <span
+                  className={cn(
+                    "text-[10px] mt-1 leading-none whitespace-nowrap",
+                    tab.active ? "font-extrabold" : "font-semibold"
+                  )}
+                >
+                  {tab.label}
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+    </>
+  );
 }

@@ -12,6 +12,7 @@ import {
   settleDeliveryWithWallet,
 } from "../lib/services/b2cEngine.ts";
 import {
+  buildB2CWhatsAppUrl,
   generateB2CDeliveryWhatsApp,
   generateB2CKhataReminderWhatsApp,
 } from "../lib/utils/b2cWhatsapp.ts";
@@ -163,6 +164,45 @@ test("generateB2CDeliveryWhatsApp & Reminder build valid WhatsApp links with UPI
   });
   assert.ok(rem.message.includes("Pending Balance"));
   assert.ok(rem.message.includes("*Empty Cans with you:* 2"));
+
+  const walkInDelivery = normalizeB2CDelivery({
+    id: "d2",
+    slip_number: "B2C-48219",
+    date: "2026-12-01",
+    client_id: "walk-in",
+    client_name: "Walk-in Customer",
+    total_amount: 80,
+    paid_amount: 80,
+    balance_due: 0,
+    status: "paid",
+    items: [{ name: "20L Water Can", qty: 2, rate: 40, amount: 80, is_returnable: true }],
+    b2c_meta: { containers_delivered: 2, containers_returned: 0, payment_mode: "cash" },
+  });
+
+  const walkInSlip = generateB2CDeliveryWhatsApp({
+    delivery: walkInDelivery,
+    customer: null,
+    totalPendingKhata: 0,
+    business: { name: "Royal Baker1", upi_id: "royalbaker@okaxis", phone: "9876543210" },
+    containerLabel: "Can",
+    receiptTitle: "Sale Receipt",
+    isWalkIn: true,
+  });
+  assert.ok(walkInSlip.message.includes("🧾 *Sale Receipt — Royal Baker1*"));
+  assert.ok(walkInSlip.message.includes("🔖 *Bill No:* B2C-48219"));
+  assert.ok(walkInSlip.message.includes("• 2 × 20L Water Can (₹40) = *₹80*"));
+  assert.ok(walkInSlip.message.includes("✅ *Payment:* Paid (CASH)"));
+  assert.equal(walkInSlip.message.includes("Empty Cans"), false);
+  assert.equal(walkInSlip.waUrl.startsWith("https://api.whatsapp.com/send?text="), true);
+
+  assert.equal(
+    buildB2CWhatsAppUrl("9876543210", "Hi").startsWith("https://api.whatsapp.com/send?phone=919876543210&text="),
+    true
+  );
+  assert.equal(
+    buildB2CWhatsAppUrl("", "Hi").startsWith("https://api.whatsapp.com/send?text="),
+    true
+  );
 });
 
 test("resolveB2CContainerLabel uses active returnable product first and falls back to vendorPreset", () => {

@@ -36,6 +36,7 @@ import {
   CalendarDays,
   Contact,
   Users,
+  UserCog,
   LifeBuoy,
   User,
   LogOut,
@@ -656,11 +657,10 @@ export function AdminSidebar({
   const b2cNavItems: NavItemConfig[] = [
     {
       id: "b2c-today",
-      label: "Today's Drops",
+      label: "Daily Route",
       href: "/b2c",
       icon: ClipboardCheck,
       category: "OPERATIONS",
-      badge: "Route",
       colorScheme: "blue",
     },
     {
@@ -674,7 +674,7 @@ export function AdminSidebar({
     },
     {
       id: "b2c-customers",
-      label: "Customers & Pending",
+      label: "Customers & Dues",
       href: "/b2c/customers",
       icon: Users,
       category: "OPERATIONS",
@@ -682,7 +682,7 @@ export function AdminSidebar({
     },
     {
       id: "b2c-products",
-      label: "Items & Containers",
+      label: "Products & Rates",
       href: "/b2c/products",
       icon: Package,
       category: "OPERATIONS",
@@ -690,7 +690,7 @@ export function AdminSidebar({
     },
     {
       id: "b2c-money",
-      label: "Money & Profit",
+      label: "Sales & Profit",
       href: "/b2c/money",
       icon: Wallet,
       category: "FINANCE",
@@ -698,7 +698,7 @@ export function AdminSidebar({
     },
     {
       id: "b2c-profile",
-      label: "Shop & UPI Profile",
+      label: "Business Profile",
       href: "/admin/store",
       icon: Store,
       category: "MANAGEMENT",
@@ -706,24 +706,23 @@ export function AdminSidebar({
     },
     {
       id: "b2c-users",
-      label: "Delivery Staff",
+      label: "Team & Staff",
       href: "/admin/users",
-      icon: Users,
+      icon: UserCog,
       category: "MANAGEMENT",
       colorScheme: "blue",
     },
     {
       id: "b2c-subscription",
-      label: "My Subscription",
+      label: "Subscription",
       href: "/admin/subscription",
       icon: CreditCard,
       category: "MANAGEMENT",
-      adminOnly: true,
       colorScheme: "blue",
     },
     {
       id: "b2c-support",
-      label: "Support & Help",
+      label: "Help & Support",
       href: "/admin/support",
       icon: LifeBuoy,
       category: "MANAGEMENT",

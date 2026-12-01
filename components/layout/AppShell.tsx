@@ -13,9 +13,11 @@ import { SeyalLogo } from "@/components/ui/SeyalLogo";
 import { performClientLogout } from "@/lib/auth/clientLogout";
 import { getPlatformAdminUrl, getTenantUrl } from "@/lib/tenant/hostUrls";
 import { resolveCanonicalHostname } from "@/lib/tenant/hostnameResolver";
+import { getBusinessStoreId } from "@/lib/utils/storeIdGenerator";
+import { SyncStatusBadge } from "@/components/offline/SyncStatusBadge";
 import { supabaseClient } from "@/lib/supabaseClient";
 import { cn } from "@/lib/utils/cn";
-import { PanelLeftOpen, Bell, ShieldAlert, LogOut, Globe } from "lucide-react";
+import { Menu, Bell, ShieldAlert, LogOut, Globe } from "lucide-react";
 import { SubscriptionExpiryBanner } from "@/components/admin/SubscriptionExpiryBanner";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -153,6 +155,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     pathname === "/billing" || pathname.startsWith("/billing");
   const isB2CPage =
     pathname === "/b2c" || pathname.startsWith("/b2c/");
+  const { storeId } = getBusinessStoreId(business);
+  const homeHref =
+    pathname?.startsWith("/b2b") || pathname?.startsWith("/baker") ? "/b2b" : "/";
 
   // Prevent window-level bounce/scrolling on billing POS so right side remains completely sticky
   useEffect(() => {
@@ -379,62 +384,67 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {impersonationBanner}
           <SubscriptionExpiryBanner />
           {!isBillingPage && !isB2CPage && (
-            <header className="md:hidden sticky top-0 z-30 flex items-center justify-between h-14 px-3 sm:px-4 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-2xs shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <button
-                  onClick={() => setIsMobileDrawerOpen(true)}
-                  className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-90 text-[#0F172A] flex items-center justify-center transition-all border border-slate-200/80 shadow-2xs shrink-0 cursor-pointer group"
-                  title="Open Navigation Menu"
-                  aria-label="Open Navigation Menu"
-                >
-                  <PanelLeftOpen
-                    size={18}
-                    className="text-[#2563EB] group-hover:scale-110 group-active:scale-95 transition-transform"
-                  />
-                </button>
-                <div className="flex items-center gap-2 min-w-0">
-                  <h2 className="font-extrabold tracking-tight truncate leading-none text-base text-[#0F172A] select-none">
-                    Counter<span className="text-[#2563EB] font-black">Cub</span>
-                  </h2>
-                  {business?.name && (
-                    <span className="hidden xs:inline-flex items-center gap-1 text-[10px] text-[#1E40AF] font-bold px-1.5 py-0.5 rounded-md bg-[#EFF6FF] border border-[#BFDBFE] truncate max-w-[130px]">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#2563EB] animate-pulse shrink-0" />
-                      <span className="truncate">{business.name}</span>
-                    </span>
-                  )}
+            <header className="md:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#E2E8F0] pt-[env(safe-area-inset-top)] shadow-[0_1px_2px_rgba(15,23,42,0.04)] shrink-0">
+              <div className="flex items-center justify-between h-[60px] px-3.5 gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsMobileDrawerOpen(true)}
+                    className="w-11 h-11 rounded-xl bg-white hover:bg-slate-50 active:bg-slate-100 text-[#0F172A] flex items-center justify-center transition-colors border border-[#E2E8F0] shadow-2xs shrink-0 cursor-pointer"
+                    title="Open Navigation Menu"
+                    aria-label="Open Navigation Menu"
+                  >
+                    <Menu size={19} strokeWidth={2.2} aria-hidden="true" />
+                  </button>
+                  <Link href={homeHref} className="min-w-0 flex-1">
+                    <div className="text-[14px] font-extrabold text-[#0F172A] tracking-tight truncate leading-tight">
+                      {business?.name || "CounterCub"}
+                    </div>
+                    {storeId && (
+                      <div className="text-[11px] font-semibold text-[#64748B] truncate leading-tight mt-0.5">
+                        {storeId}
+                      </div>
+                    )}
+                  </Link>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <SyncStatusBadge variant="compact" />
+                  {/* Mobile alerts icon trigger (hidden in B2B Supply mode) */}
+                  {!pathname?.startsWith("/b2b") &&
+                    !pathname?.startsWith("/baker") && (
+                      <Link
+                        href="/notifications"
+                        className="w-11 h-11 rounded-xl bg-white hover:bg-slate-50 active:bg-slate-100 border border-[#E2E8F0] flex items-center justify-center text-[#0F172A] transition-colors relative shadow-2xs"
+                        aria-label={
+                          unreadCount > 0
+                            ? `${unreadCount} unread alert${unreadCount === 1 ? "" : "s"}`
+                            : "Alerts & Notifications"
+                        }
+                        title={
+                          unreadCount > 0
+                            ? `${unreadCount} unread alert${unreadCount === 1 ? "" : "s"}`
+                            : "Alerts & Notifications"
+                        }
+                      >
+                        <Bell
+                          size={19}
+                          aria-hidden="true"
+                          className={
+                            unreadCount > 0 ? "text-[#0F172A]" : "text-slate-600"
+                          }
+                        />
+                        {unreadCount > 0 ? (
+                          <span className="absolute -top-1 -right-1 min-w-[19px] h-[19px] px-1 bg-rose-600 text-white text-[10px] font-black rounded-full flex items-center justify-center ring-2 ring-white shadow-xs">
+                            {unreadCount > 9 ? "9+" : unreadCount}
+                          </span>
+                        ) : (
+                          <span className="absolute top-2.5 right-2.5 w-1.5 h-1.5 bg-slate-300 rounded-full" />
+                        )}
+                      </Link>
+                    )}
                 </div>
               </div>
-
-              {/* Mobile alerts icon trigger (hidden in B2B Supply mode) */}
-              {!pathname?.startsWith("/b2b") &&
-                !pathname?.startsWith("/baker") && (
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <Link
-                      href="/notifications"
-                      className="p-2 rounded-xl text-slate-700 hover:text-slate-900 hover:bg-slate-100 transition-colors relative"
-                      title={
-                        unreadCount > 0
-                          ? `${unreadCount} unread alert${unreadCount === 1 ? "" : "s"
-                          }`
-                          : "Alerts & Notifications"
-                      }
-                    >
-                      <Bell
-                        size={20}
-                        className={
-                          unreadCount > 0 ? "text-slate-800" : "text-slate-600"
-                        }
-                      />
-                      {unreadCount > 0 ? (
-                        <span className="absolute -top-1 -right-1 min-w-[19px] h-[19px] px-1 bg-rose-600 text-white text-[10px] font-black rounded-full flex items-center justify-center ring-2 ring-white shadow-xs animate-pulse">
-                          {unreadCount > 9 ? "9+" : unreadCount}
-                        </span>
-                      ) : (
-                        <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 bg-slate-300 rounded-full" />
-                      )}
-                    </Link>
-                  </div>
-                )}
             </header>
           )}
           <main
