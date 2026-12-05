@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { DM_Sans, Manrope } from "next/font/google";
 import "./CounterCubLandingPage.css";
 import {
   ArrowRight,
@@ -42,20 +41,6 @@ import { validateTenantSlug } from "@/lib/utils/slugValidator";
 import { getPlatformAdminUrl, getTenantUrl } from "@/lib/tenant/hostUrls";
 import { CURRENCY_OPTIONS } from "@/lib/utils/currencies";
 import { CounterCubMark } from "@/components/ui/SeyalLogo";
-
-const dmSans = DM_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-cc-dm-sans",
-  display: "swap",
-});
-
-const manrope = Manrope({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
-  variable: "--font-cc-manrope",
-  display: "swap",
-});
 
 export type LandingFaqItem = {
   question: string;
@@ -832,7 +817,7 @@ export function CounterCubLandingPage({
   };
 
   return (
-    <div className={`cc-site ${dmSans.variable} ${manrope.variable}`} id="top">
+    <div className="cc-site" id="top">
 
       <header className="cc-nav">
         <div className="cc-container" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", height: "100%" }}>
