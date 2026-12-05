@@ -64,13 +64,13 @@ export function SeyalLogo({
 }: SeyalLogoProps) {
   const pxSize = typeof size === "number" ? size : SIZE_MAP[size] || 36;
   // Next to the wordmark the paw sits at text scale; standalone it fills the requested size.
-  const markSize = showWordmark ? Math.round(pxSize * 0.6) : pxSize;
+  const markSize = showWordmark ? Math.round(pxSize * 0.55) : pxSize;
   const markColor = theme === "light" ? "text-[#2563EB]" : "text-[#3B82F6]";
 
   const markSvg = (
     <CounterCubMark
       size={markSize}
-      className={cn(markColor, className)}
+      className={cn(markColor, showWordmark && "translate-y-[1px]", className)}
       title={showWordmark ? undefined : "CounterCub"}
     />
   );
@@ -85,7 +85,7 @@ export function SeyalLogo({
     <div
       onClick={onClick}
       className={cn(
-        "inline-flex items-center gap-2 min-w-0 select-none",
+        "inline-flex items-baseline gap-1.5 min-w-0 select-none",
         onClick && "cursor-pointer",
         wordmarkClassName
       )}

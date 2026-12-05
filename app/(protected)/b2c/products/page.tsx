@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { useTenant } from "@/lib/context/TenantContext";
 import { useToast } from "@/components/ui/Toast";
 import {
@@ -8,19 +9,25 @@ import {
   useSaveB2CProductMutation,
   useDeleteB2CProductMutation,
 } from "@/lib/hooks/useB2CData";
+import { useChannelInventory } from "@/lib/hooks/useChannelInventory";
+import { resolveProductInventoryMetrics } from "@/lib/services/channelInventoryEngine";
 import {
   resolveB2CContainerLabel,
   type B2CProduct,
 } from "@/lib/services/b2cEngine";
-import { Plus, RotateCcw, Edit3, Trash2, X, Loader2, Package } from "lucide-react";
+import { Plus, RotateCcw, Edit3, Trash2, X, Loader2, Package, Boxes } from "lucide-react";
 
 export default function B2CProductsPage() {
-  const { business } = useTenant();
+  const { business, isModuleEnabled } = useTenant();
   const { toast } = useToast();
   const bizId = business?.id || "default";
   const sym = business?.currency_symbol || "₹";
 
   const { data: workspace } = useB2CWorkspace(bizId);
+  const { data: invData } = useChannelInventory(bizId, "b2c");
+  const isInventoryOn = Boolean(
+    invData?.enabled ?? (isModuleEnabled ? isModuleEnabled("b2c_inventory_enabled") : false)
+  );
   const saveProduct = useSaveB2CProductMutation(bizId);
   const deleteProduct = useDeleteB2CProductMutation(bizId);
 
@@ -92,14 +99,24 @@ export default function B2CProductsPage() {
             Set simple prices and choose which items need empty container tracking.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openNew}
-          className="h-11 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer shrink-0"
-        >
-          <Plus size={16} />
-          <span>Add Item</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <Link
+            href="/b2c/inventory"
+            className="h-11 px-3.5 rounded-xl bg-white border border-blue-200 hover:bg-blue-50 text-[#2563EB] text-xs font-black inline-flex items-center gap-1.5 shadow-2xs shrink-0"
+          >
+            <Boxes size={15} />
+            <span className="hidden sm:inline">Inventory &amp; Recipes</span>
+            <span className="sm:hidden">Inventory</span>
+          </Link>
+          <button
+            type="button"
+            onClick={openNew}
+            className="h-11 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer shrink-0"
+          >
+            <Plus size={16} />
+            <span>Add Item</span>
+          </button>
+        </div>
       </div>
 
       {/* Empty State */}
@@ -142,18 +159,35 @@ export default function B2CProductsPage() {
                   </span>
                 )}
               </div>
-              <div className="text-xs text-[#64748B] mt-1 flex items-center gap-2">
+              <div className="text-xs text-[#64748B] mt-1 flex items-center gap-2 flex-wrap">
                 <span className="font-black text-[#2563EB] text-sm">
                   {sym}
                   {p.selling_price}
                 </span>
                 <span>per {p.unit}</span>
-                {p.making_cost > 0 && (
-                  <span className="text-slate-400">
-                    · Cost {sym}
-                    {p.making_cost}
-                  </span>
-                )}
+                {(() => {
+                  if (isInventoryOn) {
+                    const metrics = resolveProductInventoryMetrics({
+                      inventoryEnabled: true,
+                      product: p,
+                      materials: invData?.materials || [],
+                      recipes: invData?.recipes || [],
+                    });
+                    if (metrics.trackingMode !== "none") {
+                      return (
+                        <span className="text-blue-700 font-bold">
+                          · {metrics.trackingMode === "recipe" ? `Recipe Cost ${sym}${metrics.effectiveCost}` : `Stock: ${metrics.availableUnits ?? 0}`}
+                        </span>
+                      );
+                    }
+                  }
+                  return p.making_cost > 0 ? (
+                    <span className="text-slate-400">
+                      · Cost {sym}
+                      {p.making_cost}
+                    </span>
+                  ) : null;
+                })()}
               </div>
             </div>
 

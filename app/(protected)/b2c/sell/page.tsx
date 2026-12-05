@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useTenant } from "@/lib/context/TenantContext";
 import { useToast } from "@/components/ui/Toast";
 import { useB2CWorkspace, useCreateB2CDeliveryMutation } from "@/lib/hooks/useB2CData";
+import { useChannelInventory } from "@/lib/hooks/useChannelInventory";
+import { resolveProductInventoryMetrics } from "@/lib/services/channelInventoryEngine";
 import {
   computeCustomerKhataMap,
   resolveB2CContainerLabel,
@@ -28,13 +30,17 @@ import {
 } from "lucide-react";
 
 export default function B2CQuickSalePage() {
-  const { business } = useTenant();
+  const { business, isModuleEnabled } = useTenant();
   const { toast } = useToast();
   const bizId = business?.id || "default";
   const sym = business?.currency_symbol || "₹";
 
   const { data: workspace } = useB2CWorkspace(bizId);
   const createDelivery = useCreateB2CDeliveryMutation(bizId);
+  const { data: b2cInv } = useChannelInventory(bizId, "b2c");
+  const isInventoryOn = Boolean(
+    b2cInv?.enabled ?? (isModuleEnabled ? isModuleEnabled("b2c_inventory_enabled") : false)
+  );
 
   const customers = workspace?.customers || [];
   const products = (workspace?.products || []).filter((p) => p.is_active !== false);
@@ -346,6 +352,27 @@ export default function B2CQuickSalePage() {
                         /{prod.unit}
                       </span>
                     </div>
+                    {isInventoryOn && (() => {
+                      const metrics = resolveProductInventoryMetrics({
+                        inventoryEnabled: true,
+                        product: prod,
+                        materials: b2cInv?.materials || [],
+                        recipes: b2cInv?.recipes || [],
+                      });
+                      if (metrics.stockStatus !== "low" && metrics.stockStatus !== "out") return null;
+                      return (
+                        <span
+                          className={cn(
+                            "mt-1 inline-block px-1.5 py-0.5 rounded text-[9.5px] font-black border",
+                            metrics.stockStatus === "out"
+                              ? "bg-rose-50 text-rose-700 border-rose-200"
+                              : "bg-amber-50 text-amber-700 border-amber-200"
+                          )}
+                        >
+                          {metrics.stockStatus === "out" ? "0 stock" : `Low: ${metrics.availableUnits ?? 0}`}
+                        </span>
+                      );
+                    })()}
                   </div>
 
                   <div

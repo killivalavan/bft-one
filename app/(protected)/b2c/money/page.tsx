@@ -9,6 +9,8 @@ import {
   useDeleteB2CExpenseMutation,
   useRecordB2CExpenseMutation,
 } from "@/lib/hooks/useB2CData";
+import { useChannelInventory } from "@/lib/hooks/useChannelInventory";
+import { resolveProductInventoryMetrics } from "@/lib/services/channelInventoryEngine";
 import {
   buildB2CReportCsv,
   buildB2CWhatsappSummaryText,
@@ -55,13 +57,17 @@ type DetailTab = "log" | "profit" | "customers" | "expenses";
 type DeliveryFilter = "all" | "paid" | "khata" | "walk-in";
 
 export default function B2CMoneyPage() {
-  const { business } = useTenant();
+  const { business, isModuleEnabled } = useTenant();
   const { toast } = useToast();
   const bizId = business?.id || "default";
   const sym = business?.currency_symbol || "₹";
   const businessName = business?.name || "CounterCub B2C";
 
   const { data: workspace } = useB2CWorkspace(bizId);
+  const { data: b2cInv } = useChannelInventory(bizId, "b2c");
+  const isInventoryOn = Boolean(
+    b2cInv?.enabled ?? (isModuleEnabled ? isModuleEnabled("b2c_inventory_enabled") : false)
+  );
   const recordExpense = useRecordB2CExpenseMutation(bizId);
   const deleteExpense = useDeleteB2CExpenseMutation(bizId);
 
@@ -106,6 +112,25 @@ export default function B2CMoneyPage() {
     [period, selectedDate, selectedMonth, selectedYear, customStart, customEnd]
   );
 
+  const costOverridesByProductId = useMemo(() => {
+    if (!isInventoryOn) return undefined;
+    const materials = b2cInv?.materials || [];
+    const recipes = b2cInv?.recipes || [];
+    const map: Record<string, number> = {};
+    for (const p of products) {
+      const metrics = resolveProductInventoryMetrics({
+        inventoryEnabled: true,
+        product: p,
+        materials,
+        recipes,
+      });
+      if (metrics.source !== "manual") {
+        map[p.id] = metrics.effectiveCost;
+      }
+    }
+    return map;
+  }, [isInventoryOn, b2cInv?.materials, b2cInv?.recipes, products]);
+
   const analytics = useMemo(
     () =>
       computeB2CPeriodAnalytics({
@@ -116,8 +141,21 @@ export default function B2CMoneyPage() {
         customers,
         range,
         mode: period,
+        costOverridesByProductId,
+        wasteLogs: isInventoryOn ? b2cInv?.wasteLogs || [] : [],
       }),
-    [deliveries, payments, expenses, products, customers, range, period]
+    [
+      deliveries,
+      payments,
+      expenses,
+      products,
+      customers,
+      range,
+      period,
+      costOverridesByProductId,
+      isInventoryOn,
+      b2cInv?.wasteLogs,
+    ]
   );
 
   const customerMap = useMemo(() => {
@@ -901,6 +939,20 @@ export default function B2CMoneyPage() {
                   {fmt(analytics.totalExpenses)}
                 </span>
               </div>
+              {isInventoryOn && (
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-600">(−) Inventory Wastage / Spoilage</span>
+                  <span
+                    className={cn(
+                      "font-bold tabular-nums",
+                      analytics.totalWastageLoss > 0 ? "text-rose-600" : "text-slate-500"
+                    )}
+                  >
+                    − {sym}
+                    {fmt(analytics.totalWastageLoss)}
+                  </span>
+                </div>
+              )}
               <div className="flex items-center justify-between border-t-2 border-slate-200 pt-2.5 text-sm">
                 <span className="font-black text-[#0F172A]">(=) Net Take-Home Profit</span>
                 <span

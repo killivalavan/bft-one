@@ -732,11 +732,17 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   function isModuleEnabled(moduleName: string): boolean {
+    const isOptInModule =
+      moduleName === "baker_mode" ||
+      moduleName === "b2b_bridge" ||
+      moduleName === "b2c_mode" ||
+      moduleName === "b2b_inventory_enabled" ||
+      moduleName === "b2c_inventory_enabled";
+
     if (!business?.enabled_modules) {
-      if (moduleName === "baker_mode" || moduleName === "b2b_bridge" || moduleName === "b2c_mode") return false;
-      return true;
+      return !isOptInModule;
     }
-    if (moduleName === "baker_mode" || moduleName === "b2b_bridge" || moduleName === "b2c_mode") {
+    if (isOptInModule) {
       return Boolean(business.enabled_modules[moduleName]);
     }
     return business.enabled_modules[moduleName] !== false;

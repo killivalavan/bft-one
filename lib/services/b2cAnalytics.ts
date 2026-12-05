@@ -102,6 +102,7 @@ export interface B2CPeriodAnalytics {
   grossProfit: number;
   grossMarginPct: number;
   totalExpenses: number;
+  totalWastageLoss: number;
   netProfit: number;
   netMarginPct: number;
   netCashFlowInHand: number;
@@ -263,8 +264,20 @@ export function computeB2CPeriodAnalytics(params: {
   customers: B2CCustomer[];
   range: B2CDateRange;
   mode: B2CPeriodMode;
+  costOverridesByProductId?: Record<string, number>;
+  wasteLogs?: Array<{ date?: string; cost_loss?: number }>;
 }): B2CPeriodAnalytics {
-  const { deliveries, payments, expenses, products, customers, range, mode } = params;
+  const {
+    deliveries,
+    payments,
+    expenses,
+    products,
+    customers,
+    range,
+    mode,
+    costOverridesByProductId,
+    wasteLogs,
+  } = params;
 
   // Build fast product lookup by id and lowercased name
   const productById = new Map<string, B2CProduct>();
@@ -365,7 +378,16 @@ export function computeB2CPeriodAnalytics(params: {
         (it.product_id ? productById.get(it.product_id) : undefined) ||
         productByName.get(itemName.toLowerCase());
 
-      const unitCost = matchedProd ? Math.max(0, Number(matchedProd.making_cost) || 0) : 0;
+      const hasCostOverride = Boolean(
+        matchedProd &&
+          costOverridesByProductId &&
+          Object.prototype.hasOwnProperty.call(costOverridesByProductId, matchedProd.id)
+      );
+      const unitCost = hasCostOverride
+        ? Math.max(0, Number(costOverridesByProductId![matchedProd!.id]) || 0)
+        : matchedProd
+          ? Math.max(0, Number(matchedProd.making_cost) || 0)
+          : 0;
       if (unitCost === 0 && qty > 0) {
         unconfiguredCostSet.add(itemName.toLowerCase());
       }
@@ -546,13 +568,20 @@ export function computeB2CPeriodAnalytics(params: {
     }
   }
 
+  let totalWastageLoss = 0;
+  for (const w of wasteLogs || []) {
+    if (isDateInB2CRange(w?.date, range.startDate, range.endDate)) {
+      totalWastageLoss += Math.max(0, Number(w?.cost_loss) || 0);
+    }
+  }
+
   const totalCashIn = cashSales + khataCashCollected;
   const totalUpiIn = upiSales + khataUpiCollected;
   const totalMoneyReceived = totalCashIn + totalUpiIn;
 
   const grossProfit = totalSales - totalMakingCost;
   const grossMarginPct = totalSales > 0 ? Math.round((grossProfit / totalSales) * 100) : 0;
-  const netProfit = grossProfit - totalExpenses;
+  const netProfit = grossProfit - totalExpenses - totalWastageLoss;
   const netMarginPct = totalSales > 0 ? Math.round((netProfit / totalSales) * 100) : 0;
   const netCashFlowInHand = totalMoneyReceived - totalExpenses;
 
@@ -635,6 +664,7 @@ export function computeB2CPeriodAnalytics(params: {
     grossProfit,
     grossMarginPct,
     totalExpenses,
+    totalWastageLoss,
     netProfit,
     netMarginPct,
     netCashFlowInHand,

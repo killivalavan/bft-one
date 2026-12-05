@@ -19,6 +19,7 @@ import {
   ROYAL_BAKER_BIZ_ID,
 } from "@/lib/data/royalBakerDemoData";
 import { useB2BWorkspace } from "@/lib/hooks/useB2BData";
+import { useChannelInventory } from "@/lib/hooks/useChannelInventory";
 import { formatCafeName, capitalizeWords } from "@/lib/utils/bakerUtils";
 import { fetchB2BClients, B2B_CUSTOMERS_UPDATED_EVENT } from "@/lib/services/b2bClients";
 import StoreActivityMonitor, { MonitorStoreRecord } from "@/components/baker/StoreActivityMonitor";
@@ -73,8 +74,12 @@ export type ReportingPeriod = "this_month" | "last_30_days" | "last_7_days" | "a
 const emptySubscribe = () => () => {};
 
 export default function HomeBakerDashboardPage() {
-  const { business } = useTenant();
+  const { business, isModuleEnabled } = useTenant();
   const bizId = business?.id || "default";
+  const { data: b2bInv } = useChannelInventory(bizId, "b2b");
+  const isInventoryOn = Boolean(
+    b2bInv?.enabled ?? (isModuleEnabled ? isModuleEnabled("b2b_inventory_enabled") : false)
+  );
 
   // Idiomatic client-side mount detection without cascading renders
   const isMounted = useSyncExternalStore(
@@ -326,7 +331,20 @@ export default function HomeBakerDashboardPage() {
   }, 0);
   const totalRawCost = Number.isFinite(rawCost) ? rawCost : 0;
 
-  const netProfit = grossSales - totalRawCost;
+  const periodWastageLoss = useMemo(() => {
+    if (!isInventoryOn) return 0;
+    const logs = b2bInv?.wasteLogs || [];
+    if (!periodDateRanges.currentInterval) {
+      return logs.reduce((sum, w) => sum + Math.max(0, Number(w?.cost_loss) || 0), 0);
+    }
+    return logs.reduce((sum, w) => {
+      const d = parseRecordDate(w);
+      if (!isWithinInterval(d, periodDateRanges.currentInterval!)) return sum;
+      return sum + Math.max(0, Number(w?.cost_loss) || 0);
+    }, 0);
+  }, [isInventoryOn, b2bInv?.wasteLogs, periodDateRanges.currentInterval]);
+
+  const netProfit = grossSales - totalRawCost - periodWastageLoss;
   const isProfitPositive = netProfit >= 0;
   const netMargin = grossSales > 0 ? ((netProfit / grossSales) * 100).toFixed(1) : "0";
 
@@ -866,8 +884,10 @@ export default function HomeBakerDashboardPage() {
                 )}>
                   {netMargin}% profit margin
                 </span>
-                <span className="text-[9.5px] sm:text-[10px] text-slate-500 font-semibold truncate" title="Total operating expenses">
-                  Cost: ₹{Math.round(totalRawCost).toLocaleString("en-IN")}
+                <span className="text-[9.5px] sm:text-[10px] text-slate-500 font-semibold truncate" title="Total operating expenses and spoilage">
+                  {isInventoryOn && periodWastageLoss > 0
+                    ? `Cost+Waste: ₹${Math.round(totalRawCost + periodWastageLoss).toLocaleString("en-IN")}`
+                    : `Cost: ₹${Math.round(totalRawCost).toLocaleString("en-IN")}`}
                 </span>
               </div>
             </div>

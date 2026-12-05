@@ -12,7 +12,7 @@ import {
   Send, Plus, Minus, Download, Store, Package, Sparkles, CheckCircle2,
   Calendar, RefreshCw, AlertCircle, ArrowRight, Phone, MapPin, Search,
   FileText, History, Check, Eye, Trash2, CreditCard, RotateCcw, X,
-  LayoutGrid, List, ChevronDown
+  LayoutGrid, List, ChevronDown, UserRound
 } from "lucide-react";
 import { generateBillPdf, BillPdfData } from "@/lib/utils/billPdf";
 import { putItem, STORES, LocalInvoice } from "@/lib/offline/db";
@@ -28,6 +28,11 @@ import {
 import { fetchB2BClients, saveB2BClient, B2B_CUSTOMERS_UPDATED_EVENT } from "@/lib/services/b2bClients";
 import { generateWhatsAppSlipMessage } from "@/lib/utils/b2bSlipWhatsapp";
 import { useB2BWorkspace, useCreateDispatchMutation } from "@/lib/hooks/useB2BData";
+import { useChannelInventory } from "@/lib/hooks/useChannelInventory";
+import {
+  resolveProductInventoryMetrics,
+  type ProductInventoryMetrics,
+} from "@/lib/services/channelInventoryEngine";
 import { useSearchParams } from "next/navigation";
 
 interface BakerStore {
@@ -38,8 +43,20 @@ interface BakerStore {
   business_id?: string;
 }
 
+const WALKIN_STORE_ID = "__walkin_random__";
+
+function sanitizeIndiaPhone(val: string): string {
+  let digits = val.replace(/\D/g, "");
+  if (digits.startsWith("91") && digits.length > 10) {
+    digits = digits.slice(2);
+  } else if (digits.startsWith("0") && digits.length > 10) {
+    digits = digits.slice(1);
+  }
+  return digits.slice(0, 10);
+}
+
 export default function BakerDispatchPage() {
-  const { business } = useTenant();
+  const { business, isModuleEnabled } = useTenant();
   const { toast } = useToast();
   const searchParams = useSearchParams();
   const tabParam = searchParams?.get("tab");
@@ -48,6 +65,10 @@ export default function BakerDispatchPage() {
   // Authoritative cloud workspace data & mutation hook via TanStack Query
   const { data: cloudWorkspace } = useB2BWorkspace(bizId);
   const createDispatchMutation = useCreateDispatchMutation(bizId);
+  const { data: b2bInv } = useChannelInventory(bizId, "b2b");
+  const isInventoryOn = Boolean(
+    b2bInv?.enabled ?? (isModuleEnabled ? isModuleEnabled("b2b_inventory_enabled") : false)
+  );
 
   // Tab State: "entry" (Delivery) | "return" (Return Intake) | "history" (Saved Slips)
   const [activeTab, setActiveTab] = useState<"entry" | "return" | "history">(() => {
@@ -77,10 +98,14 @@ export default function BakerDispatchPage() {
   const [stores, setStores] = useState<BakerStore[]>(DEFAULT_BAKER_SAMPLE_STORES);
   const [selectedStoreId, setSelectedStoreId] = useState<string>("");
   const [storeSearch, setStoreSearch] = useState("");
-  // Step 1 view mode: cards grid or a compact dropdown picker
-  const [storeViewMode, setStoreViewMode] = useState<"grid" | "list">("grid");
+  // Step 1 view mode: compact dropdown picker (default) or cards grid
+  const [storeViewMode, setStoreViewMode] = useState<"grid" | "list">("list");
   const [isStorePickerOpen, setIsStorePickerOpen] = useState(false);
   const storePickerRef = useRef<HTMLDivElement | null>(null);
+  const [walkinName, setWalkinName] = useState("");
+  const [walkinPhone, setWalkinPhone] = useState("");
+  const [walkinPaid, setWalkinPaid] = useState(true);
+  const isWalkinSelected = selectedStoreId === WALKIN_STORE_ID;
 
   // Add Store Modal State
   const [isAddStoreOpen, setIsAddStoreOpen] = useState(false);
@@ -90,6 +115,7 @@ export default function BakerDispatchPage() {
 
   // Products
   const [products, setProducts] = useState<BakerProduct[]>([]);
+  const [productSearch, setProductSearch] = useState("");
   const [deliveryQuantities, setDeliveryQuantities] = useState<Record<string, number>>({});
   const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>({});
   const quantities = isReturnMode ? returnQuantities : deliveryQuantities;
@@ -227,8 +253,16 @@ export default function BakerDispatchPage() {
 
   const selectedStore = useMemo(() => {
     if (!selectedStoreId) return null;
+    if (selectedStoreId === WALKIN_STORE_ID) {
+      return {
+        id: WALKIN_STORE_ID,
+        name: walkinName.trim() ? capitalizeWords(walkinName.trim()) : "Walk-in / Random Supply",
+        phone: walkinPhone.trim() ? `+91 ${walkinPhone.trim()}` : "",
+        address: "",
+      };
+    }
     return stores.find((s) => s.id === selectedStoreId) || null;
-  }, [stores, selectedStoreId]);
+  }, [stores, selectedStoreId, walkinName, walkinPhone]);
 
   // Compute pending balance per store with return credit reconciliation
   const storeBalances = useMemo(() => {
@@ -267,6 +301,14 @@ export default function BakerDispatchPage() {
     return finalMap;
   }, [savedInvoices]);
 
+  const showWalkinOption = useMemo(() => {
+    const q = storeSearch.toLowerCase().trim();
+    if (!q) return true;
+    return ["walk-in", "walkin", "random", "supply", "cash", "guest", "one-time", "adhoc"].some(
+      (k) => k.includes(q) || q.includes(k)
+    );
+  }, [storeSearch]);
+
   const filteredStores = useMemo(() => {
     let list = stores;
     if (storeSearch.trim()) {
@@ -277,6 +319,12 @@ export default function BakerDispatchPage() {
     }
     return [...list].sort((a, b) => (a.name || "").localeCompare(b.name || ""));
   }, [stores, storeSearch]);
+
+  const filteredProducts = useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
+    if (!q) return products;
+    return products.filter((p) => p.name.toLowerCase().includes(q));
+  }, [products, productSearch]);
 
   // Stepper handlers
   const handleQtyChange = (productId: string, delta: number) => {
@@ -316,6 +364,25 @@ export default function BakerDispatchPage() {
     setQuantities((prev) => ({ ...prev, [productId]: Math.max(0, num) }));
   };
 
+  const productMetricsMap = useMemo(() => {
+    const map = new Map<string, ProductInventoryMetrics>();
+    if (!isInventoryOn) return map;
+    const materials = b2bInv?.materials || [];
+    const recipes = b2bInv?.recipes || [];
+    for (const p of products) {
+      map.set(
+        p.id,
+        resolveProductInventoryMetrics({
+          inventoryEnabled: true,
+          product: p,
+          materials,
+          recipes,
+        })
+      );
+    }
+    return map;
+  }, [isInventoryOn, b2bInv?.materials, b2bInv?.recipes, products]);
+
   // Calculations
   const lineItems = useMemo(() => {
     return products
@@ -323,9 +390,15 @@ export default function BakerDispatchPage() {
         const qty = quantities[p.id] || 0;
         const rawPrice = Number(p.selling_price !== undefined && p.selling_price !== null ? p.selling_price : (p.rate ?? p.price ?? 0));
         const validPrice = Number.isFinite(rawPrice) ? Math.max(0, rawPrice) : 0;
-        const rawCost = Number(p.making_cost !== undefined && p.making_cost !== null ? p.making_cost : (validPrice > 0 ? Math.round(validPrice * 0.42) : 0));
+        const invMetrics = productMetricsMap.get(p.id);
+        const hasLiveInvCost = Boolean(invMetrics && invMetrics.source !== "manual");
+        const rawCost = hasLiveInvCost
+          ? invMetrics!.effectiveCost
+          : Number(p.making_cost !== undefined && p.making_cost !== null ? p.making_cost : (validPrice > 0 ? Math.round(validPrice * 0.42) : 0));
         const validCost = Number.isFinite(rawCost) ? Math.max(0, rawCost) : 0;
-        const rawProfit = Number(p.unit_profit !== undefined && p.unit_profit !== null ? p.unit_profit : (validPrice - validCost));
+        const rawProfit = hasLiveInvCost
+          ? validPrice - validCost
+          : Number(p.unit_profit !== undefined && p.unit_profit !== null ? p.unit_profit : (validPrice - validCost));
         const validProfit = Number.isFinite(rawProfit) ? rawProfit : validPrice - validCost;
 
         const total = qty * validPrice;
@@ -345,7 +418,7 @@ export default function BakerDispatchPage() {
         };
       })
       .filter((it) => it.qty > 0);
-  }, [products, quantities]);
+  }, [products, quantities, productMetricsMap]);
 
   const rawBillTotal = lineItems.reduce((acc, it) => acc + it.total, 0);
   const billTotalAmount = Number.isFinite(rawBillTotal) ? rawBillTotal : 0;
@@ -356,16 +429,7 @@ export default function BakerDispatchPage() {
 
   // Phone input handler enforcing max 10 digits for India (+91)
   const handleStorePhoneChange = (val: string) => {
-    let digits = val.replace(/\D/g, "");
-    if (digits.startsWith("91") && digits.length > 10) {
-      digits = digits.slice(2);
-    } else if (digits.startsWith("0") && digits.length > 10) {
-      digits = digits.slice(1);
-    }
-    if (digits.length > 10) {
-      digits = digits.slice(0, 10);
-    }
-    setNewStorePhone(digits);
+    setNewStorePhone(sanitizeIndiaPhone(val));
   };
 
   // Quick Store Add
@@ -423,6 +487,15 @@ export default function BakerDispatchPage() {
       return null;
     }
 
+    if (isWalkinSelected && walkinPhone.trim() && walkinPhone.trim().length !== 10) {
+      toast({
+        title: "Invalid Phone Number",
+        description: "Enter a 10-digit Indian phone number or leave it blank for walk-in.",
+        variant: "error",
+      });
+      return null;
+    }
+
     if (lineItems.length === 0) {
       toast({
         title: "No Items Selected",
@@ -442,6 +515,11 @@ export default function BakerDispatchPage() {
 
     const slipTotal = isReturnMode ? -billTotalAmount : billTotalAmount;
     const slipSubtotal = isReturnMode ? -billTotalAmount : billTotalAmount;
+    const isPaidWalkin = isWalkinSelected && !isReturnMode && walkinPaid;
+    const slipPaidAmount = isPaidWalkin ? billTotalAmount : 0;
+    const slipBalanceDue = isReturnMode ? slipTotal : isPaidWalkin ? 0 : slipTotal;
+    const slipStatus: "paid" | "unpaid" = isPaidWalkin ? "paid" : "unpaid";
+    const slipPaymentMode = isReturnMode ? "Account Credit" : isPaidWalkin ? "Cash / UPI" : "UPI";
 
     const newInvoice = {
       id: `inv-${Date.now()}`,
@@ -450,6 +528,7 @@ export default function BakerDispatchPage() {
       isReturn: isReturnMode,
       date: dateStr,
       dueDate: dateStr,
+      clientId: isWalkinSelected ? "walkin" : selectedStore.id,
       customerName: selectedStore.name,
       customerPhone: selectedStore.phone || "",
       customerAddress: selectedStore.address || "",
@@ -469,10 +548,10 @@ export default function BakerDispatchPage() {
       }),
       subtotal: Number.isFinite(slipSubtotal) ? slipSubtotal : 0,
       totalAmount: Number.isFinite(slipTotal) ? slipTotal : 0,
-      balanceDue: Number.isFinite(slipTotal) ? slipTotal : 0,
-      paidAmount: 0,
-      status: "unpaid" as const,
-      paymentMode: isReturnMode ? "Account Credit" : "UPI",
+      balanceDue: Number.isFinite(slipBalanceDue) ? slipBalanceDue : 0,
+      paidAmount: Number.isFinite(slipPaidAmount) ? slipPaidAmount : 0,
+      status: slipStatus,
+      paymentMode: slipPaymentMode,
       createdAt: new Date().toISOString(),
     };
 
@@ -507,8 +586,8 @@ export default function BakerDispatchPage() {
       discount_cents: 0,
       additional_cents: 0,
       total_cents: Math.round(newInvoice.totalAmount * 100),
-      status: "unpaid",
-      payment_mode: isReturnMode ? "Account Credit" : "UPI",
+      status: slipStatus,
+      payment_mode: slipPaymentMode,
       created_at: newInvoice.createdAt,
     }).catch(() => { });
 
@@ -523,14 +602,22 @@ export default function BakerDispatchPage() {
         items: newInvoice.items,
         subtotal_cents: Math.round(newInvoice.subtotal * 100),
         total_cents: Math.round(newInvoice.totalAmount * 100),
-        status: "unpaid",
-        payment_mode: isReturnMode ? "Account Credit" : "UPI",
+        status: slipStatus,
+        payment_mode: slipPaymentMode,
       }).then(() => { });
     }
 
     setIsSaving(false);
     setCreatedSlipModal(newInvoice);
     return newInvoice;
+  };
+
+  const resetSlipDraft = () => {
+    setQuantities({});
+    if (isWalkinSelected) {
+      setWalkinName("");
+      setWalkinPhone("");
+    }
   };
 
   // WhatsApp Action
@@ -574,7 +661,7 @@ export default function BakerDispatchPage() {
       title: isRet ? "Return Slip Shared on WhatsApp! 📱" : "WhatsApp Delivery Slip Generated! 📱",
       description: `Opened chat for ${formatCafeName(slip.customerName)}`
     });
-    if (!customSlip) setQuantities({});
+    if (!customSlip) resetSlipDraft();
   };
 
   // Download PDF Action
@@ -611,7 +698,7 @@ export default function BakerDispatchPage() {
       title: isRet ? "Return Credit Slip Downloaded! 📥" : "PDF Slip Downloaded! 📥",
       description: `Saved slip ${slip.invoiceNumber}`
     });
-    if (!customSlip) setQuantities({});
+    if (!customSlip) resetSlipDraft();
   };
 
   // Submit & Record Delivery Slip / Return Slip (Opens Decision Modal)
@@ -625,7 +712,7 @@ export default function BakerDispatchPage() {
         : `Slip ${slip.invoiceNumber} recorded for ${slip.customerName}.`,
       variant: "success",
     });
-    setQuantities({});
+    resetSlipDraft();
   };
 
   // Filtered History
@@ -739,9 +826,15 @@ export default function BakerDispatchPage() {
             {/* ==================================================== */}
             {/* STEP 1: SELECT STORE / CAFÉ                          */}
             {/* ==================================================== */}
-            <div id="dispatch-step-1" className="bg-white rounded-3xl border border-[#E2E8F0] shadow-xs overflow-hidden scroll-mt-28">
+            <div
+              id="dispatch-step-1"
+              className={cn(
+                "bg-white rounded-3xl border border-[#E2E8F0] shadow-xs scroll-mt-28 relative",
+                isStorePickerOpen && "z-30"
+              )}
+            >
               {/* Step Header */}
-              <div className="p-3.5 sm:p-5 border-b border-[#F1F5F9] bg-gradient-to-r from-slate-50/60 to-white flex items-center justify-between gap-2">
+              <div className="rounded-t-3xl p-3.5 sm:p-5 border-b border-[#F1F5F9] bg-gradient-to-r from-slate-50/60 to-white flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                   <span className={cn(
                     "px-2 py-0.5 rounded-lg text-white text-[10px] font-black uppercase tracking-wider shrink-0",
@@ -764,7 +857,7 @@ export default function BakerDispatchPage() {
                   </h2>
                   {selectedStore ? (
                     <span className="hidden md:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      ✓ {formatCafeName(selectedStore.name)}
+                      ✓ {isWalkinSelected ? selectedStore.name : formatCafeName(selectedStore.name)}
                     </span>
                   ) : (
                     <span className="hidden md:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-50 text-amber-700 border border-amber-300 animate-pulse">
@@ -796,7 +889,7 @@ export default function BakerDispatchPage() {
                       <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                       <input
                         type="text"
-                        placeholder="Search stores or clients by name or phone..."
+                        placeholder="Search stores or walk-in by name or phone..."
                         value={storeSearch}
                         onChange={(e) => setStoreSearch(e.target.value)}
                         className={cn(
@@ -835,9 +928,17 @@ export default function BakerDispatchPage() {
                             : "border-slate-200 focus:ring-blue-500"
                         )}
                       >
-                        <Store size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none shrink-0" />
+                        {isWalkinSelected ? (
+                          <UserRound size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-indigo-500 pointer-events-none shrink-0" />
+                        ) : (
+                          <Store size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none shrink-0" />
+                        )}
                         <span className="truncate block w-full">
-                          {selectedStore ? formatCafeName(selectedStore.name) : "Search & select a store / café…"}
+                          {selectedStore
+                            ? isWalkinSelected
+                              ? selectedStore.name
+                              : formatCafeName(selectedStore.name)
+                            : "Search & select a store or walk-in…"}
                         </span>
                         {selectedStore && (
                           <span
@@ -864,13 +965,13 @@ export default function BakerDispatchPage() {
                       </button>
 
                       {isStorePickerOpen && (
-                        <div className="absolute left-0 right-0 w-full mt-1.5 z-40 rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+                        <div className="absolute left-0 right-0 w-full mt-1.5 z-50 rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-100">
                           <div className="relative p-2 border-b border-slate-100">
                             <Search size={13} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                             <input
                               type="text"
                               autoFocus
-                              placeholder="Search store by name or phone…"
+                              placeholder="Search store or walk-in…"
                               value={storeSearch}
                               onChange={(e) => setStoreSearch(e.target.value)}
                               className={cn(
@@ -889,7 +990,57 @@ export default function BakerDispatchPage() {
                               </button>
                             )}
                           </div>
-                          <div role="listbox" className="max-h-[45vh] sm:max-h-60 overflow-y-auto overscroll-contain scrollbar-thin scrollbar-thumb-slate-200">
+                          <div role="listbox" className="max-h-[45vh] sm:max-h-64 overflow-y-auto overscroll-contain scrollbar-thin scrollbar-thumb-slate-200">
+                            {showWalkinOption && (
+                              <button
+                                type="button"
+                                role="option"
+                                aria-selected={isWalkinSelected}
+                                onClick={() => {
+                                  setSelectedStoreId(WALKIN_STORE_ID);
+                                  setIsStorePickerOpen(false);
+                                }}
+                                className={cn(
+                                  "w-full px-3 sm:px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors border-b border-slate-100 cursor-pointer",
+                                  isWalkinSelected
+                                    ? isReturnMode
+                                      ? "bg-amber-50/80"
+                                      : "bg-indigo-50/70"
+                                    : "bg-slate-50/60 hover:bg-indigo-50/40"
+                                )}
+                              >
+                                <span className="flex items-center gap-2.5 min-w-0">
+                                  <span className={cn(
+                                    "w-7 h-7 rounded-lg flex items-center justify-center shrink-0",
+                                    isWalkinSelected
+                                      ? isReturnMode
+                                        ? "bg-amber-600 text-white"
+                                        : "bg-indigo-600 text-white"
+                                      : "bg-indigo-50 text-indigo-600 border border-indigo-200/80"
+                                  )}>
+                                    <UserRound size={13} />
+                                  </span>
+                                  <span className="min-w-0">
+                                    <span className="block text-xs font-extrabold text-[#0F172A] truncate">
+                                      Walk-in / Random Supply
+                                    </span>
+                                    <span className="block text-[10px] text-[#64748B] font-semibold truncate">
+                                      Cash or one-time buyer (no store profile needed)
+                                    </span>
+                                  </span>
+                                </span>
+                                <span className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-indigo-50 text-indigo-700 border border-indigo-200 whitespace-nowrap">
+                                  Quick Supply
+                                </span>
+                              </button>
+                            )}
+
+                            {showWalkinOption && filteredStores.length > 0 && (
+                              <div className="px-3.5 py-1 bg-slate-50/70 border-b border-slate-100 text-[9.5px] font-extrabold uppercase tracking-wider text-slate-400">
+                                Partner Stores
+                              </div>
+                            )}
+
                             {filteredStores.map((st) => {
                               const dueAmt = storeBalances[st.name.toLowerCase().trim()] || 0;
                               const isSelected = selectedStoreId === st.id;
@@ -932,14 +1083,14 @@ export default function BakerDispatchPage() {
                                 </button>
                               );
                             })}
-                            {filteredStores.length === 0 && (
+                            {!showWalkinOption && filteredStores.length === 0 && (
                               <p className="px-3.5 py-6 text-center text-[11px] font-semibold text-slate-400">
                                 No store matches &ldquo;{storeSearch}&rdquo;
                               </p>
                             )}
                           </div>
                           <div className="px-3.5 py-2 border-t border-slate-100 text-[10px] font-bold text-[#64748B] bg-slate-50/60">
-                            {filteredStores.length} of {stores.length} partner stores
+                            {filteredStores.length} of {stores.length} partner stores{showWalkinOption ? " + Walk-in" : ""}
                           </div>
                         </div>
                       )}
@@ -951,8 +1102,25 @@ export default function BakerDispatchPage() {
                       <span>Showing <strong className="text-[#0F172A]">{filteredStores.length}</strong> of {stores.length} partner stores</span>
                     </div>
 
-                    {/* View switcher: card grid or dropdown picker - always pinned right */}
+                    {/* View switcher: dropdown picker (default) or card grid - always pinned right */}
                     <div className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-slate-100 border border-slate-200 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setStoreViewMode("list")}
+                        aria-pressed={storeViewMode === "list"}
+                        title="Dropdown view"
+                        className={cn(
+                          "px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] font-extrabold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap",
+                          storeViewMode === "list"
+                            ? isReturnMode
+                              ? "bg-amber-600 text-white shadow-xs"
+                              : "bg-blue-600 text-white shadow-xs"
+                            : "text-slate-600 hover:text-slate-900"
+                        )}
+                      >
+                        <List size={13} className="shrink-0" />
+                        <span>Dropdown</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -973,23 +1141,6 @@ export default function BakerDispatchPage() {
                         <LayoutGrid size={13} className="shrink-0" />
                         <span>Cards</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setStoreViewMode("list")}
-                        aria-pressed={storeViewMode === "list"}
-                        title="Dropdown view"
-                        className={cn(
-                          "px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] font-extrabold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap",
-                          storeViewMode === "list"
-                            ? isReturnMode
-                              ? "bg-amber-600 text-white shadow-xs"
-                              : "bg-blue-600 text-white shadow-xs"
-                            : "text-slate-600 hover:text-slate-900"
-                        )}
-                      >
-                        <List size={13} className="shrink-0" />
-                        <span>Dropdown</span>
-                      </button>
                     </div>
                   </div>
                 </div>
@@ -1001,6 +1152,61 @@ export default function BakerDispatchPage() {
                   storeViewMode === "list" && "hidden"
                 )}>
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 260px), 1fr))" }}>
+                    {showWalkinOption && (
+                      <div
+                        onClick={() => setSelectedStoreId(WALKIN_STORE_ID)}
+                        className={cn(
+                          "relative p-4 rounded-2xl border transition-all cursor-pointer text-left flex flex-col justify-between gap-3 group select-none",
+                          isWalkinSelected
+                            ? isReturnMode
+                              ? "bg-amber-50/40 border-amber-600 ring-2 ring-amber-600/30 shadow-xs"
+                              : "bg-indigo-50/50 border-indigo-600 ring-2 ring-indigo-600/25 shadow-xs"
+                            : "bg-slate-50/50 border-dashed border-slate-300 hover:border-indigo-400 hover:bg-indigo-50/20"
+                        )}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className={cn(
+                              "w-9 h-9 rounded-xl flex items-center justify-center font-bold shrink-0 transition-all shadow-2xs",
+                              isWalkinSelected
+                                ? isReturnMode
+                                  ? "bg-amber-600 text-white"
+                                  : "bg-indigo-600 text-white"
+                                : "bg-indigo-50 text-indigo-600 border border-indigo-200/70"
+                            )}>
+                              <UserRound size={16} />
+                            </div>
+                            <div className="min-w-0">
+                              <h3 className="font-extrabold text-sm text-[#0F172A] tracking-tight font-sans truncate">
+                                Walk-in / Random Supply
+                              </h3>
+                              <p className="text-[11px] text-[#64748B] truncate mt-0.5">
+                                One-time or cash supply
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className={cn(
+                            "w-5 h-5 rounded-full flex items-center justify-center shrink-0 text-[10px] font-black transition-all",
+                            isWalkinSelected
+                              ? isReturnMode
+                                ? "bg-amber-600 text-white"
+                                : "bg-indigo-600 text-white"
+                              : "border border-slate-300 text-transparent group-hover:border-slate-400"
+                          )}>
+                            ✓
+                          </div>
+                        </div>
+
+                        <div className="pt-2 border-t border-slate-200/70 flex items-center justify-between text-[11px]">
+                          <span className="text-[#64748B] font-semibold">No store profile needed</span>
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-indigo-50 text-indigo-700 border border-indigo-200 whitespace-nowrap">
+                            Quick Supply
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
                     {filteredStores.map((st) => {
                       const isSelected = selectedStoreId === st.id;
                       const dueAmt = storeBalances[st.name.toLowerCase().trim()] || 0;
@@ -1089,7 +1295,7 @@ export default function BakerDispatchPage() {
                       );
                     })}
 
-                    {filteredStores.length === 0 && (
+                    {!showWalkinOption && filteredStores.length === 0 && (
                       <div className="col-span-full py-10 text-center text-xs text-slate-400 font-semibold">
                         No partner stores match &ldquo;{storeSearch}&rdquo;. Tap &ldquo;Add Client / Store&rdquo; above.
                       </div>
@@ -1099,99 +1305,206 @@ export default function BakerDispatchPage() {
 
                 {/* Selected Store Active Spotlight Banner OR Prompt */}
                 {selectedStore ? (
-                  <div className={cn(
-                    "p-3.5 sm:p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs transition-all",
-                    isReturnMode
-                      ? "bg-amber-50/80 border border-amber-200/90"
-                      : "bg-blue-50/80 border border-blue-200/90"
-                  )}>
-                    <div className="flex items-start gap-3 min-w-0 flex-1">
-                      <div className={cn(
-                        "w-9 h-9 rounded-xl flex items-center justify-center font-bold shrink-0 shadow-2xs text-white mt-0.5",
-                        isReturnMode ? "bg-amber-600" : "bg-blue-600"
-                      )}>
-                        {isReturnMode ? <RotateCcw size={16} /> : <Store size={16} />}
-                      </div>
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className={cn(
-                            "text-[10px] font-black uppercase tracking-wider",
-                            isReturnMode ? "text-amber-800" : "text-blue-700"
-                          )}>
-                            {isReturnMode ? "Returning Store" : "Active Recipient"}
-                          </span>
-                          <span className={cn(
-                            "w-1.5 h-1.5 rounded-full animate-pulse",
-                            isReturnMode ? "bg-amber-500" : "bg-emerald-500"
-                          )} />
-                          {isReturnMode && (
-                            <span className="hidden sm:inline text-[10px] text-amber-700/80 font-medium">
-                              (Balance credited)
-                            </span>
-                          )}
-                          {selectedStore.business_id ? (
-                            <span className="inline-flex items-center gap-1 text-[9px] font-black px-1.5 py-0.2 rounded-md bg-blue-100 text-blue-800 border border-blue-200">
-                              ⚡ CounterCub App
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-[9px] font-semibold px-1.5 py-0.2 rounded-md bg-white/90 text-slate-600 border border-slate-200">
-                              External Client
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <span className="text-sm font-extrabold text-[#0F172A] tracking-tight font-sans break-words">
-                            {formatCafeName(selectedStore.name)}
-                          </span>
-                          {selectedStore.phone && (
-                            <span className={cn(
-                              "font-semibold font-mono text-[11px] whitespace-nowrap inline-flex items-center gap-1 bg-white/90 px-2 py-0.5 rounded-md border shadow-2xs",
-                              isReturnMode ? "text-amber-900 border-amber-200/80" : "text-[#475569] border-blue-200/80"
-                            )}>
-                              <Phone size={10} className={isReturnMode ? "text-amber-500 shrink-0" : "text-blue-500 shrink-0"} />
-                              {selectedStore.phone}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
+                  isWalkinSelected ? (
                     <div className={cn(
-                      "flex items-center gap-2 shrink-0 sm:self-center self-stretch pt-2 sm:pt-0 border-t sm:border-t-0",
-                      isReturnMode ? "border-amber-200/60" : "border-blue-200/60"
+                      "p-3.5 sm:p-4 rounded-2xl space-y-3 shadow-2xs transition-all",
+                      isReturnMode
+                        ? "bg-amber-50/80 border border-amber-200/90"
+                        : "bg-indigo-50/70 border border-indigo-200/90"
                     )}>
-                      <Link
-                        href="/b2b/customers"
-                        className={cn(
-                          "w-full sm:w-auto justify-center px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white transition-all flex items-center gap-1 shadow-2xs cursor-pointer border",
-                          isReturnMode
-                            ? "hover:bg-amber-100 text-amber-800 border-amber-200"
-                            : "hover:bg-blue-100 text-blue-700 border-blue-200"
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className={cn(
+                            "w-9 h-9 rounded-xl flex items-center justify-center font-bold shrink-0 shadow-2xs text-white",
+                            isReturnMode ? "bg-amber-600" : "bg-indigo-600"
+                          )}>
+                            {isReturnMode ? <RotateCcw size={16} /> : <UserRound size={16} />}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className={cn(
+                                "text-[10px] font-black uppercase tracking-wider",
+                                isReturnMode ? "text-amber-800" : "text-indigo-700"
+                              )}>
+                                Walk-in / Random Supply
+                              </span>
+                              <span className="inline-flex items-center text-[9px] font-bold px-1.5 py-0.2 rounded-md bg-white/90 text-slate-600 border border-slate-200">
+                                One-time Supply
+                              </span>
+                            </div>
+                            <p className="text-sm font-extrabold text-[#0F172A] tracking-tight truncate">
+                              {selectedStore.name}
+                            </p>
+                          </div>
+                        </div>
+
+                        {!isReturnMode && (
+                          <div className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-white border border-slate-200 shadow-2xs">
+                            <button
+                              type="button"
+                              onClick={() => setWalkinPaid(true)}
+                              aria-pressed={walkinPaid}
+                              className={cn(
+                                "px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer",
+                                walkinPaid
+                                  ? "bg-emerald-600 text-white shadow-xs"
+                                  : "text-slate-600 hover:text-slate-900"
+                              )}
+                            >
+                              Paid Now
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setWalkinPaid(false)}
+                              aria-pressed={!walkinPaid}
+                              className={cn(
+                                "px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer",
+                                !walkinPaid
+                                  ? "bg-rose-600 text-white shadow-xs"
+                                  : "text-slate-600 hover:text-slate-900"
+                              )}
+                            >
+                              Pending Due
+                            </button>
+                          </div>
                         )}
-                      >
-                        <span>View Client Ledger →</span>
-                      </Link>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          placeholder="Buyer name / note (optional)"
+                          value={walkinName}
+                          onChange={(e) => setWalkinName(e.target.value)}
+                          className="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                        <div className="flex items-center rounded-xl border border-slate-200 bg-white overflow-hidden focus-within:ring-2 focus-within:ring-indigo-500">
+                          <span className="px-2.5 py-1.5 bg-slate-50 border-r border-slate-200 text-[11px] font-bold text-slate-600 shrink-0">
+                            +91
+                          </span>
+                          <input
+                            type="tel"
+                            maxLength={10}
+                            inputMode="numeric"
+                            placeholder="WhatsApp phone (optional)"
+                            value={walkinPhone}
+                            onChange={(e) => setWalkinPhone(sanitizeIndiaPhone(e.target.value))}
+                            className="w-full px-2.5 py-1.5 text-xs font-semibold text-[#0F172A] placeholder:text-slate-400 focus:outline-none"
+                          />
+                        </div>
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className={cn(
+                      "p-3.5 sm:p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs transition-all",
+                      isReturnMode
+                        ? "bg-amber-50/80 border border-amber-200/90"
+                        : "bg-blue-50/80 border border-blue-200/90"
+                    )}>
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
+                        <div className={cn(
+                          "w-9 h-9 rounded-xl flex items-center justify-center font-bold shrink-0 shadow-2xs text-white mt-0.5",
+                          isReturnMode ? "bg-amber-600" : "bg-blue-600"
+                        )}>
+                          {isReturnMode ? <RotateCcw size={16} /> : <Store size={16} />}
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className={cn(
+                              "text-[10px] font-black uppercase tracking-wider",
+                              isReturnMode ? "text-amber-800" : "text-blue-700"
+                            )}>
+                              {isReturnMode ? "Returning Store" : "Active Recipient"}
+                            </span>
+                            <span className={cn(
+                              "w-1.5 h-1.5 rounded-full animate-pulse",
+                              isReturnMode ? "bg-amber-500" : "bg-emerald-500"
+                            )} />
+                            {isReturnMode && (
+                              <span className="hidden sm:inline text-[10px] text-amber-700/80 font-medium">
+                                (Balance credited)
+                              </span>
+                            )}
+                            {selectedStore.business_id ? (
+                              <span className="inline-flex items-center gap-1 text-[9px] font-black px-1.5 py-0.2 rounded-md bg-blue-100 text-blue-800 border border-blue-200">
+                                ⚡ CounterCub App
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[9px] font-semibold px-1.5 py-0.2 rounded-md bg-white/90 text-slate-600 border border-slate-200">
+                                External Client
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span className="text-sm font-extrabold text-[#0F172A] tracking-tight font-sans break-words">
+                              {formatCafeName(selectedStore.name)}
+                            </span>
+                            {selectedStore.phone && (
+                              <span className={cn(
+                                "font-semibold font-mono text-[11px] whitespace-nowrap inline-flex items-center gap-1 bg-white/90 px-2 py-0.5 rounded-md border shadow-2xs",
+                                isReturnMode ? "text-amber-900 border-amber-200/80" : "text-[#475569] border-blue-200/80"
+                              )}>
+                                <Phone size={10} className={isReturnMode ? "text-amber-500 shrink-0" : "text-blue-500 shrink-0"} />
+                                {selectedStore.phone}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className={cn(
+                        "flex items-center gap-2 shrink-0 sm:self-center self-stretch pt-2 sm:pt-0 border-t sm:border-t-0",
+                        isReturnMode ? "border-amber-200/60" : "border-blue-200/60"
+                      )}>
+                        <Link
+                          href="/b2b/customers"
+                          className={cn(
+                            "w-full sm:w-auto justify-center px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white transition-all flex items-center gap-1 shadow-2xs cursor-pointer border",
+                            isReturnMode
+                              ? "hover:bg-amber-100 text-amber-800 border-amber-200"
+                              : "hover:bg-blue-100 text-blue-700 border-blue-200"
+                          )}
+                        >
+                          <span>View Client Ledger →</span>
+                        </Link>
+                      </div>
+                    </div>
+                  )
                 ) : (
                   <div className={cn(
-                    "p-3.5 rounded-2xl flex items-center gap-3 border shadow-2xs",
+                    "p-3 sm:p-3.5 rounded-2xl flex flex-wrap items-center justify-between gap-2.5 border shadow-2xs",
                     isReturnMode ? "bg-amber-50/80 border-amber-200/90" : "bg-blue-50/80 border-blue-200/90"
                   )}>
-                    <div className={cn(
-                      "w-8 h-8 rounded-xl text-white flex items-center justify-center font-bold shrink-0 shadow-2xs",
-                      isReturnMode ? "bg-amber-500" : "bg-blue-600"
-                    )}>
-                      <Store size={16} />
-                    </div>
-                    <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <div className={cn(
+                        "w-8 h-8 rounded-xl text-white flex items-center justify-center font-bold shrink-0 shadow-2xs",
+                        isReturnMode ? "bg-amber-500" : "bg-blue-600"
+                      )}>
+                        <Store size={16} />
+                      </div>
                       <p className={cn(
-                        "text-xs font-extrabold tracking-tight",
+                        "text-xs font-extrabold tracking-tight truncate",
                         isReturnMode ? "text-amber-900" : "text-blue-900"
                       )}>
                         {isReturnMode ? "No Returning Café Selected Yet" : "No Delivery Store Selected Yet"}
                       </p>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedStoreId(WALKIN_STORE_ID);
+                        setIsStorePickerOpen(false);
+                      }}
+                      className={cn(
+                        "px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold bg-white border shadow-2xs flex items-center gap-1 cursor-pointer transition-colors shrink-0",
+                        isReturnMode
+                          ? "text-amber-800 border-amber-200 hover:bg-amber-100"
+                          : "text-indigo-700 border-indigo-200 hover:bg-indigo-50"
+                      )}
+                    >
+                      <UserRound size={12} />
+                      <span>Use Walk-in</span>
+                    </button>
                   </div>
                 )}
               </div>
@@ -1200,9 +1513,9 @@ export default function BakerDispatchPage() {
             {/* ==================================================== */}
             {/* STEP 2: TAP ITEM QUANTITIES                          */}
             {/* ==================================================== */}
-            <div className="bg-white p-4 sm:p-5 rounded-3xl border border-[#E2E8F0] shadow-xs space-y-4">
+            <div className="bg-white p-3.5 sm:p-5 rounded-3xl border border-[#E2E8F0] shadow-xs space-y-3">
               {/* Step 2 Header */}
-              <div className="border-b border-[#F1F5F9] pb-3">
+              <div className="border-b border-[#F1F5F9] pb-3 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                     <span className={cn(
@@ -1226,9 +1539,9 @@ export default function BakerDispatchPage() {
                     </h2>
                   </div>
 
-                  {/* Piece counter badge - compact on mobile, full on desktop */}
+                  {/* Piece counter badge & reset */}
                   <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 whitespace-nowrap pl-2">
-                    {totalUnitsDelivered > 0 && (
+                    {totalUnitsDelivered > 0 ? (
                       <>
                         <button
                           type="button"
@@ -1239,39 +1552,87 @@ export default function BakerDispatchPage() {
                           Reset
                         </button>
                         <span className={cn(
-                          "sm:hidden px-2 py-0.5 rounded-lg text-xs font-black whitespace-nowrap border",
+                          "px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-black whitespace-nowrap border tabular-nums",
                           isReturnMode
                             ? "bg-amber-50 text-amber-800 border-amber-200"
                             : "bg-blue-50 text-blue-700 border-blue-200"
                         )}>
-                          {totalUnitsDelivered} {isReturnMode ? "ret" : "pcs"}
+                          {totalUnitsDelivered} {isReturnMode ? "ret" : "pcs"} · ₹{billTotalAmount.toLocaleString("en-IN")}
                         </span>
                       </>
+                    ) : (
+                      <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-[#64748B] whitespace-nowrap">
+                        <strong className="text-[#0F172A] font-extrabold">0</strong> {isReturnMode ? "returned pieces" : "pieces"} selected
+                      </span>
                     )}
-                    <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-[#64748B] whitespace-nowrap">
-                      <strong className="text-[#0F172A] font-extrabold">{totalUnitsDelivered}</strong> total {isReturnMode ? "returned pieces" : "pieces"} selected
-                    </span>
                   </div>
                 </div>
-                <p className="text-xs text-[#64748B] mt-1 hidden sm:block">
-                  {isReturnMode
-                    ? "Select exact pieces collected back from café due to expiry, damage, or unsold stock"
-                    : "Set the exact pieces packed for dispatch"}
-                </p>
+
+                {products.length > 6 && (
+                  <div className="relative max-w-sm">
+                    <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                    <input
+                      type="text"
+                      placeholder="Filter products by name..."
+                      value={productSearch}
+                      onChange={(e) => setProductSearch(e.target.value)}
+                      className={cn(
+                        "w-full pl-8 pr-7 py-1.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-semibold text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2",
+                        isReturnMode ? "focus:ring-amber-500" : "focus:ring-blue-500"
+                      )}
+                    />
+                    {productSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setProductSearch("")}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
+                        title="Clear filter"
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
-              <div
-                className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3 sm:gap-3.5"
-                style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 280px), 1fr))" }}
-              >
-                {products.map((p) => {
+              {!selectedStore && (
+                <div className="bg-slate-50 border border-slate-200/80 rounded-2xl px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-600 truncate">
+                    Pick a store in Step 1 to add quantities
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedStoreId(WALKIN_STORE_ID);
+                      setIsStorePickerOpen(false);
+                    }}
+                    className={cn(
+                      "px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-white border shadow-2xs shrink-0 cursor-pointer transition-colors",
+                      isReturnMode
+                        ? "text-amber-800 border-amber-200 hover:bg-amber-50"
+                        : "text-indigo-700 border-indigo-200 hover:bg-indigo-50"
+                    )}
+                  >
+                    Use Walk-in
+                  </button>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-2 sm:gap-2.5">
+                {filteredProducts.map((p) => {
                   const qty = quantities[p.id] || 0;
                   const capName = capitalizeWords(p.name);
                   const rawPrice = Number(p.selling_price !== undefined && p.selling_price !== null ? p.selling_price : (p.rate ?? p.price ?? 0));
                   const safePrice = Number.isFinite(rawPrice) ? Math.max(0, rawPrice) : 0;
-                  const rawCost = Number(p.making_cost !== undefined && p.making_cost !== null ? p.making_cost : (safePrice > 0 ? Math.round(safePrice * 0.42) : 0));
+                  const invMetrics = productMetricsMap.get(p.id);
+                  const hasLiveInvCost = Boolean(invMetrics && invMetrics.source !== "manual");
+                  const rawCost = hasLiveInvCost
+                    ? invMetrics!.effectiveCost
+                    : Number(p.making_cost !== undefined && p.making_cost !== null ? p.making_cost : (safePrice > 0 ? Math.round(safePrice * 0.42) : 0));
                   const safeCost = Number.isFinite(rawCost) ? Math.max(0, rawCost) : 0;
-                  const rawProfit = Number(p.unit_profit !== undefined && p.unit_profit !== null ? p.unit_profit : (safePrice - safeCost));
+                  const rawProfit = hasLiveInvCost
+                    ? safePrice - safeCost
+                    : Number(p.unit_profit !== undefined && p.unit_profit !== null ? p.unit_profit : (safePrice - safeCost));
                   const safeProfit = Number.isFinite(rawProfit) ? rawProfit : safePrice - safeCost;
                   const rawItemTotal = qty * safePrice;
                   const safeItemTotal = Number.isFinite(rawItemTotal) ? rawItemTotal : 0;
@@ -1280,111 +1641,134 @@ export default function BakerDispatchPage() {
                     <div
                       key={p.id}
                       className={cn(
-                        "p-3.5 sm:p-4 rounded-2xl border transition-all flex flex-col justify-between gap-3 group shadow-2xs select-none min-w-0",
+                        "px-3 py-2.5 sm:p-3.5 rounded-2xl border transition-all flex items-center justify-between gap-2.5 min-w-0 select-none",
                         qty > 0
                           ? isReturnMode
-                            ? "bg-amber-50/50 border-amber-400 ring-2 ring-amber-300/40 shadow-xs"
-                            : "bg-blue-50/50 border-blue-400 ring-2 ring-blue-300/40 shadow-xs"
-                          : "bg-white border-slate-200 hover:border-slate-300 hover:shadow-xs"
+                            ? "bg-amber-50/60 border-amber-400 shadow-xs"
+                            : "bg-blue-50/60 border-blue-400 shadow-xs"
+                          : "bg-white border-slate-200/90 hover:border-slate-300"
                       )}
                     >
-                      {/* Responsive Card Layout: Product Details + Stepper (Never Collides) */}
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
-                        {/* Product Details (Always full width and unclipped) */}
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <h3 className="text-xs sm:text-sm font-extrabold text-[#0F172A] tracking-tight truncate font-sans block w-full" title={capName}>
-                              {capName}
-                            </h3>
-                          </div>
-
-                          <div className="flex items-center gap-1.5 flex-wrap mt-1 text-[11px] font-semibold text-[#64748B]">
-                            <span className="text-[#0F172A] font-bold">₹{safePrice}</span>
-                            <span>/ {p.unit || "pc"}</span>
-                            {!isReturnMode ? (
-                              safeProfit >= 0 ? (
-                                <span className="text-emerald-600 text-[10px] font-bold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 shrink-0">
-                                  +₹{safeProfit} profit
-                                </span>
-                              ) : (
-                                <span className="text-rose-600 text-[10px] font-bold bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200 shrink-0">
-                                  -₹{Math.abs(safeProfit)} margin
-                                </span>
-                              )
-                            ) : (
-                              <span className="text-amber-700 text-[10px] font-bold bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 shrink-0">
-                                Return rate
-                              </span>
-                            )}
-                            {qty > 0 && (
-                              <span className={cn(
-                                "text-[10.5px] font-black px-1.5 py-0.5 rounded border shadow-2xs shrink-0",
-                                isReturnMode
-                                  ? "bg-amber-100 text-amber-900 border-amber-300"
-                                  : "bg-blue-100 text-blue-950 border-blue-300"
-                              )}>
-                                = {isReturnMode ? "-" : ""}₹{safeItemTotal.toLocaleString("en-IN")}
-                              </span>
-                            )}
-                          </div>
+                      {/* Product Identity + Price + Margin */}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <h3 className="text-[13px] sm:text-sm font-extrabold text-[#0F172A] tracking-tight truncate font-sans" title={capName}>
+                            {capName}
+                          </h3>
+                          {qty > 0 && (
+                            <span className={cn(
+                              "text-[11px] font-black shrink-0 tabular-nums",
+                              isReturnMode ? "text-amber-700" : "text-blue-700"
+                            )}>
+                              {isReturnMode ? "-" : ""}₹{safeItemTotal.toLocaleString("en-IN")}
+                            </span>
+                          )}
                         </div>
 
-                        {/* Stepper Controls with comfortable touch targets */}
-                        <div className="flex items-center justify-end gap-1.5 shrink-0 self-end sm:self-center pt-1 sm:pt-0">
+                        <div className="mt-0.5 flex items-center gap-1.5 flex-wrap text-[11px]">
+                          <span className="font-bold text-slate-800">₹{safePrice}</span>
+                          <span className="text-slate-400 font-medium">/{p.unit || "pc"}</span>
+                          {!isReturnMode ? (
+                            safeProfit >= 0 ? (
+                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.2 rounded-md shrink-0">
+                                +₹{safeProfit}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200/80 px-1.5 py-0.2 rounded-md shrink-0">
+                                -₹{Math.abs(safeProfit)}
+                              </span>
+                            )
+                          ) : (
+                            <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200/80 px-1.5 py-0.2 rounded-md shrink-0">
+                              Return
+                            </span>
+                          )}
+                          {isInventoryOn && invMetrics && (invMetrics.stockStatus === "low" || invMetrics.stockStatus === "out") && (
+                            <span className={cn(
+                              "text-[9.5px] font-black px-1.5 py-0.2 rounded-md border shrink-0",
+                              invMetrics.stockStatus === "out"
+                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                : "bg-amber-50 text-amber-700 border-amber-200"
+                            )}>
+                              {invMetrics.stockStatus === "out" ? "0 stock" : `Low: ${invMetrics.availableUnits ?? 0}`}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Unified Stepper Pill + Compact +5 Chip */}
+                      <div className="shrink-0 flex items-center gap-1.5">
+                        <div
+                          className={cn(
+                            "inline-flex items-center rounded-xl border p-0.5",
+                            qty > 0
+                              ? isReturnMode
+                                ? "border-amber-300 bg-amber-50/70"
+                                : "border-blue-300 bg-blue-50/70"
+                              : "border-slate-200 bg-slate-50/80"
+                          )}
+                        >
                           <button
                             type="button"
                             onClick={() => handleQtyChange(p.id, -1)}
-                            disabled={!selectedStore || qty === 0}
+                            disabled={qty === 0}
                             aria-label="Decrease quantity by 1"
-                            className="w-9 h-9 sm:w-8 sm:h-8 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-30 disabled:cursor-not-allowed text-slate-700 flex items-center justify-center font-black cursor-pointer transition-all active:scale-95 shadow-2xs"
+                            className={cn(
+                              "w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center font-black transition-all active:scale-95",
+                              qty === 0
+                                ? "text-slate-300 cursor-not-allowed"
+                                : "bg-white text-slate-700 shadow-2xs hover:bg-slate-100 cursor-pointer"
+                            )}
                           >
-                            <Minus size={14} />
+                            <Minus size={13} />
                           </button>
                           <input
                             type="number"
                             min="0"
+                            inputMode="numeric"
                             value={qty || ""}
                             placeholder="0"
-                            disabled={!selectedStore}
                             onChange={(e) => handleSetExactQty(p.id, e.target.value)}
-                            className={cn(
-                              "w-11 sm:w-11 h-9 sm:h-8 text-center rounded-xl border border-slate-200 text-xs font-black text-[#0F172A] focus:outline-none disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed bg-white shadow-inner",
-                              isReturnMode ? "focus:ring-2 focus:ring-amber-500" : "focus:ring-2 focus:ring-blue-500"
-                            )}
+                            className="w-9 sm:w-10 h-7 sm:h-8 bg-transparent text-center text-xs sm:text-sm font-black tabular-nums text-[#0F172A] placeholder:text-slate-400 focus:outline-none"
                           />
                           <button
                             type="button"
                             onClick={() => handleQtyChange(p.id, 1)}
-                            disabled={!selectedStore}
                             aria-label="Increase quantity by 1"
                             className={cn(
-                              "w-9 h-9 sm:w-8 sm:h-8 rounded-xl text-white flex items-center justify-center font-black cursor-pointer transition-all active:scale-95 shadow-2xs disabled:opacity-40 disabled:cursor-not-allowed",
+                              "w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-white flex items-center justify-center font-black cursor-pointer transition-all active:scale-95 shadow-2xs",
                               isReturnMode
                                 ? "bg-amber-600 hover:bg-amber-700"
-                                : "bg-blue-600 hover:bg-blue-700"
+                                : "bg-[#2563EB] hover:bg-blue-700"
                             )}
                           >
-                            <Plus size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={!selectedStore}
-                            onClick={() => handleQtyChange(p.id, 5)}
-                            className={cn(
-                              "h-9 sm:h-8 px-2.5 rounded-xl text-xs font-black transition-all cursor-pointer active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed border shadow-2xs flex items-center justify-center",
-                              isReturnMode
-                                ? "bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200/90"
-                                : "bg-blue-50 hover:bg-blue-100 text-blue-900 border-blue-200/90"
-                            )}
-                            title="Add 5 pieces"
-                          >
-                            +5
+                            <Plus size={13} />
                           </button>
                         </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleQtyChange(p.id, 5)}
+                          className={cn(
+                            "h-8 sm:h-9 px-2 rounded-xl border text-[11px] font-extrabold transition-all cursor-pointer active:scale-95 flex items-center justify-center",
+                            isReturnMode
+                              ? "bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200"
+                              : "bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200"
+                          )}
+                          title="Add 5 pieces"
+                        >
+                          +5
+                        </button>
                       </div>
                     </div>
                   );
                 })}
+
+                {filteredProducts.length === 0 && (
+                  <div className="col-span-full py-6 text-center text-xs font-semibold text-slate-400">
+                    No products match &ldquo;{productSearch}&rdquo;.
+                  </div>
+                )}
               </div>
             </div>
 

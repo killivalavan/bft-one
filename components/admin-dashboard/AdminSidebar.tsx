@@ -99,6 +99,8 @@ export function AdminSidebar({
   const { business, isModuleEnabled } = useTenant();
   const isBakerModuleEnabled = isModuleEnabled ? isModuleEnabled("baker_mode") : false;
   const isB2CModuleEnabled = isModuleEnabled ? isModuleEnabled("b2c_mode") : false;
+  const isB2BInventoryOn = isModuleEnabled ? isModuleEnabled("b2b_inventory_enabled") : false;
+  const isB2CInventoryOn = isModuleEnabled ? isModuleEnabled("b2c_inventory_enabled") : false;
   const isBillingEnabled = isModuleEnabled ? isModuleEnabled("billing") : true;
   const isTimesheetEnabled = isModuleEnabled ? isModuleEnabled("timesheet") : false;
   const { unreadCount } = useUnreadNotificationsCount();
@@ -537,6 +539,15 @@ export function AdminSidebar({
       colorScheme: "emerald",
     },
     {
+      id: "baker-inventory",
+      label: "Inventory & Recipes",
+      href: "/b2b/inventory",
+      icon: Boxes,
+      category: "OPERATIONS",
+      badge: isB2BInventoryOn ? "Live" : "Optional",
+      colorScheme: "blue",
+    },
+    {
       id: "baker-customers",
       label: "Client Ledgers",
       href: "/b2b/customers",
@@ -689,6 +700,15 @@ export function AdminSidebar({
       colorScheme: "blue",
     },
     {
+      id: "b2c-inventory",
+      label: "Inventory & Recipes",
+      href: "/b2c/inventory",
+      icon: Boxes,
+      category: "OPERATIONS",
+      badge: isB2CInventoryOn ? "Live" : "Optional",
+      colorScheme: "blue",
+    },
+    {
       id: "b2c-money",
       label: "Sales & Profit",
       href: "/b2c/money",
@@ -748,10 +768,10 @@ export function AdminSidebar({
     return (
       <Link
         href={isB2CActive ? "/b2c" : isBakerActive ? "/b2b" : "/"}
-        className="min-w-0 pr-1 flex items-center gap-2.5"
+        className="min-w-0 pr-1 flex items-center gap-2"
       >
         <CounterCubMark
-          size={hasModel ? 24 : 20}
+          size={hasModel ? 30 : 20}
           className="text-[#3B82F6] shrink-0"
           title="CounterCub"
         />

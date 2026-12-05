@@ -20,14 +20,20 @@ import {
   formatCafeName,
 } from "@/lib/utils/bakerUtils";
 import { useB2BWorkspace } from "@/lib/hooks/useB2BData";
+import { useChannelInventory } from "@/lib/hooks/useChannelInventory";
+import { resolveProductInventoryMetrics } from "@/lib/services/channelInventoryEngine";
 
 export default function BakerReportsPage() {
-  const { business } = useTenant();
+  const { business, isModuleEnabled } = useTenant();
   const { toast } = useToast();
   const bizId = business?.id || "default";
 
   // Authoritative cloud workspace synchronization via TanStack Query
   const { data: cloudWorkspace } = useB2BWorkspace(bizId);
+  const { data: b2bInv } = useChannelInventory(bizId, "b2b");
+  const isInventoryOn = Boolean(
+    b2bInv?.enabled ?? (isModuleEnabled ? isModuleEnabled("b2b_inventory_enabled") : false)
+  );
 
   const [invoices, setInvoices] = useState<any[]>([]);
   const [expenses, setExpenses] = useState<any[]>([]);
@@ -102,24 +108,38 @@ export default function BakerReportsPage() {
   // Product Map for quick cost lookup
   const productCostMap = useMemo(() => {
     const map: Record<string, { selling_price: number; making_cost: number; unit_profit: number; has_verified_cost?: boolean }> = {};
+    const materials = b2bInv?.materials || [];
+    const recipes = b2bInv?.recipes || [];
     products.forEach((p) => {
       const cleanKey = (p.name || "").trim().toLowerCase();
       const rawPrice = Number(p.selling_price !== undefined && p.selling_price !== null ? p.selling_price : (p.rate ?? p.price ?? 0));
       const sPrice = Number.isFinite(rawPrice) ? Math.max(0, rawPrice) : 0;
       const isExplicitlyUnverified = (p as any).has_verified_cost === false;
-      const rawCost = isExplicitlyUnverified ? Number(p.making_cost ?? 0) : Number(p.making_cost !== undefined && p.making_cost !== null ? p.making_cost : (sPrice > 0 ? Math.round(sPrice * 0.42) : 0));
+      const manualCost = isExplicitlyUnverified ? Number(p.making_cost ?? 0) : Number(p.making_cost !== undefined && p.making_cost !== null ? p.making_cost : (sPrice > 0 ? Math.round(sPrice * 0.42) : 0));
+      const invMetrics = isInventoryOn
+        ? resolveProductInventoryMetrics({
+            inventoryEnabled: true,
+            product: p,
+            materials,
+            recipes,
+          })
+        : null;
+      const useInvCost = Boolean(invMetrics && invMetrics.source !== "manual");
+      const rawCost = useInvCost ? invMetrics!.effectiveCost : manualCost;
       const mCost = Number.isFinite(rawCost) ? Math.max(0, rawCost) : 0;
-      const rawProfit = Number(p.unit_profit !== undefined && p.unit_profit !== null ? p.unit_profit : (sPrice - mCost));
+      const rawProfit = useInvCost
+        ? sPrice - mCost
+        : Number(p.unit_profit !== undefined && p.unit_profit !== null ? p.unit_profit : (sPrice - mCost));
       const uProfit = Number.isFinite(rawProfit) ? rawProfit : sPrice - mCost;
       map[cleanKey] = {
         selling_price: sPrice,
         making_cost: mCost,
         unit_profit: uProfit,
-        has_verified_cost: !isExplicitlyUnverified && mCost > 0,
+        has_verified_cost: useInvCost ? mCost > 0 : (!isExplicitlyUnverified && mCost > 0),
       };
     });
     return map;
-  }, [products]);
+  }, [products, isInventoryOn, b2bInv?.materials, b2bInv?.recipes]);
 
   // Parse invoice date reliably
   const getInvoiceDateInfo = (inv: any) => {
@@ -306,7 +326,18 @@ export default function BakerReportsPage() {
     return cafeProfitData.reduce((acc, c) => acc + (Number.isFinite(c.cost) ? c.cost : 0), 0);
   }, [cafeProfitData]);
 
-  const periodTotalProfit = periodTotalRevenue - periodTotalCost;
+  const periodWastageLoss = useMemo(() => {
+    if (!isInventoryOn) return 0;
+    const logs = b2bInv?.wasteLogs || [];
+    return logs.reduce((sum, w) => {
+      const d = String(w?.date || "");
+      if (periodMode === "month" && !d.startsWith(selectedMonth)) return sum;
+      if (periodMode === "year" && !d.startsWith(selectedYear)) return sum;
+      return sum + Math.max(0, Number(w?.cost_loss) || 0);
+    }, 0);
+  }, [isInventoryOn, b2bInv?.wasteLogs, periodMode, selectedMonth, selectedYear]);
+
+  const periodTotalProfit = periodTotalRevenue - periodTotalCost - periodWastageLoss;
   const periodMarginPct =
     periodTotalRevenue > 0 ? Math.round((periodTotalProfit / periodTotalRevenue) * 100) : 0;
   const isProfitPositive = periodTotalProfit >= 0;
@@ -727,6 +758,7 @@ export default function BakerReportsPage() {
                 isProfitPositive ? "text-emerald-700" : "text-rose-600"
               )}>
                 {isProfitPositive ? `Earned in ${periodLabel}` : `Net loss in ${periodLabel}`}
+                {isInventoryOn && periodWastageLoss > 0 ? ` · Spoilage -₹${Math.round(periodWastageLoss).toLocaleString("en-IN")}` : ""}
               </p>
             </div>
           </div>

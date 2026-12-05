@@ -230,6 +230,7 @@ export function useSaveB2CCustomerMutation(bizId: string | undefined) {
     onSuccess: (data) => {
       if (bizId && !data?.offline && !isBrowserOffline()) {
         qc.invalidateQueries({ queryKey: ["b2c", bizId, "workspace"] });
+        qc.invalidateQueries({ queryKey: ["channel-inventory", bizId, "b2c"] });
       }
     },
   });
@@ -263,6 +264,7 @@ export function useDeleteB2CCustomerMutation(bizId: string | undefined) {
     onSuccess: (data) => {
       if (bizId && !data?.offline && !isBrowserOffline()) {
         qc.invalidateQueries({ queryKey: ["b2c", bizId, "workspace"] });
+        qc.invalidateQueries({ queryKey: ["channel-inventory", bizId, "b2c"] });
       }
     },
   });
@@ -315,6 +317,7 @@ export function useSaveB2CProductMutation(bizId: string | undefined) {
     onSuccess: (data) => {
       if (bizId && !data?.offline && !isBrowserOffline()) {
         qc.invalidateQueries({ queryKey: ["b2c", bizId, "workspace"] });
+        qc.invalidateQueries({ queryKey: ["channel-inventory", bizId, "b2c"] });
       }
     },
   });
@@ -348,6 +351,7 @@ export function useDeleteB2CProductMutation(bizId: string | undefined) {
     onSuccess: (data) => {
       if (bizId && !data?.offline && !isBrowserOffline()) {
         qc.invalidateQueries({ queryKey: ["b2c", bizId, "workspace"] });
+        qc.invalidateQueries({ queryKey: ["channel-inventory", bizId, "b2c"] });
       }
     },
   });
@@ -498,6 +502,7 @@ export function useCreateB2CDeliveryMutation(bizId: string | undefined) {
     onSuccess: (data) => {
       if (bizId && !data?.offline && !isBrowserOffline()) {
         qc.invalidateQueries({ queryKey: ["b2c", bizId, "workspace"] });
+        qc.invalidateQueries({ queryKey: ["channel-inventory", bizId, "b2c"] });
       }
     },
   });
@@ -616,6 +621,7 @@ export function useRecordB2CPaymentMutation(bizId: string | undefined) {
     onSuccess: (data) => {
       if (bizId && !data?.offline && !isBrowserOffline()) {
         qc.invalidateQueries({ queryKey: ["b2c", bizId, "workspace"] });
+        qc.invalidateQueries({ queryKey: ["channel-inventory", bizId, "b2c"] });
       }
     },
   });
@@ -660,6 +666,7 @@ export function useRecordB2CExpenseMutation(bizId: string | undefined) {
     onSuccess: (data) => {
       if (bizId && !data?.offline && !isBrowserOffline()) {
         qc.invalidateQueries({ queryKey: ["b2c", bizId, "workspace"] });
+        qc.invalidateQueries({ queryKey: ["channel-inventory", bizId, "b2c"] });
       }
     },
   });
@@ -693,6 +700,7 @@ export function useDeleteB2CExpenseMutation(bizId: string | undefined) {
     onSuccess: (data) => {
       if (bizId && !data?.offline && !isBrowserOffline()) {
         qc.invalidateQueries({ queryKey: ["b2c", bizId, "workspace"] });
+        qc.invalidateQueries({ queryKey: ["channel-inventory", bizId, "b2c"] });
       }
     },
   });

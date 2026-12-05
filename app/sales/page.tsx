@@ -266,6 +266,16 @@ export default function SalesPage() {
         return null;
     }
 
+    function isMissingSettlementColumnError(err: any): boolean {
+        if (!err) return false;
+        return (
+            err.code === "42703" ||
+            err.code === "PGRST204" ||
+            Boolean(err.message?.includes("drawer_cash_cents")) ||
+            Boolean(err.message?.includes("daily_expense_cents"))
+        );
+    }
+
     async function saveCash() {
         if (!cash || isNaN(Number(cash))) {
             toast({ title: "Invalid Amount", description: "Please enter a valid cash amount", variant: "error" });
@@ -307,7 +317,7 @@ export default function SalesPage() {
                 updated_at: new Date().toISOString()
             };
             const { error: err } = await supabaseClient.from("daily_sales").update(updatePayload).eq("id", existing.id);
-            if (err && (err.message?.includes("drawer_cash_cents") || (err as any).code === "42703")) {
+            if (isMissingSettlementColumnError(err)) {
                 // Backward compatibility if new columns are not yet applied to database
                 const fbPayload = {
                     total_cash_cents: grossCashCents,
@@ -329,7 +339,7 @@ export default function SalesPage() {
                 cash_submitted_by: userId,
             };
             const { error: err } = await supabaseClient.from("daily_sales").insert(insertPayload);
-            if (err && (err.message?.includes("drawer_cash_cents") || (err as any).code === "42703")) {
+            if (isMissingSettlementColumnError(err)) {
                 const fbPayload = {
                     business_id: bId,
                     sale_date: saveDateStr,
@@ -402,7 +412,7 @@ export default function SalesPage() {
             updated_at: new Date().toISOString()
         };
         let { error } = await supabaseClient.from("daily_sales").update(clearPayload).eq("id", existing.id);
-        if (error && (error.message?.includes("drawer_cash_cents") || (error as any).code === "42703")) {
+        if (isMissingSettlementColumnError(error)) {
             const { error: fbErr } = await supabaseClient.from("daily_sales").update({
                 total_cash_cents: null,
                 cash_submitted_by: null,

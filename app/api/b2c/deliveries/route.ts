@@ -7,6 +7,7 @@ import {
   settleDeliveryWithWallet,
   type B2CPaymentMode,
 } from "@/lib/services/b2cEngine";
+import { applyChannelInventorySaleDeduction } from "@/lib/services/serverChannelInventory";
 
 export const dynamic = "force-dynamic";
 
@@ -198,6 +199,13 @@ export async function POST(req: Request) {
             .eq("channel", "b2c");
         }
 
+        await applyChannelInventorySaleDeduction({
+          supa,
+          businessId,
+          channel: "b2c",
+          items: delivery.items,
+        });
+
         return NextResponse.json({
           ok: true,
           delivery,
@@ -258,6 +266,13 @@ export async function POST(req: Request) {
     if (modErr) {
       return NextResponse.json({ error: modErr.message }, { status: 500 });
     }
+
+    await applyChannelInventorySaleDeduction({
+      supa,
+      businessId,
+      channel: "b2c",
+      items: delivery.items,
+    });
 
     return NextResponse.json({
       ok: true,

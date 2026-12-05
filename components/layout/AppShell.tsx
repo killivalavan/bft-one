@@ -9,7 +9,7 @@ import { useTenant } from "@/lib/context/TenantContext";
 import { useUnreadNotificationsCount } from "@/lib/hooks/useUnreadNotificationsCount";
 import Navbar from "@/components/Navbar";
 import { AdminSidebar } from "@/components/admin-dashboard/AdminSidebar";
-import { SeyalLogo } from "@/components/ui/SeyalLogo";
+import { SeyalLogo, CounterCubMark } from "@/components/ui/SeyalLogo";
 import { performClientLogout } from "@/lib/auth/clientLogout";
 import { getPlatformAdminUrl, getTenantUrl } from "@/lib/tenant/hostUrls";
 import { resolveCanonicalHostname } from "@/lib/tenant/hostnameResolver";
@@ -35,6 +35,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useTenant();
   const { unreadCount } = useUnreadNotificationsCount();
   const [endingImpersonation, setEndingImpersonation] = useState(false);
+  const [cachedModeLabel, setCachedModeLabel] = useState<string>("Business OS");
+
+  useEffect(() => {
+    if (pathname?.startsWith("/b2c")) {
+      setCachedModeLabel("B2C Delivery");
+      return;
+    }
+    if (pathname?.startsWith("/b2b")) {
+      setCachedModeLabel("B2B Supply");
+      return;
+    }
+    try {
+      const mode = localStorage.getItem("seyalpro_app_mode") || localStorage.getItem("countercub_app_mode");
+      if (mode === "b2c") setCachedModeLabel("B2C Delivery");
+      else if (mode === "baker") setCachedModeLabel("B2B Supply");
+      else if (mode === "cafe") setCachedModeLabel("Cafe POS");
+    } catch { }
+  }, [pathname]);
 
   // Responsive initial state: on tablet/laptop (< 1280px), default to collapsed (64px icon rail)
   // On desktop (>= 1280px), default to open. Respects user manual preference.
@@ -236,11 +254,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Neutral loader while tenant is resolving: never flash any store identity
   if (status === "resolving") {
     return (
-      <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center gap-3">
-        <SeyalLogo size={36} showWordmark theme="light" />
-        <div className="flex items-center gap-2 mt-2">
-          <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-widest">
+      <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center gap-6">
+        <div className="flex items-center gap-2 select-none">
+          <CounterCubMark size={30} className="text-[#2563EB] shrink-0" title="CounterCub" />
+          <div className="min-w-0 flex flex-col justify-center">
+            <h2 className="font-extrabold tracking-tight leading-none text-base text-[#0F172A]">
+              Counter<span className="text-[#2563EB] font-black">Cub</span>
+            </h2>
+            <span className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 leading-none truncate">
+              {cachedModeLabel}
+            </span>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="w-3.5 h-3.5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin shrink-0" />
+          <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-widest">
             Loading workspace...
           </span>
         </div>

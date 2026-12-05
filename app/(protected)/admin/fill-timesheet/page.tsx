@@ -4,7 +4,8 @@ import Link from "next/link";
 import { ChevronLeft, ChevronRight, CalendarDays, ArrowLeftRight, GripHorizontal, ZoomIn, ZoomOut, ShieldAlert } from "lucide-react";
 import { format, addDays, addMonths, startOfDay, startOfMonth, endOfMonth, eachDayOfInterval, isWeekend, isSameDay } from "date-fns";
 import { supabaseClient } from "@/lib/supabaseClient";
-import { UserAttendanceCard, SalaryAdjustmentItem } from "@/components/admin/UserAttendanceCard";
+import { UserAttendanceCard, SalaryAdjustmentItem, AdjustmentPresetItem } from "@/components/admin/UserAttendanceCard";
+import { rankAdjustmentPresets, upsertRankedPreset } from "@/lib/utils/timesheetPresets";
 import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/utils/cn";
 import { useTenant } from "@/lib/context/TenantContext";
@@ -24,6 +25,8 @@ export default function FillTimesheetPage() {
     const [users, setUsers] = useState<UserProfile[]>([]);
     const [monthlyLogs, setMonthlyLogs] = useState<MonthlyLogs>({});
     const [monthlyAdjustments, setMonthlyAdjustments] = useState<MonthlyAdjustments>({});
+    const [presetHistory, setPresetHistory] = useState<AdjustmentPresetItem[]>([]);
+    const [latestPresetByKind, setLatestPresetByKind] = useState<Partial<Record<'deduction' | 'addition', { reason: string; amount: number }>>>({});
     const [loading, setLoading] = useState(true);
 
     const dateKey = format(date, "yyyy-MM-dd");
@@ -101,7 +104,21 @@ export default function FillTimesheetPage() {
                     seQuery = seQuery.eq('business_id', business.id);
                 }
 
-                const [{ data: ts }, { data: lv }, { data: se }] = await Promise.all([tsQuery, lvQuery, seQuery]);
+                let seHistoryQuery = supabaseClient
+                    .from('salary_entries')
+                    .select('entry_date, amount_cents, reason, kind')
+                    .order('entry_date', { ascending: false })
+                    .limit(300);
+                if (business?.id) {
+                    seHistoryQuery = seHistoryQuery.eq('business_id', business.id);
+                }
+
+                const [{ data: ts }, { data: lv }, { data: se }, { data: seHistory }] = await Promise.all([
+                    tsQuery,
+                    lvQuery,
+                    seQuery,
+                    seHistoryQuery,
+                ]);
 
                 // Map to State
                 const newLogs: MonthlyLogs = {};
@@ -142,6 +159,16 @@ export default function FillTimesheetPage() {
                     });
                 });
                 setMonthlyAdjustments(newAdjustments);
+
+                // Build most-used + recent adjustment presets from salary_entries history
+                setPresetHistory(rankAdjustmentPresets(seHistory || []));
+
+                try {
+                    const latestRaw = localStorage.getItem(`bftone_timesheet_latest_preset_${business?.id || 'default'}`);
+                    if (latestRaw) {
+                        setLatestPresetByKind(JSON.parse(latestRaw));
+                    }
+                } catch {}
 
             } catch (e) {
                 console.error(e);
@@ -234,7 +261,19 @@ export default function FillTimesheetPage() {
                 kind: kind,
                 business_id: business?.id
             }).select().single();
+            if (!error) {
+                setLatestPresetByKind(prev => {
+                    const updated = { ...prev, [kind]: { reason, amount: amountRupees } };
+                    try {
+                        localStorage.setItem(`bftone_timesheet_latest_preset_${business?.id || 'default'}`, JSON.stringify(updated));
+                    } catch {}
+                    return updated;
+                });
+                setPresetHistory(prev => upsertRankedPreset(prev, { reason, amount: amountRupees, kind, dateKey }));
+            }
             if (error) throw error;
+
+
 
             setMonthlyAdjustments(prev => {
                 const next = { ...prev };
@@ -268,6 +307,8 @@ export default function FillTimesheetPage() {
         try {
             const { error } = await supabaseClient.from('salary_entries').delete().eq('id', entryId);
             if (error) throw error;
+
+
 
             setMonthlyAdjustments(prev => {
                 const next = { ...prev };
@@ -421,6 +462,8 @@ export default function FillTimesheetPage() {
                                     user={user}
                                     current={dailyLogs[user.id] || { status: 'unmarked', lateMinutes: 0, extraHours: 0 }}
                                     adjustments={monthlyAdjustments[dateKey]?.[user.id] || []}
+                                    presetHistory={presetHistory}
+                                    latestPresetByKind={latestPresetByKind}
                                     onChange={updateAttendance}
                                     onAddAdjustment={handleAddAdjustment}
                                     onDeleteAdjustment={handleDeleteAdjustment}

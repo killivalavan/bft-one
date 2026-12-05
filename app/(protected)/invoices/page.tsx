@@ -89,6 +89,20 @@ export type SavedInvoice = {
 
 const DEFAULT_UNITS = ["Unit", "Cups", "Pcs", "Kg", "Grams", "Boxes", "Litre", "Plate", "Sets"];
 
+const DEFAULT_INVOICE_CATALOG: { id: string; name: string; price: number }[] = [
+  { id: "c1", name: "Plain Tea", price: 13 },
+  { id: "c2", name: "Coffee", price: 18 },
+  { id: "c3", name: "Milk", price: 15 },
+  { id: "c4", name: "Black coffee", price: 10 },
+  { id: "c5", name: "Lemon tea", price: 15 },
+  { id: "c6", name: "Green tea bag", price: 7 },
+  { id: "c7", name: "BFT Plain (Small)", price: 10 },
+  { id: "c8", name: "Lemon", price: 3 },
+  { id: "c9", name: "B Sugar", price: 5 },
+  { id: "c10", name: "Special Dum Chai", price: 25 },
+  { id: "c11", name: "Masala Ginger Tea", price: 30 },
+];
+
 const INITIAL_DEFAULT_CUSTOMERS: SavedCustomer[] = [
   {
     id: "cust-1",
@@ -142,6 +156,10 @@ export default function InvoicesPage() {
   // Shop Products catalog for dropdown autocomplete
   const [catalog, setCatalog] = useState<{ id: string; name: string; price: number }[]>([]);
   const [openCatalogRowId, setOpenCatalogRowId] = useState<string | null>(null);
+  const [showCatalogModal, setShowCatalogModal] = useState(false);
+  const [newCatalogName, setNewCatalogName] = useState("");
+  const [newCatalogPrice, setNewCatalogPrice] = useState("");
+  const [catalogSearch, setCatalogSearch] = useState("");
   const [openUnitRowId, setOpenUnitRowId] = useState<string | null>(null);
   const [openCustomerDropdown, setOpenCustomerDropdown] = useState(false);
   const [openStatusDropdown, setOpenStatusDropdown] = useState(false);
@@ -327,33 +345,97 @@ export default function InvoicesPage() {
       setBilledByGstin((business as any)?.gstin || "");
     }
 
-    // Fetch product catalog for auto-complete dropdown
+    // Fetch Invoice Generator product catalog (localStorage override -> Supabase products -> default list)
     (async () => {
+      try {
+        const storedCatalog = localStorage.getItem(`bftone_invoice_catalog_${bizId}`);
+        if (storedCatalog) {
+          const parsed = JSON.parse(storedCatalog);
+          if (Array.isArray(parsed)) {
+            setCatalog(parsed);
+            setLoading(false);
+            return;
+          }
+        }
+      } catch {}
+
       try {
         let query = supabaseClient.from("products").select("id, name, price_cents").eq("active", true).eq("business_id", bizId).order("name");
         const { data: prods } = await query;
         if (prods && prods.length > 0) {
           setCatalog(prods.map(p => ({ id: p.id, name: p.name, price: p.price_cents / 100 })));
         } else {
-          // Mock standard cafe items
-          setCatalog([
-            { id: "c1", name: "Plain Tea", price: 13 },
-            { id: "c2", name: "Coffee", price: 18 },
-            { id: "c3", name: "Milk", price: 15 },
-            { id: "c4", name: "Black coffee", price: 10 },
-            { id: "c5", name: "Lemon tea", price: 15 },
-            { id: "c6", name: "Green tea bag", price: 7 },
-            { id: "c7", name: "BFT Plain (Small)", price: 10 },
-            { id: "c8", name: "Lemon", price: 3 },
-            { id: "c9", name: "B Sugar", price: 5 },
-            { id: "c10", name: "Special Dum Chai", price: 25 },
-            { id: "c11", name: "Masala Ginger Tea", price: 30 },
-          ]);
+          setCatalog(DEFAULT_INVOICE_CATALOG);
         }
-      } catch {}
+      } catch {
+        setCatalog(DEFAULT_INVOICE_CATALOG);
+      }
       setLoading(false);
     })();
   }, [business?.id]);
+
+  function persistCatalog(next: { id: string; name: string; price: number }[]) {
+    setCatalog(next);
+    const bizId = business?.id || "default";
+    try {
+      localStorage.setItem(`bftone_invoice_catalog_${bizId}`, JSON.stringify(next));
+    } catch {}
+  }
+
+  function handleAddCatalogItem(rawName: string, rawPrice: number) {
+    const trimmed = rawName.trim();
+    if (!trimmed) {
+      toast({ title: "Item Name Required", description: "Please enter a product name.", variant: "error" });
+      return false;
+    }
+    const price = Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : 0;
+    const existingIdx = catalog.findIndex(c => c.name.toLowerCase() === trimmed.toLowerCase());
+    if (existingIdx >= 0) {
+      const updated = catalog.map((c, i) => (i === existingIdx ? { ...c, price } : c));
+      persistCatalog(updated);
+      toast({ title: "Catalog Item Updated", description: `${trimmed} rate updated to ₹${price}`, variant: "success" });
+      return true;
+    }
+    const next = [
+      { id: `inv_cat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, name: trimmed, price },
+      ...catalog,
+    ];
+    persistCatalog(next);
+    toast({ title: "Added to Invoice Catalog", description: `${trimmed} (₹${price}) is now in your dropdown.`, variant: "success" });
+    return true;
+  }
+
+  function handleRemoveCatalogItem(id: string) {
+    const target = catalog.find(c => c.id === id);
+    const next = catalog.filter(c => c.id !== id);
+    persistCatalog(next);
+    if (target) {
+      toast({ title: "Removed from Catalog", description: `${target.name} removed from Invoice Generator dropdown.`, variant: "info" });
+    }
+  }
+
+  async function handleResetCatalog() {
+    const bizId = business?.id || "default";
+    try {
+      localStorage.removeItem(`bftone_invoice_catalog_${bizId}`);
+    } catch {}
+    try {
+      const { data: prods } = await supabaseClient
+        .from("products")
+        .select("id, name, price_cents")
+        .eq("active", true)
+        .eq("business_id", bizId)
+        .order("name");
+      if (prods && prods.length > 0) {
+        setCatalog(prods.map(p => ({ id: p.id, name: p.name, price: p.price_cents / 100 })));
+      } else {
+        setCatalog(DEFAULT_INVOICE_CATALOG);
+      }
+    } catch {
+      setCatalog(DEFAULT_INVOICE_CATALOG);
+    }
+    toast({ title: "Catalog Reset", description: "Restored default Invoice Generator items.", variant: "info" });
+  }
 
   // Persist Invoices (Offline-First IndexedDB + Sync Queue + Cloud API)
   async function persistInvoices(updated: SavedInvoice[]) {
@@ -2433,31 +2515,73 @@ export default function InvoicesPage() {
                                         className="fixed inset-0 z-40"
                                         onClick={() => setOpenCatalogRowId(null)}
                                       />
-                                      <div className="absolute left-0 top-full mt-1.5 w-full min-w-[280px] max-h-60 overflow-y-auto bg-white border border-[#E2E8F0] shadow-2xl z-50 rounded-xl divide-y divide-[#E2E8F0] animate-in fade-in zoom-in-95 scrollbar-thin">
+                                      <div className="absolute left-0 top-full mt-1.5 w-full min-w-[280px] max-h-64 overflow-y-auto bg-white border border-[#E2E8F0] shadow-2xl z-50 rounded-xl divide-y divide-[#E2E8F0] animate-in fade-in zoom-in-95 scrollbar-thin">
                                         <div className="sticky top-0 bg-[#EFF6FF] text-[10px] font-bold text-[#1E3A8A] uppercase tracking-wider flex items-center justify-between border-b border-[#DBEAFE] px-3.5 py-1.5 z-10">
                                           <span>Select from Catalog</span>
-                                          <span>Rate</span>
+                                          <button
+                                            type="button"
+                                            onMouseDown={(e) => {
+                                              e.preventDefault();
+                                              e.stopPropagation();
+                                              setOpenCatalogRowId(null);
+                                              setShowCatalogModal(true);
+                                            }}
+                                            className="text-[10px] font-bold text-[#2563EB] hover:text-[#1D4ED8] hover:underline cursor-pointer normal-case tracking-normal"
+                                          >
+                                            + Add / Manage
+                                          </button>
                                         </div>
                                         {catalog
                                           .filter(c => !row.name.trim() || c.name.toLowerCase().includes(row.name.toLowerCase()))
                                           .map(c => (
-                                            <button
+                                            <div
                                               key={c.id}
-                                              type="button"
                                               onMouseDown={(e) => {
                                                 e.preventDefault();
                                                 handleSelectCatalogItem(row.id, c.name, c.price);
                                                 setOpenCatalogRowId(null);
                                               }}
-                                              className="w-full px-3.5 py-2.5 text-left hover:bg-[#EFF6FF]/60 flex items-center justify-between text-xs cursor-pointer group transition-colors"
+                                              className="w-full px-3.5 py-2.5 text-left hover:bg-[#EFF6FF]/60 flex items-center justify-between gap-2 text-xs cursor-pointer group transition-colors"
                                             >
-                                              <span className="font-bold text-[#0F172A] group-hover:text-[#2563EB]">{c.name}</span>
-                                              <span className="text-[11px] font-bold text-[#15803D] bg-[#F0FDF4] border border-[#BBF7D0] px-2 py-0.5 rounded-md">₹{c.price}</span>
-                                            </button>
+                                              <span className="font-bold text-[#0F172A] group-hover:text-[#2563EB] truncate">{c.name}</span>
+                                              <div className="flex items-center gap-1.5 shrink-0">
+                                                <span className="text-[11px] font-bold text-[#15803D] bg-[#F0FDF4] border border-[#BBF7D0] px-2 py-0.5 rounded-md">₹{c.price}</span>
+                                                <button
+                                                  type="button"
+                                                  title={`Remove ${c.name} from catalog`}
+                                                  onMouseDown={(e) => {
+                                                    e.preventDefault();
+                                                    e.stopPropagation();
+                                                    handleRemoveCatalogItem(c.id);
+                                                  }}
+                                                  className="p-1 text-slate-300 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors opacity-100 sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer"
+                                                >
+                                                  <Trash2 className="w-3.5 h-3.5" />
+                                                </button>
+                                              </div>
+                                            </div>
                                           ))}
-                                        {catalog.filter(c => !row.name.trim() || c.name.toLowerCase().includes(row.name.toLowerCase())).length === 0 && (
+                                        {row.name.trim() && !catalog.some(c => c.name.toLowerCase() === row.name.trim().toLowerCase()) && (
+                                          <button
+                                            type="button"
+                                            onMouseDown={(e) => {
+                                              e.preventDefault();
+                                              e.stopPropagation();
+                                              handleAddCatalogItem(row.name, row.rate || 0);
+                                              setOpenCatalogRowId(null);
+                                            }}
+                                            className="w-full px-3.5 py-2.5 text-left bg-[#EFF6FF]/50 hover:bg-[#EFF6FF] flex items-center justify-between text-xs font-bold text-[#2563EB] cursor-pointer transition-colors"
+                                          >
+                                            <span className="flex items-center gap-1.5 truncate">
+                                              <Plus className="w-3.5 h-3.5 shrink-0" />
+                                              <span className="truncate">Add &ldquo;{row.name.trim()}&rdquo; to Catalog</span>
+                                            </span>
+                                            <span className="text-[11px] text-[#64748B] shrink-0">₹{row.rate || 0}</span>
+                                          </button>
+                                        )}
+                                        {catalog.length === 0 && !row.name.trim() && (
                                           <div className="px-3.5 py-3 text-xs text-[#64748B] italic">
-                                            Custom item "{row.name}" (Press Tab to set rate)
+                                            No catalog items yet. Click &ldquo;+ Add / Manage&rdquo; above.
                                           </div>
                                         )}
                                       </div>
@@ -2597,15 +2721,23 @@ export default function InvoicesPage() {
                       })}
                     </div>
 
-                    {/* Add New Line Button */}
-                    <div className="p-3 bg-[#F8FAFC] border-t border-[#E2E8F0] rounded-b-xl">
+                    {/* Add New Line & Manage Catalog Buttons */}
+                    <div className="p-3 bg-[#F8FAFC] border-t border-[#E2E8F0] rounded-b-xl flex flex-col sm:flex-row gap-2">
                       <button
                         type="button"
                         onClick={addNewRow}
-                        className="w-full py-2.5 border-2 border-dashed border-[#CBD5E1] hover:border-[#2563EB] hover:text-[#2563EB] text-[#64748B] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer bg-white hover:bg-[#EFF6FF]/40"
+                        className="flex-1 py-2.5 border-2 border-dashed border-[#CBD5E1] hover:border-[#2563EB] hover:text-[#2563EB] text-[#64748B] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer bg-white hover:bg-[#EFF6FF]/40"
                       >
                         <Plus className="w-4 h-4" />
                         <span>Add New Line</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowCatalogModal(true)}
+                        className="sm:w-auto px-4 py-2.5 border border-[#CBD5E1] hover:border-[#2563EB] hover:text-[#2563EB] text-[#475569] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer bg-white hover:bg-[#EFF6FF]/40"
+                      >
+                        <Tag className="w-3.5 h-3.5" />
+                        <span>Manage Catalog ({catalog.length})</span>
                       </button>
                     </div>
                   </div>
@@ -2981,6 +3113,128 @@ export default function InvoicesPage() {
         )}
 
       </div>
+
+      {/* Invoice Catalog Manager Modal */}
+      {showCatalogModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl border border-[#E2E8F0] shadow-2xl w-full max-w-lg max-h-[85vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
+            <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between bg-[#F8FAFC]">
+              <div>
+                <h3 className="text-sm font-bold text-[#0F172A]">Invoice Item Catalog</h3>
+                <p className="text-[11px] text-[#64748B]">Add or remove items for the Invoice Generator dropdown</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCatalogModal(false)}
+                className="p-1.5 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-slate-200/70 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Add New Product Form */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const ok = handleAddCatalogItem(newCatalogName, Number(newCatalogPrice || 0));
+                if (ok) {
+                  setNewCatalogName("");
+                  setNewCatalogPrice("");
+                }
+              }}
+              className="p-4 border-b border-[#E2E8F0] bg-white space-y-2.5"
+            >
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#475569]">Add New Product</div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={newCatalogName}
+                  onChange={(e) => setNewCatalogName(e.target.value)}
+                  placeholder="Product name (e.g. Cold Coffee)"
+                  className="flex-1 px-3 py-2 rounded-lg border border-[#E2E8F0] focus:border-[#2563EB] focus:ring-1 focus:ring-[#2563EB]/20 outline-none text-xs font-semibold text-[#0F172A]"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={newCatalogPrice}
+                  onChange={(e) => setNewCatalogPrice(e.target.value)}
+                  placeholder="Rate (₹)"
+                  className="w-full sm:w-28 px-3 py-2 rounded-lg border border-[#E2E8F0] focus:border-[#2563EB] focus:ring-1 focus:ring-[#2563EB]/20 outline-none text-xs font-semibold text-[#0F172A]"
+                />
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add</span>
+                </button>
+              </div>
+            </form>
+
+            {/* Search & List */}
+            <div className="px-4 pt-3 pb-2 border-b border-[#E2E8F0] bg-[#F8FAFC]/60">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={catalogSearch}
+                  onChange={(e) => setCatalogSearch(e.target.value)}
+                  placeholder={`Search ${catalog.length} catalog items...`}
+                  className="w-full pl-8 pr-3 py-1.5 bg-white rounded-lg border border-[#E2E8F0] focus:border-[#2563EB] outline-none text-xs text-[#0F172A]"
+                />
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-[#E2E8F0]">
+              {catalog
+                .filter(c => !catalogSearch.trim() || c.name.toLowerCase().includes(catalogSearch.toLowerCase()))
+                .map(c => (
+                  <div key={c.id} className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-[#0F172A] truncate">{c.name}</p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[11px] font-bold text-[#15803D] bg-[#F0FDF4] border border-[#BBF7D0] px-2 py-0.5 rounded-md">
+                        ₹{c.price}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveCatalogItem(c.id)}
+                        title={`Remove ${c.name}`}
+                        className="p-1.5 rounded-lg text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              {catalog.filter(c => !catalogSearch.trim() || c.name.toLowerCase().includes(catalogSearch.toLowerCase())).length === 0 && (
+                <div className="p-6 text-center text-xs text-[#64748B]">
+                  No catalog items match your search.
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3 border-t border-[#E2E8F0] bg-[#F8FAFC] flex items-center justify-between">
+              <button
+                type="button"
+                onClick={handleResetCatalog}
+                className="text-[11px] font-semibold text-[#64748B] hover:text-[#0F172A] underline cursor-pointer"
+              >
+                Reset to Store Defaults
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCatalogModal(false)}
+                className="px-4 py-2 bg-[#0F172A] hover:bg-slate-800 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Image Cropper Modal */}
       <ImageCropperModal

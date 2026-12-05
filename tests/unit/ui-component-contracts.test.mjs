@@ -266,4 +266,33 @@ describe("UI Component & Business Flow Contracts", () => {
       );
     });
   });
+
+  describe("Manual Timesheet Card Contract", () => {
+    const cardPath = path.join(rootDir, "components", "admin", "UserAttendanceCard.tsx");
+    const presetsPath = path.join(rootDir, "lib", "utils", "timesheetPresets.ts");
+    const fillPagePath = path.join(rootDir, "app", "(protected)", "admin", "fill-timesheet", "page.tsx");
+
+    it("removes overtime buttons and provides 4 preset tiles with dynamic slot 1", () => {
+      const cardContent = fs.readFileSync(cardPath, "utf8");
+      const presetsContent = fs.readFileSync(presetsPath, "utf8");
+      const fillContent = fs.readFileSync(fillPagePath, "utf8");
+
+      assert.ok(
+        !cardContent.includes("Overtime (Extra Hours)"),
+        "Overtime (Extra Hours) buttons must be removed from UserAttendanceCard"
+      );
+      assert.ok(
+        cardContent.includes("FIXED_PRESETS") && cardContent.includes("slot1Preset"),
+        "UserAttendanceCard must render dynamic slot1Preset alongside 3 fixed presets (4 tiles total)"
+      );
+      assert.ok(
+        presetsContent.includes("Shortage ₹100") && presetsContent.includes("Extra Shift ₹300"),
+        "Default 4th preset tiles must be present for deduction and addition modes"
+      );
+      assert.ok(
+        fillContent.includes("presetHistory") && fillContent.includes("latestPresetByKind"),
+        "fill-timesheet page must pass most-used/recent preset history and latest added preset to UserAttendanceCard"
+      );
+    });
+  });
 });

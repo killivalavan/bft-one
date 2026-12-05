@@ -2,6 +2,14 @@
 import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils/cn";
 import { Check, Clock, X, Coffee, Plus, Minus } from "lucide-react";
+import {
+    AdjustmentPresetItem,
+    FIXED_PRESETS,
+    parseReasonAndAmount,
+    resolveSlot1Preset,
+} from "@/lib/utils/timesheetPresets";
+
+export type { AdjustmentPresetItem };
 
 export interface AttendanceState {
     status: 'present' | 'leave' | 'half_day' | 'off' | 'unmarked';
@@ -22,6 +30,8 @@ interface UserAttendanceCardProps {
     user: { id: string; email: string };
     current: AttendanceState;
     adjustments?: SalaryAdjustmentItem[];
+    presetHistory?: AdjustmentPresetItem[];
+    latestPresetByKind?: Partial<Record<'deduction' | 'addition', { reason: string; amount: number }>>;
     onChange: (id: string, state: AttendanceState) => Promise<void>;
     onAddAllowance?: (userId: string, reason: string, amount: number) => Promise<void>;
     onAddAdjustment?: (userId: string, reason: string, amount: number, kind: 'deduction' | 'addition') => Promise<void>;
@@ -32,13 +42,14 @@ export function UserAttendanceCard({
     user,
     current,
     adjustments = [],
+    presetHistory = [],
+    latestPresetByKind,
     onChange,
     onAddAllowance,
     onAddAdjustment,
     onDeleteAdjustment,
 }: UserAttendanceCardProps) {
     const [status, setStatus] = useState<'present' | 'leave' | 'half_day' | 'off' | 'unmarked'>(current.status);
-    const [extraHours, setExtraHours] = useState<number>(current.extraHours || 0);
     const [loading, setLoading] = useState(false);
 
     // Adjustment state
@@ -50,36 +61,28 @@ export function UserAttendanceCard({
     // Sync if parent updates (e.g. date change)
     useEffect(() => {
         setStatus(current.status);
-        setExtraHours(current.extraHours || 0);
-    }, [current.status, current.extraHours]);
+    }, [current.status]);
 
     async function handleStatusChange(s: 'present' | 'leave' | 'half_day' | 'off' | 'unmarked') {
         setStatus(s);
-        const newExtra = s === 'present' ? extraHours : 0;
+        const preservedExtra = s === 'present' ? (current.extraHours || 0) : 0;
         setLoading(true);
         // lateMinutes is always 0: no automatic late calculation!
-        await onChange(user.id, { status: s, lateMinutes: 0, extraHours: newExtra });
+        await onChange(user.id, { status: s, lateMinutes: 0, extraHours: preservedExtra });
         setLoading(false);
     }
 
-    async function handleExtraHoursChange(h: number) {
-        setExtraHours(h);
-        if (status === 'present') {
-            setLoading(true);
-            await onChange(user.id, { status, lateMinutes: 0, extraHours: h });
-            setLoading(false);
-        }
-    }
+    const parsedSubmit = parseReasonAndAmount(adjReason, adjAmount);
 
     async function handleAddAdjustmentSubmit() {
-        if (!adjReason.trim() || !adjAmount || Number(adjAmount) <= 0) return;
+        if (!parsedSubmit.reason || parsedSubmit.amount === null || parsedSubmit.amount <= 0) return;
         setAddingAdj(true);
         try {
-            const amountNum = Number(adjAmount);
+            const amountNum = parsedSubmit.amount;
             if (onAddAdjustment) {
-                await onAddAdjustment(user.id, adjReason.trim(), amountNum, adjustmentKind);
+                await onAddAdjustment(user.id, parsedSubmit.reason, amountNum, adjustmentKind);
             } else if (onAddAllowance && adjustmentKind === 'addition') {
-                await onAddAllowance(user.id, adjReason.trim(), amountNum);
+                await onAddAllowance(user.id, parsedSubmit.reason, amountNum);
             }
             setAdjReason("");
             setAdjAmount("");
@@ -91,9 +94,18 @@ export function UserAttendanceCard({
     }
 
     const initials = user.email.slice(0, 2).toUpperCase();
+    const fixedSlots = FIXED_PRESETS[adjustmentKind];
+
+    const slot1Preset = resolveSlot1Preset({
+        adjustmentKind,
+        adjReason,
+        adjAmount,
+        presetHistory,
+        latestPresetByKind,
+    });
 
     return (
-        <div className="flex-shrink-0 w-[285px] min-h-[460px] h-auto bg-white rounded-3xl border border-zinc-200 shadow-sm p-4 flex flex-col justify-between hover:shadow-md transition-shadow">
+        <div className="flex-shrink-0 w-[285px] min-h-[410px] h-auto bg-white rounded-3xl border border-zinc-200 shadow-sm p-4 flex flex-col justify-between hover:shadow-md transition-shadow">
             <div className="flex flex-col items-center">
                 <div className="w-12 h-12 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center text-lg font-bold mb-2 border-2 border-indigo-100">
                     {initials}
@@ -159,27 +171,6 @@ export function UserAttendanceCard({
                     </button>
                 </div>
 
-                {/* Overtime (Extra Hours) - only when Present */}
-                <div className={cn("transition-all duration-300 overflow-hidden", status === 'present' ? "max-h-20 opacity-100" : "max-h-0 opacity-0")}>
-                    <p className="text-[9px] font-semibold text-zinc-400 uppercase mb-1">Overtime (Extra Hours)</p>
-                    <div className="flex gap-1.5">
-                        {[0, 1, 2, 3, 4, 5].map(h => (
-                            <button
-                                key={h}
-                                onClick={() => handleExtraHoursChange(h)}
-                                className={cn(
-                                    "flex-1 h-7 rounded-md text-xs font-bold border transition-colors cursor-pointer",
-                                    extraHours === h
-                                        ? "bg-indigo-600 border-indigo-600 text-white"
-                                        : "bg-white border-zinc-200 text-zinc-500 hover:bg-zinc-50"
-                                )}
-                            >
-                                {h === 0 ? '-' : h}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-
                 {/* Manual Salary Adjustments (Deductions & Additions) */}
                 <div className="pt-2 border-t border-zinc-100 space-y-2">
                     <div className="flex items-center justify-between">
@@ -214,57 +205,46 @@ export function UserAttendanceCard({
                         </div>
                     </div>
 
-                    {/* Quick Preset Pills */}
+                    {/* Quick Preset Pills (4 tiles: Tile 1 updates dynamically, Tiles 2-4 stay fixed) */}
                     <div className="flex flex-wrap gap-1">
-                        {adjustmentKind === 'deduction' ? (
-                            <>
-                                <button
-                                    type="button"
-                                    onClick={() => { setAdjReason("Late arrival"); setAdjAmount("50"); }}
-                                    className="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[9px] font-semibold transition-colors cursor-pointer"
-                                >
-                                    Late ₹50
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => { setAdjReason("Late arrival"); setAdjAmount("100"); }}
-                                    className="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[9px] font-semibold transition-colors cursor-pointer"
-                                >
-                                    Late ₹100
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => { setAdjReason("Advance"); setAdjAmount("500"); }}
-                                    className="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[9px] font-semibold transition-colors cursor-pointer"
-                                >
-                                    Advance
-                                </button>
-                            </>
-                        ) : (
-                            <>
-                                <button
-                                    type="button"
-                                    onClick={() => { setAdjReason("Special allowance"); setAdjAmount("200"); }}
-                                    className="px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[9px] font-semibold transition-colors cursor-pointer"
-                                >
-                                    Allowance ₹200
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => { setAdjReason("Bonus"); setAdjAmount("500"); }}
-                                    className="px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[9px] font-semibold transition-colors cursor-pointer"
-                                >
-                                    Bonus ₹500
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => { setAdjReason("Tip / Incentive"); setAdjAmount("100"); }}
-                                    className="px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[9px] font-semibold transition-colors cursor-pointer"
-                                >
-                                    Tip ₹100
-                                </button>
-                            </>
-                        )}
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setAdjReason(slot1Preset.reason);
+                                setAdjAmount(slot1Preset.amount > 0 ? String(slot1Preset.amount) : "");
+                            }}
+                            className={cn(
+                                "px-1.5 py-0.5 rounded border text-[9px] font-semibold transition-colors cursor-pointer truncate max-w-[130px]",
+                                adjustmentKind === 'deduction'
+                                    ? slot1Preset.isDynamic
+                                        ? "bg-rose-100 text-rose-800 border-rose-300 ring-1 ring-rose-200"
+                                        : "bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200"
+                                    : slot1Preset.isDynamic
+                                        ? "bg-emerald-100 text-emerald-800 border-emerald-300 ring-1 ring-emerald-200"
+                                        : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200"
+                            )}
+                            title={slot1Preset.label}
+                        >
+                            {slot1Preset.label}
+                        </button>
+                        {fixedSlots.map((preset) => (
+                            <button
+                                key={preset.label}
+                                type="button"
+                                onClick={() => {
+                                    setAdjReason(preset.reason);
+                                    setAdjAmount(String(preset.amount));
+                                }}
+                                className={cn(
+                                    "px-1.5 py-0.5 rounded border text-[9px] font-semibold transition-colors cursor-pointer",
+                                    adjustmentKind === 'deduction'
+                                        ? "bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200"
+                                        : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200"
+                                )}
+                            >
+                                {preset.label}
+                            </button>
+                        ))}
                     </div>
 
                     {/* Inputs Form */}
@@ -290,7 +270,7 @@ export function UserAttendanceCard({
                             <button
                                 type="button"
                                 onClick={handleAddAdjustmentSubmit}
-                                disabled={addingAdj || !adjReason.trim() || !adjAmount || Number(adjAmount) <= 0}
+                                disabled={addingAdj || !parsedSubmit.reason || parsedSubmit.amount === null || parsedSubmit.amount <= 0}
                                 className={cn(
                                     "h-8 px-3 text-white text-xs font-bold rounded-lg transition-colors shrink-0 flex items-center justify-center min-w-[65px] cursor-pointer disabled:bg-zinc-200 disabled:text-zinc-400",
                                     adjustmentKind === 'deduction'
@@ -303,31 +283,19 @@ export function UserAttendanceCard({
                         </div>
                     </div>
 
-                    {/* Existing adjustments & overtime list for this day (hide leave deductions) */}
+                    {/* Existing adjustments list for this day (hide leave deductions) */}
                     {(() => {
                         const nonLeaveAdjustments = (adjustments || []).filter((item) => {
                             const r = (item.reason || "").toLowerCase().trim();
                             return r !== 'leave' && r !== 'leave deduction' && r !== 'half day' && r !== 'weekly off';
                         });
 
-                        const showOvertimeBadge = status === 'present' && extraHours > 0;
-                        const hasItems = nonLeaveAdjustments.length > 0 || showOvertimeBadge;
-
-                        if (!hasItems) return null;
+                        if (nonLeaveAdjustments.length === 0) return null;
 
                         return (
                             <div className="pt-1.5 space-y-1">
                                 <p className="text-[9px] font-semibold text-zinc-400 uppercase">Today&apos;s Adjustments:</p>
                                 <div className="flex flex-col gap-1 max-h-24 overflow-y-auto pr-0.5">
-                                    {showOvertimeBadge && (
-                                        <div className="flex items-center justify-between px-2 py-1 rounded-md text-[10px] font-medium border bg-emerald-50 border-emerald-200 text-emerald-800">
-                                            <div className="flex items-center gap-1.5 truncate mr-1">
-                                                <span className="font-bold text-emerald-700">+{extraHours}h</span>
-                                                <span className="truncate opacity-90 font-medium">Overtime added</span>
-                                            </div>
-                                            <span className="text-[9px] uppercase font-bold text-emerald-600 bg-emerald-100 px-1 py-0.2 rounded">OT</span>
-                                        </div>
-                                    )}
                                     {nonLeaveAdjustments.map((item) => (
                                         <div
                                             key={item.id}

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
 import { normalizeDispatch } from "@/lib/utils/b2bSlipWhatsapp";
+import { applyChannelInventorySaleDeduction } from "@/lib/services/serverChannelInventory";
 
 export const dynamic = "force-dynamic";
 
@@ -121,6 +122,9 @@ export async function POST(req: Request) {
       .maybeSingle();
 
     if (!tableError) {
+      if (!isReturn) {
+        await applyChannelInventorySaleDeduction({ supa, businessId, channel: "b2b", items });
+      }
       return NextResponse.json({ ok: true, dispatch: normalizeDispatch(tableData || dispatchPayload), source: "table" });
     }
 
@@ -167,6 +171,10 @@ export async function POST(req: Request) {
 
     if (updateError) {
       return NextResponse.json({ error: updateError.message }, { status: 500 });
+    }
+
+    if (!isReturn) {
+      await applyChannelInventorySaleDeduction({ supa, businessId, channel: "b2b", items });
     }
 
     return NextResponse.json({ ok: true, dispatch: normalizeDispatch(legacyUiRecord), source: "modules_fallback" });

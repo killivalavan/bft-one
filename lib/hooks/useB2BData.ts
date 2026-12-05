@@ -121,6 +121,7 @@ export function useCreateDispatchMutation(bizId: string | undefined) {
         queryClient.invalidateQueries({ queryKey: ["b2b", bizId, "dispatches"] });
         queryClient.invalidateQueries({ queryKey: ["b2b", bizId, "workspace"] });
         queryClient.invalidateQueries({ queryKey: ["invoices", bizId] });
+        queryClient.invalidateQueries({ queryKey: ["channel-inventory", bizId, "b2b"] });
       }
     },
   });

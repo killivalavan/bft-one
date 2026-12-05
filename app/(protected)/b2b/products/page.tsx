@@ -11,6 +11,8 @@ import {
   ArrowRight, Search, Check, RefreshCw, DollarSign, Package
 } from "lucide-react";
 import { useB2BProducts, useSaveProductMutation, useDeleteProductMutation } from "@/lib/hooks/useB2BData";
+import { useChannelInventory } from "@/lib/hooks/useChannelInventory";
+import { resolveProductInventoryMetrics } from "@/lib/services/channelInventoryEngine";
 import {
   type BakerProduct,
   capitalizeWords,
@@ -19,10 +21,14 @@ import {
 } from "@/lib/utils/bakerUtils";
 
 export default function BakerProductsPage() {
-  const { business } = useTenant();
+  const { business, isModuleEnabled } = useTenant();
   const { toast } = useToast();
   const { confirm } = useConfirm();
   const bizId = business?.id || "default";
+  const { data: invData } = useChannelInventory(bizId, "b2b");
+  const isInventoryOn = Boolean(
+    invData?.enabled ?? (isModuleEnabled ? isModuleEnabled("b2b_inventory_enabled") : false)
+  );
 
   const [products, setProducts] = useState<BakerProduct[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -263,6 +269,13 @@ export default function BakerProductsPage() {
 
           <div className="flex items-center gap-2 shrink-0">
             <Link
+              href="/b2b/inventory"
+              className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[10px] sm:text-xs font-bold bg-white text-blue-700 border border-blue-200 hover:bg-blue-50 transition-all flex items-center gap-1 sm:gap-1.5 shadow-2xs whitespace-nowrap shrink-0"
+            >
+              <Boxes size={13} className="shrink-0" />
+              <span>Inventory &amp; Recipes</span>
+            </Link>
+            <Link
               href="/b2b/dispatch"
               className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[10px] sm:text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition-all flex items-center gap-1 sm:gap-1.5 shadow-2xs whitespace-nowrap shrink-0"
             >
@@ -460,7 +473,26 @@ export default function BakerProductsPage() {
                     </td>
                     <td className="py-3.5 px-3 text-[#64748B] font-bold text-center whitespace-nowrap">{p.unit || "Unit"}</td>
                     <td className="py-3.5 px-4 font-black text-[#0F172A] whitespace-nowrap">₹{p.selling_price ?? p.rate ?? 0}</td>
-                    <td className="py-3.5 px-4 font-semibold text-[#64748B] whitespace-nowrap">₹{p.making_cost ?? 0}</td>
+                    <td className="py-3.5 px-4 font-semibold text-[#64748B] whitespace-nowrap">
+                      {(() => {
+                        if (!isInventoryOn) return `₹${p.making_cost ?? 0}`;
+                        const metrics = resolveProductInventoryMetrics({
+                          inventoryEnabled: true,
+                          product: p,
+                          materials: invData?.materials || [],
+                          recipes: invData?.recipes || [],
+                        });
+                        if (metrics.trackingMode === "none") return `₹${p.making_cost ?? 0}`;
+                        return (
+                          <div className="flex items-center gap-1.5">
+                            <span>₹{metrics.effectiveCost}</span>
+                            <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">
+                              {metrics.trackingMode === "recipe" ? "Recipe" : `Stock: ${metrics.availableUnits ?? 0}`}
+                            </span>
+                          </div>
+                        );
+                      })()}
+                    </td>
                     <td className="py-3.5 px-4 font-black text-emerald-600 whitespace-nowrap">
                       +₹{p.unit_profit ?? 0}
                     </td>
