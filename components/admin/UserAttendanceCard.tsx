@@ -4,9 +4,8 @@ import { cn } from "@/lib/utils/cn";
 import { Check, Clock, X, Coffee, Plus, Minus } from "lucide-react";
 import {
     AdjustmentPresetItem,
-    FIXED_PRESETS,
     parseReasonAndAmount,
-    resolveSlot1Preset,
+    resolvePresetTiles,
 } from "@/lib/utils/timesheetPresets";
 
 export type { AdjustmentPresetItem };
@@ -94,9 +93,8 @@ export function UserAttendanceCard({
     }
 
     const initials = user.email.slice(0, 2).toUpperCase();
-    const fixedSlots = FIXED_PRESETS[adjustmentKind];
 
-    const slot1Preset = resolveSlot1Preset({
+    const presetTiles = resolvePresetTiles({
         adjustmentKind,
         adjReason,
         adjAmount,
@@ -205,44 +203,29 @@ export function UserAttendanceCard({
                         </div>
                     </div>
 
-                    {/* Quick Preset Pills (4 tiles: Tile 1 updates dynamically, Tiles 2-4 stay fixed) */}
+                    {/* Quick Preset Pills (3 dynamic tiles driven by most-typed history & search) */}
                     <div className="flex flex-wrap gap-1">
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setAdjReason(slot1Preset.reason);
-                                setAdjAmount(slot1Preset.amount > 0 ? String(slot1Preset.amount) : "");
-                            }}
-                            className={cn(
-                                "px-1.5 py-0.5 rounded border text-[9px] font-semibold transition-colors cursor-pointer truncate max-w-[130px]",
-                                adjustmentKind === 'deduction'
-                                    ? slot1Preset.isDynamic
-                                        ? "bg-rose-100 text-rose-800 border-rose-300 ring-1 ring-rose-200"
-                                        : "bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200"
-                                    : slot1Preset.isDynamic
-                                        ? "bg-emerald-100 text-emerald-800 border-emerald-300 ring-1 ring-emerald-200"
-                                        : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200"
-                            )}
-                            title={slot1Preset.label}
-                        >
-                            {slot1Preset.label}
-                        </button>
-                        {fixedSlots.map((preset) => (
+                        {presetTiles.map((tile, idx) => (
                             <button
-                                key={preset.label}
+                                key={`${adjustmentKind}-${idx}-${tile.reason}-${tile.amount}`}
                                 type="button"
                                 onClick={() => {
-                                    setAdjReason(preset.reason);
-                                    setAdjAmount(String(preset.amount));
+                                    setAdjReason(tile.reason);
+                                    setAdjAmount(tile.amount > 0 ? String(tile.amount) : "");
                                 }}
                                 className={cn(
-                                    "px-1.5 py-0.5 rounded border text-[9px] font-semibold transition-colors cursor-pointer",
+                                    "px-1.5 py-0.5 rounded border text-[9px] font-semibold transition-colors cursor-pointer truncate max-w-[130px]",
                                     adjustmentKind === 'deduction'
-                                        ? "bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200"
-                                        : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200"
+                                        ? tile.isDynamic
+                                            ? "bg-rose-100 text-rose-800 border-rose-300 ring-1 ring-rose-200"
+                                            : "bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200"
+                                        : tile.isDynamic
+                                            ? "bg-emerald-100 text-emerald-800 border-emerald-300 ring-1 ring-emerald-200"
+                                            : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200"
                                 )}
+                                title={tile.label}
                             >
-                                {preset.label}
+                                {tile.label}
                             </button>
                         ))}
                     </div>

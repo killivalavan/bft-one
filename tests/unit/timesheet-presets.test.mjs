@@ -1,23 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  FIXED_PRESETS,
+  DEFAULT_PRESETS,
   parseReasonAndAmount,
   rankAdjustmentPresets,
-  resolveSlot1Preset,
+  resolvePresetTiles,
   upsertRankedPreset,
 } from "../../lib/utils/timesheetPresets.ts";
 
-test("FIXED_PRESETS keeps 3 fixed tiles per mode (4 total with dynamic Tile 1)", () => {
-  assert.equal(FIXED_PRESETS.deduction.length, 3);
-  assert.equal(FIXED_PRESETS.addition.length, 3);
+test("DEFAULT_PRESETS provides 3 fallback tiles per mode", () => {
+  assert.equal(DEFAULT_PRESETS.deduction.length, 3);
+  assert.equal(DEFAULT_PRESETS.addition.length, 3);
   assert.deepEqual(
-    FIXED_PRESETS.deduction.map((p) => p.label),
-    ["Late ₹100", "Advance", "Shortage ₹100"]
+    DEFAULT_PRESETS.deduction.map((p) => p.label),
+    ["Late ₹50", "Late ₹100", "Advance"]
   );
   assert.deepEqual(
-    FIXED_PRESETS.addition.map((p) => p.label),
-    ["Bonus ₹500", "Tip ₹100", "Extra Shift ₹300"]
+    DEFAULT_PRESETS.addition.map((p) => p.label),
+    ["Allowance ₹200", "Bonus ₹500", "Tip ₹100"]
   );
 });
 
@@ -65,7 +65,7 @@ test("upsertRankedPreset increments existing preset count and inserts new preset
     dateKey: "2026-12-03",
   });
   assert.equal(afterNew.length, 2);
-  assert.equal(afterNew[0].reason, "Damage"); // count 2 > count 1
+  assert.equal(afterNew[0].reason, "Damage");
 
   const afterSecondLate = upsertRankedPreset(afterNew, {
     reason: "late",
@@ -77,63 +77,83 @@ test("upsertRankedPreset increments existing preset count and inserts new preset
   const late = afterSecondLate.find((p) => p.reason.toLowerCase() === "late");
   assert.equal(late?.count, 2);
   assert.equal(late?.lastDate, "2026-12-04");
-  assert.equal(afterSecondLate[0].reason, "Late"); // tie broken by newer lastDate
+  assert.equal(afterSecondLate[0].reason, "Late");
 });
 
-test("resolveSlot1Preset dynamically updates Tile 1 while skipping fixed Tiles 2-4", () => {
-  const history = [
-    { reason: "Late arrival", amount: 100, kind: "deduction", count: 10, lastDate: "2026-12-03" }, // fixed Slot 2
-    { reason: "Late", amount: 50, kind: "deduction", count: 4, lastDate: "2026-12-03" },
-    { reason: "Breakage", amount: 120, kind: "deduction", count: 2, lastDate: "2026-12-02" },
-    { reason: "Festival Bonus", amount: 250, kind: "addition", count: 3, lastDate: "2026-12-03" },
+test("resolvePresetTiles populates 3 tiles from most-typed history with defaults fallback", () => {
+  const fullHistory = [
+    { reason: "Late", amount: 50, kind: "deduction", count: 12, lastDate: "2026-12-04" },
+    { reason: "Uniform", amount: 150, kind: "deduction", count: 8, lastDate: "2026-12-03" },
+    { reason: "Breakage", amount: 200, kind: "deduction", count: 5, lastDate: "2026-12-02" },
+    { reason: "Cash Short", amount: 75, kind: "deduction", count: 3, lastDate: "2026-12-01" },
+    { reason: "Festival Bonus", amount: 250, kind: "addition", count: 6, lastDate: "2026-12-03" },
+    { reason: "Night Shift", amount: 180, kind: "addition", count: 4, lastDate: "2026-12-02" },
   ];
 
-  // 1. Default fallback when empty and no history
-  const def = resolveSlot1Preset({ adjustmentKind: "deduction", adjReason: "", adjAmount: "" });
-  assert.equal(def.label, "Late ₹50");
-  assert.equal(def.isDynamic, false);
-
-  // 2. Partial search matches most-used non-fixed history item (skips Late arrival ₹100 in Slot 2)
-  const searched = resolveSlot1Preset({
-    adjustmentKind: "deduction",
-    adjReason: "lat",
-    adjAmount: "",
-    presetHistory: history,
-  });
-  assert.equal(searched.label, "Late ₹50");
-  assert.equal(searched.isDynamic, true);
-
-  // 3. Inline "Late 50" or separate Reason + Amount updates Tile 1 live
-  const inlineTyped = resolveSlot1Preset({
-    adjustmentKind: "deduction",
-    adjReason: "Uniform 80",
-    adjAmount: "",
-    presetHistory: history,
-  });
-  assert.deepEqual(inlineTyped, {
-    reason: "Uniform",
-    amount: 80,
-    label: "Uniform ₹80",
-    isDynamic: true,
-  });
-
-  // 4. Empty inputs prefer latestPresetByKind (e.g. just submitted Late ₹50)
-  const latest = resolveSlot1Preset({
+  // 1. Top 3 deduction tiles come from top 3 most-typed history
+  const top3 = resolvePresetTiles({
     adjustmentKind: "deduction",
     adjReason: "",
     adjAmount: "",
-    presetHistory: history,
-    latestPresetByKind: { deduction: { reason: "Tea Fine", amount: 30 } },
+    presetHistory: fullHistory,
   });
-  assert.equal(latest.label, "Tea Fine ₹30");
-  assert.equal(latest.isDynamic, false);
+  assert.deepEqual(
+    top3.map((t) => t.label),
+    ["Late ₹50", "Uniform ₹150", "Breakage ₹200"]
+  );
+  assert.ok(top3.every((t) => t.isDynamic === false));
 
-  // 5. Addition mode uses addition history
-  const addTop = resolveSlot1Preset({
+  // 2. Partial history (2 addition items) fills Tiles 1-2 from history and Tile 3 from non-duplicate defaults
+  const partialAdd = resolvePresetTiles({
     adjustmentKind: "addition",
     adjReason: "",
     adjAmount: "",
-    presetHistory: history,
+    presetHistory: fullHistory,
   });
-  assert.equal(addTop.label, "Festival Bonus ₹250");
+  assert.deepEqual(
+    partialAdd.map((t) => t.label),
+    ["Festival Bonus ₹250", "Night Shift ₹180", "Allowance ₹200"]
+  );
+
+  // 3. latestPresetByKind appears in Tile 1 and Tiles 2-3 fill with next top 2 without duplicates
+  const withLatest = resolvePresetTiles({
+    adjustmentKind: "deduction",
+    adjReason: "",
+    adjAmount: "",
+    presetHistory: fullHistory,
+    latestPresetByKind: { deduction: { reason: "Tea Fine", amount: 30 } },
+  });
+  assert.deepEqual(
+    withLatest.map((t) => t.label),
+    ["Tea Fine ₹30", "Late ₹50", "Uniform ₹150"]
+  );
+
+  // 4. Partial search surfaces matching history entries first (ranked by count) and fills up to 3
+  const searched = resolvePresetTiles({
+    adjustmentKind: "deduction",
+    adjReason: "break",
+    adjAmount: "",
+    presetHistory: fullHistory,
+  });
+  assert.equal(searched[0].label, "Breakage ₹200");
+  assert.equal(searched[0].isDynamic, true);
+  assert.equal(searched.length, 3);
+  assert.deepEqual(
+    searched.map((t) => t.label),
+    ["Breakage ₹200", "Late ₹50", "Uniform ₹150"]
+  );
+
+  // 5. Inline typing ("Uniform 80") puts live preview in Tile 1 and fills Tiles 2-3 cleanly without duplicates
+  const inlineTyped = resolvePresetTiles({
+    adjustmentKind: "deduction",
+    adjReason: "Uniform 80",
+    adjAmount: "",
+    presetHistory: fullHistory,
+  });
+  assert.equal(inlineTyped[0].label, "Uniform ₹80");
+  assert.equal(inlineTyped[0].isDynamic, true);
+  assert.deepEqual(
+    inlineTyped.map((t) => t.label),
+    ["Uniform ₹80", "Uniform ₹150", "Late ₹50"]
+  );
 });

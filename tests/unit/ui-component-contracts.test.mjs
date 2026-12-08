@@ -272,7 +272,7 @@ describe("UI Component & Business Flow Contracts", () => {
     const presetsPath = path.join(rootDir, "lib", "utils", "timesheetPresets.ts");
     const fillPagePath = path.join(rootDir, "app", "(protected)", "admin", "fill-timesheet", "page.tsx");
 
-    it("removes overtime buttons and provides 4 preset tiles with dynamic slot 1", () => {
+    it("removes overtime buttons and provides 3 dynamic preset tiles", () => {
       const cardContent = fs.readFileSync(cardPath, "utf8");
       const presetsContent = fs.readFileSync(presetsPath, "utf8");
       const fillContent = fs.readFileSync(fillPagePath, "utf8");
@@ -282,12 +282,15 @@ describe("UI Component & Business Flow Contracts", () => {
         "Overtime (Extra Hours) buttons must be removed from UserAttendanceCard"
       );
       assert.ok(
-        cardContent.includes("FIXED_PRESETS") && cardContent.includes("slot1Preset"),
-        "UserAttendanceCard must render dynamic slot1Preset alongside 3 fixed presets (4 tiles total)"
+        cardContent.includes("resolvePresetTiles") && cardContent.includes("presetTiles.map"),
+        "UserAttendanceCard must render all 3 preset tiles dynamically via resolvePresetTiles"
       );
       assert.ok(
-        presetsContent.includes("Shortage ₹100") && presetsContent.includes("Extra Shift ₹300"),
-        "Default 4th preset tiles must be present for deduction and addition modes"
+        presetsContent.includes("DEFAULT_PRESETS") &&
+          presetsContent.includes("maxTiles = 3") &&
+          presetsContent.includes("Late ₹50") &&
+          presetsContent.includes("Allowance ₹200"),
+        "Default 3 fallback preset tiles must be present for deduction and addition modes"
       );
       assert.ok(
         fillContent.includes("presetHistory") && fillContent.includes("latestPresetByKind"),

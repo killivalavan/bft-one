@@ -14,29 +14,24 @@ export interface FixedPresetOption {
     amount: number;
 }
 
-export interface Slot1PresetResult {
+export interface PresetTile {
     reason: string;
     amount: number;
     label: string;
     isDynamic: boolean;
 }
 
-export const FIXED_PRESETS: Record<AdjustmentKind, FixedPresetOption[]> = {
+export const DEFAULT_PRESETS: Record<AdjustmentKind, FixedPresetOption[]> = {
     deduction: [
+        { label: "Late ₹50", reason: "Late arrival", amount: 50 },
         { label: "Late ₹100", reason: "Late arrival", amount: 100 },
         { label: "Advance", reason: "Advance", amount: 500 },
-        { label: "Shortage ₹100", reason: "Shortage", amount: 100 },
     ],
     addition: [
+        { label: "Allowance ₹200", reason: "Special allowance", amount: 200 },
         { label: "Bonus ₹500", reason: "Bonus", amount: 500 },
         { label: "Tip ₹100", reason: "Tip / Incentive", amount: 100 },
-        { label: "Extra Shift ₹300", reason: "Extra Shift", amount: 300 },
     ],
-};
-
-export const DEFAULT_SLOT1_PRESET: Record<AdjustmentKind, { reason: string; amount: number }> = {
-    deduction: { reason: "Late arrival", amount: 50 },
-    addition: { reason: "Special allowance", amount: 200 },
 };
 
 const IGNORED_SYSTEM_REASONS = new Set([
@@ -129,95 +124,108 @@ export function upsertRankedPreset(
     return next.sort((a, b) => (b.count !== a.count ? b.count - a.count : b.lastDate.localeCompare(a.lastDate)));
 }
 
-export function resolveSlot1Preset({
+export function resolvePresetTiles({
     adjustmentKind,
     adjReason,
     adjAmount,
     presetHistory = [],
     latestPresetByKind,
+    maxTiles = 3,
 }: {
     adjustmentKind: AdjustmentKind;
     adjReason: string;
     adjAmount: string;
     presetHistory?: AdjustmentPresetItem[];
     latestPresetByKind?: Partial<Record<AdjustmentKind, { reason: string; amount: number }>>;
-}): Slot1PresetResult {
-    const fixedSlots = FIXED_PRESETS[adjustmentKind];
-    const isFixedSlot = (reason: string, amount: number) =>
-        fixedSlots.some(
-            (f) => f.reason.toLowerCase() === reason.toLowerCase() && f.amount === amount
-        );
+    maxTiles?: number;
+}): PresetTile[] {
+    const tiles: PresetTile[] = [];
+    const seen = new Set<string>();
+
+    const addTile = (tile: PresetTile) => {
+        if (tiles.length >= maxTiles) return;
+        const cleanReason = tile.reason.trim();
+        if (!cleanReason) return;
+        const key = `${cleanReason.toLowerCase()}::${tile.amount}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        tiles.push({ ...tile, reason: cleanReason });
+    };
 
     const parsed = parseReasonAndAmount(adjReason, adjAmount);
     const kindHistory = presetHistory.filter((p) => p.kind === adjustmentKind);
+    const defaults = DEFAULT_PRESETS[adjustmentKind];
 
     if (parsed.reason || parsed.amount !== null) {
         const matched = parsed.reason
-            ? kindHistory.find(
-                  (p) =>
-                      p.reason.toLowerCase().includes(parsed.reason.toLowerCase()) &&
-                      !isFixedSlot(p.reason, p.amount)
+            ? kindHistory.filter((p) =>
+                  p.reason.toLowerCase().includes(parsed.reason.toLowerCase())
               )
-            : undefined;
+            : [];
 
         if (parsed.amount !== null) {
-            const reasonLabel = parsed.reason || matched?.reason || DEFAULT_SLOT1_PRESET[adjustmentKind].reason;
-            return {
+            const reasonLabel =
+                parsed.reason || matched[0]?.reason || defaults[0].reason;
+            addTile({
                 reason: reasonLabel,
                 amount: parsed.amount,
                 label: `${reasonLabel} ₹${parsed.amount}`,
                 isDynamic: true,
-            };
-        }
-
-        if (matched) {
-            return {
-                reason: matched.reason,
-                amount: matched.amount,
-                label: `${matched.reason} ₹${matched.amount}`,
+            });
+            for (const m of matched) {
+                addTile({
+                    reason: m.reason,
+                    amount: m.amount,
+                    label: `${m.reason} ₹${m.amount}`,
+                    isDynamic: false,
+                });
+            }
+        } else if (matched.length > 0) {
+            matched.forEach((m, idx) => {
+                addTile({
+                    reason: m.reason,
+                    amount: m.amount,
+                    label: `${m.reason} ₹${m.amount}`,
+                    isDynamic: idx === 0,
+                });
+            });
+        } else {
+            addTile({
+                reason: parsed.reason,
+                amount: 0,
+                label: parsed.reason,
                 isDynamic: true,
-            };
+            });
         }
-
-        return {
-            reason: parsed.reason,
-            amount: 0,
-            label: parsed.reason,
-            isDynamic: true,
-        };
+    } else {
+        const latest = latestPresetByKind?.[adjustmentKind];
+        if (latest) {
+            addTile({
+                reason: latest.reason,
+                amount: latest.amount,
+                label: `${latest.reason} ₹${latest.amount}`,
+                isDynamic: false,
+            });
+        }
     }
 
-    const latest = latestPresetByKind?.[adjustmentKind];
-    if (latest && !isFixedSlot(latest.reason, latest.amount)) {
-        return {
-            reason: latest.reason,
-            amount: latest.amount,
-            label: `${latest.reason} ₹${latest.amount}`,
+    for (const h of kindHistory) {
+        addTile({
+            reason: h.reason,
+            amount: h.amount,
+            label: `${h.reason} ₹${h.amount}`,
             isDynamic: false,
-        };
+        });
     }
 
-    const topUsed = kindHistory.find((p) => !isFixedSlot(p.reason, p.amount));
-    if (topUsed) {
-        return {
-            reason: topUsed.reason,
-            amount: topUsed.amount,
-            label: `${topUsed.reason} ₹${topUsed.amount}`,
+    for (const d of defaults) {
+        addTile({
+            reason: d.reason,
+            amount: d.amount,
+            label: d.label,
             isDynamic: false,
-        };
+        });
     }
 
-    const fallback = DEFAULT_SLOT1_PRESET[adjustmentKind];
-    const shortLabel =
-        fallback.reason === "Late arrival"
-            ? "Late"
-            : fallback.reason === "Special allowance"
-              ? "Allowance"
-              : fallback.reason;
-    return {
-        reason: fallback.reason,
-        amount: fallback.amount,
-        label: `${shortLabel} ₹${fallback.amount}`,
-        isDynamic: false,
-    };
+    return tiles;
 }
