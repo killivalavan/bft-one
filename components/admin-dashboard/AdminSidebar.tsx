@@ -158,7 +158,7 @@ export function AdminSidebar({
 
   const [lockedModalInfo, setLockedModalInfo] = useState<{
     isOpen: boolean;
-    type: "b2b" | "cafe" | "admin";
+    type: "b2b" | "cafe";
   }>({ isOpen: false, type: "b2b" });
 
   const [appMode, setAppMode] = useState<"cafe" | "baker" | "b2c">(() => {
@@ -924,15 +924,14 @@ export function AdminSidebar({
   };
 
   const handleNavClick = (item: NavItemConfig, e?: React.MouseEvent) => {
-    const roleLocked = isRoleLocked(item);
-    if (item.isLocked || roleLocked) {
+    if (item.isLocked) {
       if (e) {
         e.preventDefault();
         e.stopPropagation();
       }
       setLockedModalInfo({
         isOpen: true,
-        type: roleLocked ? "admin" : (item.lockedType || (isBakerActive ? "cafe" : "b2b")),
+        type: item.lockedType || (isBakerActive ? "cafe" : "b2b"),
       });
       return;
     }
@@ -1669,18 +1668,14 @@ export function AdminSidebar({
                 </div>
                 <div className="min-w-0">
                   <h3 className="font-extrabold text-base text-[#0F172A] leading-tight truncate">
-                    {lockedModalInfo.type === "admin"
-                      ? "Admin Access Only"
-                      : lockedModalInfo.type === "cafe"
-                        ? "Cafe POS & Retail Locked"
-                        : "B2B Wholesale Locked"}
+                    {lockedModalInfo.type === "cafe"
+                      ? "Cafe POS & Retail Locked"
+                      : "B2B Wholesale Locked"}
                   </h3>
                   <p className="text-[11px] font-medium text-[#64748B] mt-0.5 truncate">
-                    {lockedModalInfo.type === "admin"
-                      ? "Restricted to store administrators"
-                      : lockedModalInfo.type === "cafe"
-                        ? "Store configured for B2B Supply"
-                        : "Store configured for Cafe Retail POS"}
+                    {lockedModalInfo.type === "cafe"
+                      ? "Store configured for B2B Supply"
+                      : "Store configured for Cafe Retail POS"}
                   </p>
                 </div>
               </div>
@@ -1697,16 +1692,7 @@ export function AdminSidebar({
 
             {/* Description */}
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs text-slate-600 leading-relaxed space-y-2">
-              {lockedModalInfo.type === "admin" ? (
-                <>
-                  <p className="font-medium text-slate-700">
-                    This section is strictly restricted to <strong>Store Administrators</strong>.
-                  </p>
-                  <p className="text-slate-500">
-                    Profit margins, product costs, sales totals, and store management controls are hidden from staff accounts.
-                  </p>
-                </>
-              ) : lockedModalInfo.type === "cafe" ? (
+              {lockedModalInfo.type === "cafe" ? (
                 <>
                   <p className="font-medium text-slate-700">
                     This business workspace is currently configured for <strong>B2B Supply &amp; Wholesale Dispatch</strong>.
@@ -1731,9 +1717,7 @@ export function AdminSidebar({
             <div className="flex items-start gap-2.5 p-3 rounded-2xl bg-blue-50/80 border border-blue-100 text-xs text-blue-900 font-medium">
               <Shield size={16} className="text-blue-600 shrink-0 mt-0.5" />
               <p className="leading-snug">
-                {lockedModalInfo.type === "admin"
-                  ? "Need access? Ask your store administrator if you believe you should have admin permissions."
-                  : "Need access to both modules? Contact your Super Administrator from the CounterCub Command Center to enable dual-mode access."}
+                Need access to both modules? Contact your Super Administrator from the CounterCub Command Center to enable dual-mode access.
               </p>
             </div>
 

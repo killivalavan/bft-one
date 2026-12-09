@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useTenant } from "@/lib/context/TenantContext";
 import { useIsStoreAdmin } from "@/lib/hooks/useIsStoreAdmin";
@@ -16,13 +16,10 @@ import Link from "next/link";
 import { runClientDataMigration } from "@/lib/services/dataMigrationService";
 import { useB2BWorkspace } from "@/lib/hooks/useB2BData";
 import { cn } from "@/lib/utils/cn";
-import { BoldFilledLock } from "@/components/ui/BoldFilledLock";
-import { AdminOnlyLockModal } from "@/components/ui/AdminOnlyLockModal";
 
 export default function BakerLayout({ children }: { children: React.ReactNode }) {
   const { isModuleEnabled, loading, business } = useTenant();
   const { isAdmin } = useIsStoreAdmin();
-  const [lockedTabName, setLockedTabName] = useState<string | null>(null);
   const router = useRouter();
   const pathname = usePathname() || "";
 
@@ -92,15 +89,19 @@ export default function BakerLayout({ children }: { children: React.ReactNode })
         if (Array.isArray(workspaceData.payments)) {
           localStorage.setItem(`bftone_baker_payments_${activeBizId}`, JSON.stringify(workspaceData.payments));
         }
-        if (Array.isArray(workspaceData.expenses)) {
+        if (isAdmin && Array.isArray(workspaceData.expenses)) {
           localStorage.setItem(`bftone_baker_expenses_${activeBizId}`, JSON.stringify(workspaceData.expenses));
+        } else if (!isAdmin) {
+          localStorage.removeItem(`bftone_baker_expenses_${activeBizId}`);
         }
-        if (Array.isArray(workspaceData.broadcasts)) {
+        if (isAdmin && Array.isArray(workspaceData.broadcasts)) {
           localStorage.setItem(`bftone_baker_broadcasts_${activeBizId}`, JSON.stringify(workspaceData.broadcasts));
+        } else if (!isAdmin) {
+          localStorage.removeItem(`bftone_baker_broadcasts_${activeBizId}`);
         }
       } catch {}
     }
-  }, [workspaceData, activeBizId]);
+  }, [workspaceData, activeBizId, isAdmin]);
 
   useEffect(() => {
     if (!loading && !isBakerEnabled) {
@@ -182,29 +183,6 @@ export default function BakerLayout({ children }: { children: React.ReactNode })
               );
             }
 
-            const isLocked = Boolean(tab.adminOnly && !isAdmin);
-
-            if (isLocked) {
-              return (
-                <button
-                  key={tab.href}
-                  type="button"
-                  onClick={() => setLockedTabName(tab.label)}
-                  className="h-full flex flex-col items-center justify-center min-h-[48px] rounded-xl transition-colors relative text-slate-400 cursor-pointer"
-                >
-                  <div className="relative">
-                    <Icon size={20} strokeWidth={2} aria-hidden="true" />
-                    <span className="absolute -top-1 -right-2 w-3.5 h-3.5 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center ring-1 ring-amber-300">
-                      <BoldFilledLock size={8} />
-                    </span>
-                  </div>
-                  <span className="text-[10px] mt-1 leading-none whitespace-nowrap font-semibold">
-                    {tab.label}
-                  </span>
-                </button>
-              );
-            }
-
             return (
               <Link
                 key={tab.href}
@@ -229,11 +207,6 @@ export default function BakerLayout({ children }: { children: React.ReactNode })
           })}
         </div>
       </nav>
-      <AdminOnlyLockModal
-        isOpen={Boolean(lockedTabName)}
-        onClose={() => setLockedTabName(null)}
-        sectionName={lockedTabName || undefined}
-      />
     </>
   );
 }

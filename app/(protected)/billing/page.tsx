@@ -1638,12 +1638,20 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ₹${(order.taxCents / 100).toFixed(
             </div>
 
             <div className="p-4 bg-emerald-50 rounded-2xl border border-emerald-100 inline-block mb-3">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=upi://pay?pa=countercub.pos@upi%26pn=CounterCub%26am=${(finalTotalCents / 100).toFixed(2)}%26cu=INR`}
-                alt="UPI QR Code"
-                className="w-44 h-44 rounded-lg mix-blend-multiply mx-auto"
-              />
+              {business?.upi_id?.trim() ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
+                    `upi://pay?pa=${business.upi_id.trim()}&pn=${business.name || "CounterCub"}&am=${(finalTotalCents / 100).toFixed(2)}&cu=INR`
+                  )}`}
+                  alt="UPI QR Code"
+                  className="w-44 h-44 rounded-lg mix-blend-multiply mx-auto"
+                />
+              ) : (
+                <div className="w-44 h-44 flex items-center justify-center text-xs font-semibold text-amber-800 px-3">
+                  Set your shop UPI ID in Business Profile to generate a payment QR.
+                </div>
+              )}
             </div>
 
             <p className="text-base font-black text-zinc-900">₹{(finalTotalCents / 100).toFixed(2)}</p>

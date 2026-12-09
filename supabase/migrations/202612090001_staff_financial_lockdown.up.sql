@@ -372,3 +372,137 @@ BEGIN
             );
     END IF;
 END $$;
+
+-- ------------------------------------------------------------------------------
+-- 7. Atomic Payment Settlement RPCs (prevents concurrent balance overwrite)
+-- ------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.apply_b2c_payment_atomic(
+    p_business_id UUID,
+    p_client_id TEXT,
+    p_amount NUMERIC,
+    p_type TEXT
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+    v_remaining NUMERIC := GREATEST(0, COALESCE(p_amount, 0));
+    v_apply NUMERIC;
+    v_row RECORD;
+BEGIN
+    IF p_business_id IS NULL OR p_business_id <> public.get_current_business_id() THEN
+        RAISE EXCEPTION 'FORBIDDEN: Business mismatch' USING ERRCODE = '42501';
+    END IF;
+    IF v_remaining <= 0 THEN
+        RETURN;
+    END IF;
+
+    IF p_type = 'wallet_topup' THEN
+        UPDATE public.b2b_clients
+        SET b2c_meta = pg_catalog.jsonb_set(
+                COALESCE(b2c_meta, '{}'::jsonb),
+                '{wallet_balance}',
+                to_jsonb(COALESCE((b2c_meta->>'wallet_balance')::numeric, 0) + v_remaining),
+                true
+            ),
+            updated_at = pg_catalog.now()
+        WHERE id = p_client_id
+          AND business_id = p_business_id
+          AND channel = 'b2c';
+        RETURN;
+    END IF;
+
+    FOR v_row IN
+        SELECT id, COALESCE(paid_amount, 0) AS paid_amount, COALESCE(balance_due, 0) AS balance_due
+        FROM public.b2b_dispatches
+        WHERE business_id = p_business_id
+          AND channel = 'b2c'
+          AND client_id = p_client_id
+          AND status <> 'paid'
+        ORDER BY date ASC
+        FOR UPDATE
+    LOOP
+        EXIT WHEN v_remaining <= 0;
+        IF v_row.balance_due <= 0 THEN
+            CONTINUE;
+        END IF;
+        v_apply := LEAST(v_remaining, v_row.balance_due);
+        v_remaining := v_remaining - v_apply;
+
+        UPDATE public.b2b_dispatches
+        SET paid_amount = v_row.paid_amount + v_apply,
+            balance_due = GREATEST(0, v_row.balance_due - v_apply),
+            status = CASE WHEN GREATEST(0, v_row.balance_due - v_apply) <= 0 THEN 'paid' ELSE 'pending' END,
+            updated_at = pg_catalog.now()
+        WHERE id = v_row.id
+          AND business_id = p_business_id;
+    END LOOP;
+
+    IF v_remaining > 0 THEN
+        UPDATE public.b2b_clients
+        SET b2c_meta = pg_catalog.jsonb_set(
+                COALESCE(b2c_meta, '{}'::jsonb),
+                '{wallet_balance}',
+                to_jsonb(COALESCE((b2c_meta->>'wallet_balance')::numeric, 0) + v_remaining),
+                true
+            ),
+            updated_at = pg_catalog.now()
+        WHERE id = p_client_id
+          AND business_id = p_business_id
+          AND channel = 'b2c';
+    END IF;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.apply_b2c_payment_atomic(UUID, TEXT, NUMERIC, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.apply_b2c_payment_atomic(UUID, TEXT, NUMERIC, TEXT) TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.apply_b2b_payment_atomic(
+    p_business_id UUID,
+    p_allocations JSONB
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+    v_item JSONB;
+    v_id TEXT;
+    v_delta NUMERIC;
+    v_row RECORD;
+BEGIN
+    IF p_business_id IS NULL OR p_business_id <> public.get_current_business_id() THEN
+        RAISE EXCEPTION 'FORBIDDEN: Business mismatch' USING ERRCODE = '42501';
+    END IF;
+
+    FOR v_item IN SELECT * FROM pg_catalog.jsonb_array_elements(COALESCE(p_allocations, '[]'::jsonb))
+    LOOP
+        v_id := v_item->>'id';
+        v_delta := GREATEST(0, COALESCE((v_item->>'amount')::numeric, 0));
+        IF v_id IS NULL OR v_delta <= 0 THEN
+            CONTINUE;
+        END IF;
+
+        SELECT id, COALESCE(total_amount, 0) AS total_amount, COALESCE(paid_amount, 0) AS paid_amount
+        INTO v_row
+        FROM public.b2b_dispatches
+        WHERE id = v_id AND business_id = p_business_id
+        FOR UPDATE;
+
+        IF FOUND THEN
+            UPDATE public.b2b_dispatches
+            SET paid_amount = v_row.paid_amount + v_delta,
+                balance_due = GREATEST(0, v_row.total_amount - (v_row.paid_amount + v_delta)),
+                status = CASE WHEN GREATEST(0, v_row.total_amount - (v_row.paid_amount + v_delta)) <= 0 THEN 'paid' ELSE 'pending' END,
+                updated_at = pg_catalog.now()
+            WHERE id = v_id AND business_id = p_business_id;
+        END IF;
+    END LOOP;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.apply_b2b_payment_atomic(UUID, JSONB) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.apply_b2b_payment_atomic(UUID, JSONB) TO authenticated, service_role;

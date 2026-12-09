@@ -38,6 +38,41 @@ export function formatCafeName(str: string): string {
     .join(" ");
 }
 
+export function normalizeB2BProduct(p: any) {
+  const rawPrice = Number(
+    p.selling_price !== undefined && p.selling_price !== null ? p.selling_price : (p.rate ?? p.price ?? 0)
+  );
+  const sPrice = Number.isFinite(rawPrice) ? Math.max(0, rawPrice) : 0;
+  const rawCost = Number(
+    p.making_cost !== undefined && p.making_cost !== null ? p.making_cost : (sPrice > 0 ? Math.round(sPrice * 0.42) : 0)
+  );
+  const mCost = Number.isFinite(rawCost) ? Math.max(0, rawCost) : 0;
+  const rawProfit = Number(p.unit_profit !== undefined && p.unit_profit !== null ? p.unit_profit : (sPrice - mCost));
+  const uProfit = Number.isFinite(rawProfit) ? rawProfit : sPrice - mCost;
+  const rawMargin = Number(
+    p.profit_margin_pct !== undefined && p.profit_margin_pct !== null
+      ? p.profit_margin_pct
+      : (sPrice > 0 ? Math.round(((uProfit / sPrice) * 100) * 10) / 10 : 0)
+  );
+  const mPct = Number.isFinite(rawMargin) ? rawMargin : 0;
+
+  return {
+    ...p,
+    id: String(p.id || `prod-${Date.now()}`),
+    name: p.name || "Bakery Item",
+    category: p.category || "General",
+    rate: sPrice,
+    selling_price: sPrice,
+    making_cost: mCost,
+    unit_profit: uProfit,
+    profit_margin_pct: mPct,
+    unit: p.unit || "Unit",
+    is_active: p.is_active !== undefined ? Boolean(p.is_active) : true,
+    min_order_qty: Number(p.min_order_qty || 1),
+    stock_available: Number(p.stock_available || 0),
+  };
+}
+
 /**
  * Capitalize item / product names cleanly.
  */

@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
     try {
-        const auth = await authenticateRequest(req);
+        const auth = await authenticateRequest(req, { requireAdmin: true });
         if ("errorResponse" in auth) {
             return auth.errorResponse;
         }

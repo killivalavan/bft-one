@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTenant } from "@/lib/context/TenantContext";
@@ -11,8 +11,6 @@ import { toLocalDateIso } from "@/lib/services/b2cAnalytics";
 import { SyncStatusBadge } from "@/components/offline/SyncStatusBadge";
 import { getBusinessStoreId } from "@/lib/utils/storeIdGenerator";
 import { cn } from "@/lib/utils/cn";
-import { BoldFilledLock } from "@/components/ui/BoldFilledLock";
-import { AdminOnlyLockModal } from "@/components/ui/AdminOnlyLockModal";
 import {
   ClipboardCheck,
   PlusCircle,
@@ -28,7 +26,6 @@ export function B2CMobileShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { business, isModuleEnabled } = useTenant();
   const { isAdmin } = useIsStoreAdmin();
-  const [lockedTabName, setLockedTabName] = useState<string | null>(null);
   const bizId = business?.id || "default";
   const { data: workspace } = useB2CWorkspace(bizId);
 
@@ -184,29 +181,6 @@ export function B2CMobileShell({ children }: { children: React.ReactNode }) {
               );
             }
 
-            const isLocked = Boolean(tab.adminOnly && !isAdmin);
-
-            if (isLocked) {
-              return (
-                <button
-                  key={tab.href}
-                  type="button"
-                  onClick={() => setLockedTabName(tab.label)}
-                  className="h-full flex flex-col items-center justify-center min-h-[48px] rounded-xl transition-colors relative text-slate-400 cursor-pointer"
-                >
-                  <div className="relative">
-                    <Icon size={20} strokeWidth={2} aria-hidden="true" />
-                    <span className="absolute -top-1 -right-2 w-3.5 h-3.5 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center ring-1 ring-amber-300">
-                      <BoldFilledLock size={8} />
-                    </span>
-                  </div>
-                  <span className="text-[10px] mt-1 leading-none whitespace-nowrap font-semibold">
-                    {tab.label}
-                  </span>
-                </button>
-              );
-            }
-
             return (
               <Link
                 key={tab.href}
@@ -237,11 +211,6 @@ export function B2CMobileShell({ children }: { children: React.ReactNode }) {
           })}
         </div>
       </nav>
-      <AdminOnlyLockModal
-        isOpen={Boolean(lockedTabName)}
-        onClose={() => setLockedTabName(null)}
-        sectionName={lockedTabName || undefined}
-      />
     </div>
   );
 }

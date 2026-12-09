@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
 import { redactProducts } from "@/lib/auth/financialRedaction";
-import { B2B_PRODUCT_PUBLIC_COLUMNS, mergeAdminProductCosts } from "@/lib/auth/serverCostSheet";
+import {
+  B2B_PRODUCT_PUBLIC_COLUMNS,
+  mergeAdminProductCosts,
+  readPrivateStoreKey,
+} from "@/lib/auth/serverCostSheet";
+import { normalizeB2BProduct } from "@/lib/utils/bakerUtils";
 
 export const dynamic = "force-dynamic";
 
@@ -25,37 +30,6 @@ export async function GET(req: Request) {
     }
 
     const businessId = caller.businessId;
-
-    function normalizeProduct(p: any) {
-      const rawPrice = Number(p.selling_price !== undefined && p.selling_price !== null ? p.selling_price : (p.rate ?? p.price ?? 0));
-      const sPrice = Number.isFinite(rawPrice) ? Math.max(0, rawPrice) : 0;
-      const rawCost = Number(p.making_cost !== undefined && p.making_cost !== null ? p.making_cost : (sPrice > 0 ? Math.round(sPrice * 0.42) : 0));
-      const mCost = Number.isFinite(rawCost) ? Math.max(0, rawCost) : 0;
-      const rawProfit = Number(p.unit_profit !== undefined && p.unit_profit !== null ? p.unit_profit : (sPrice - mCost));
-      const uProfit = Number.isFinite(rawProfit) ? rawProfit : sPrice - mCost;
-      const rawMargin = Number(
-        p.profit_margin_pct !== undefined && p.profit_margin_pct !== null
-          ? p.profit_margin_pct
-          : (sPrice > 0 ? Math.round(((uProfit / sPrice) * 100) * 10) / 10 : 0)
-      );
-      const mPct = Number.isFinite(rawMargin) ? rawMargin : 0;
-
-      return {
-        ...p,
-        id: String(p.id || `prod-${Date.now()}`),
-        name: p.name || "Bakery Item",
-        category: p.category || "General",
-        rate: sPrice,
-        selling_price: sPrice,
-        making_cost: mCost,
-        unit_profit: uProfit,
-        profit_margin_pct: mPct,
-        unit: p.unit || "Unit",
-        is_active: p.is_active !== undefined ? Boolean(p.is_active) : true,
-        min_order_qty: Number(p.min_order_qty || 1),
-        stock_available: Number(p.stock_available || 0),
-      };
-    }
 
     function sanitizeInvoice(inv: any) {
       const invoiceNumber = inv.invoiceNumber || inv.slip_number || inv.invoice_number || `SLIP-${inv.id || "0"}`;
@@ -170,8 +144,11 @@ export async function GET(req: Request) {
             .select("enabled_modules")
             .eq("id", businessId)
             .maybeSingle();
-          if (Array.isArray(biz?.enabled_modules?._b2b_data?.expenses) && biz.enabled_modules._b2b_data.expenses.length > 0) {
-            expenses = biz.enabled_modules._b2b_data.expenses;
+          const privateData = isAdmin
+            ? await readPrivateStoreKey<any>(supa, businessId, "_b2b_data", biz?.enabled_modules?._b2b_data)
+            : undefined;
+          if (Array.isArray(privateData?.expenses) && privateData.expenses.length > 0) {
+            expenses = privateData.expenses;
           }
         }
       }
@@ -183,12 +160,15 @@ export async function GET(req: Request) {
           .select("enabled_modules")
           .eq("id", businessId)
           .maybeSingle();
-        if (Array.isArray(bizForProds?.enabled_modules?._b2b_data?.products)) {
-          products = bizForProds.enabled_modules._b2b_data.products;
+        const privateData = isAdmin
+          ? await readPrivateStoreKey<any>(supa, businessId, "_b2b_data", bizForProds?.enabled_modules?._b2b_data)
+          : bizForProds?.enabled_modules?._b2b_data;
+        if (Array.isArray(privateData?.products)) {
+          products = privateData.products;
         }
       }
 
-      const normalizedProducts = products.map(normalizeProduct);
+      const normalizedProducts = products.map(normalizeB2BProduct);
 
       return NextResponse.json({
         ok: true,
@@ -221,12 +201,19 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: bizError.message }, { status: 500 });
     }
 
-    const b2bData = biz?.enabled_modules?._b2b_data || {};
-    const stores = [...(biz?.enabled_modules?._b2b_clients || [])].sort((a: any, b: any) =>
+    const b2bData =
+      (isAdmin
+        ? await readPrivateStoreKey<any>(supa, businessId, "_b2b_data", biz?.enabled_modules?._b2b_data)
+        : biz?.enabled_modules?._b2b_data) || {};
+    const rawClients =
+      (isAdmin
+        ? await readPrivateStoreKey<any[]>(supa, businessId, "_b2b_clients", biz?.enabled_modules?._b2b_clients)
+        : biz?.enabled_modules?._b2b_clients) || [];
+    const stores = [...rawClients].sort((a: any, b: any) =>
       (a.name || "").localeCompare(b.name || "")
     );
 
-    const fallbackProducts = (b2bData.products || []).map(normalizeProduct);
+    const fallbackProducts = (b2bData.products || []).map(normalizeB2BProduct);
 
     return NextResponse.json({
       ok: true,

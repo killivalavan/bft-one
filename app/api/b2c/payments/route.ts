@@ -68,64 +68,25 @@ export async function POST(req: Request) {
     }
 
     if (!payErr) {
-      if (type === "wallet_topup") {
-        const { data: custRow } = await supa
-          .from("b2b_clients")
-          .select("*")
-          .eq("id", clientId)
-          .eq("business_id", businessId)
-          .eq("channel", "b2c")
-          .maybeSingle();
+      const { error: rpcErr } = await supa.rpc("apply_b2c_payment_atomic", {
+        p_business_id: businessId,
+        p_client_id: clientId,
+        p_amount: amount,
+        p_type: type,
+      });
 
-        if (custRow) {
-          const cust = normalizeB2CCustomer(custRow);
-          await supa
-            .from("b2b_clients")
-            .update({
-              b2c_meta: {
-                ...cust.b2c_meta,
-                wallet_balance: cust.b2c_meta.wallet_balance + amount,
-              },
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", clientId)
-            .eq("business_id", businessId)
-            .eq("channel", "b2c");
-        }
-      } else {
-        // FIFO settle unpaid B2C deliveries for this customer; overflow goes to prepaid wallet
-        const { data: unpaidRows } = await supa
-          .from("b2b_dispatches")
-          .select("*")
-          .eq("business_id", businessId)
-          .eq("channel", "b2c")
-          .eq("client_id", clientId)
-          .neq("status", "paid")
-          .order("date", { ascending: true });
+      const isRpcMissing =
+        rpcErr &&
+        (rpcErr.code === "42883" ||
+          rpcErr.code === "PGRST202" ||
+          rpcErr.message?.includes("apply_b2c_payment_atomic"));
 
-        let remaining = amount;
-        for (const row of unpaidRows || []) {
-          if (remaining <= 0) break;
-          const d = normalizeB2CDelivery(row);
-          if (d.balance_due <= 0) continue;
-          const apply = Math.min(remaining, d.balance_due);
-          const nextPaid = d.paid_amount + apply;
-          const nextDue = Math.max(0, d.balance_due - apply);
-          remaining -= apply;
+      if (rpcErr && !isRpcMissing) {
+        return NextResponse.json({ error: rpcErr.message }, { status: 500 });
+      }
 
-          await supa
-            .from("b2b_dispatches")
-            .update({
-              paid_amount: nextPaid,
-              balance_due: nextDue,
-              status: nextDue <= 0 ? "paid" : "pending",
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", d.id)
-            .eq("business_id", businessId);
-        }
-
-        if (remaining > 0) {
+      if (isRpcMissing) {
+        if (type === "wallet_topup") {
           const { data: custRow } = await supa
             .from("b2b_clients")
             .select("*")
@@ -133,6 +94,7 @@ export async function POST(req: Request) {
             .eq("business_id", businessId)
             .eq("channel", "b2c")
             .maybeSingle();
+
           if (custRow) {
             const cust = normalizeB2CCustomer(custRow);
             await supa
@@ -140,12 +102,69 @@ export async function POST(req: Request) {
               .update({
                 b2c_meta: {
                   ...cust.b2c_meta,
-                  wallet_balance: cust.b2c_meta.wallet_balance + remaining,
+                  wallet_balance: cust.b2c_meta.wallet_balance + amount,
                 },
                 updated_at: new Date().toISOString(),
               })
               .eq("id", clientId)
+              .eq("business_id", businessId)
+              .eq("channel", "b2c");
+          }
+        } else {
+          // FIFO settle unpaid B2C deliveries for this customer; overflow goes to prepaid wallet
+          const { data: unpaidRows } = await supa
+            .from("b2b_dispatches")
+            .select("*")
+            .eq("business_id", businessId)
+            .eq("channel", "b2c")
+            .eq("client_id", clientId)
+            .neq("status", "paid")
+            .order("date", { ascending: true });
+
+          let remaining = amount;
+          for (const row of unpaidRows || []) {
+            if (remaining <= 0) break;
+            const d = normalizeB2CDelivery(row);
+            if (d.balance_due <= 0) continue;
+            const apply = Math.min(remaining, d.balance_due);
+            const nextPaid = d.paid_amount + apply;
+            const nextDue = Math.max(0, d.balance_due - apply);
+            remaining -= apply;
+
+            await supa
+              .from("b2b_dispatches")
+              .update({
+                paid_amount: nextPaid,
+                balance_due: nextDue,
+                status: nextDue <= 0 ? "paid" : "pending",
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", d.id)
               .eq("business_id", businessId);
+          }
+
+          if (remaining > 0) {
+            const { data: custRow } = await supa
+              .from("b2b_clients")
+              .select("*")
+              .eq("id", clientId)
+              .eq("business_id", businessId)
+              .eq("channel", "b2c")
+              .maybeSingle();
+            if (custRow) {
+              const cust = normalizeB2CCustomer(custRow);
+              await supa
+                .from("b2b_clients")
+                .update({
+                  b2c_meta: {
+                    ...cust.b2c_meta,
+                    wallet_balance: cust.b2c_meta.wallet_balance + remaining,
+                  },
+                  updated_at: new Date().toISOString(),
+                })
+                .eq("id", clientId)
+                .eq("business_id", businessId);
+            }
           }
         }
       }

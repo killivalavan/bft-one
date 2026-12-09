@@ -178,7 +178,6 @@ export async function persistUpdatedMaterials(params: {
             .from("channel_inventory_materials")
             .update({
               current_stock: m.current_stock,
-              cost_per_unit: m.cost_per_unit,
               updated_at: new Date().toISOString(),
             })
             .eq("id", m.id)

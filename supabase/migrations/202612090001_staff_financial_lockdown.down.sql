@@ -44,6 +44,8 @@ BEGIN
 END $$;
 
 -- 3. Restore full SELECT on cost tables and drop RPC
+DROP FUNCTION IF EXISTS public.apply_b2c_payment_atomic(UUID, TEXT, NUMERIC, TEXT);
+DROP FUNCTION IF EXISTS public.apply_b2b_payment_atomic(UUID, JSONB);
 DROP FUNCTION IF EXISTS public.get_tenant_cost_sheet(TEXT);
 
 DO $$

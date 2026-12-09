@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
 import { redactProducts } from "@/lib/auth/financialRedaction";
-import { B2B_PRODUCT_PUBLIC_COLUMNS, mergeAdminProductCosts } from "@/lib/auth/serverCostSheet";
+import {
+  B2B_PRODUCT_PUBLIC_COLUMNS,
+  mergeAdminProductCosts,
+  readPrivateStoreKey,
+} from "@/lib/auth/serverCostSheet";
 import {
   normalizeB2CCustomer,
   normalizeB2CDelivery,
@@ -71,8 +75,14 @@ export async function GET(req: Request) {
           .maybeSingle(),
       ]);
 
-    const b2cFallback = bizRes.data?.enabled_modules?._b2c_data || {};
-    const b2bFallback = bizRes.data?.enabled_modules?._b2b_data || {};
+    const b2cFallback =
+      (isAdmin
+        ? await readPrivateStoreKey<any>(supa, businessId, "_b2c_data", bizRes.data?.enabled_modules?._b2c_data)
+        : bizRes.data?.enabled_modules?._b2c_data) || {};
+    const b2bFallback =
+      (isAdmin
+        ? await readPrivateStoreKey<any>(supa, businessId, "_b2b_data", bizRes.data?.enabled_modules?._b2b_data)
+        : bizRes.data?.enabled_modules?._b2b_data) || {};
     const vendorPreset = b2cFallback.vendorPreset || null;
 
     const mergedFallbackExpenses = Array.from(

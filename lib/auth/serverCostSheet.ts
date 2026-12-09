@@ -61,3 +61,21 @@ export async function mergeAdminMaterialCosts<T extends Record<string, any>>(
     };
   });
 }
+
+export async function readPrivateStoreKey<T = any>(
+  supa: any,
+  businessId: string,
+  key: string,
+  legacyValue?: T
+): Promise<T | undefined> {
+  if (legacyValue !== undefined && legacyValue !== null) {
+    return legacyValue;
+  }
+  const { data } = await supa
+    .from("business_private_store")
+    .select("data")
+    .eq("business_id", businessId)
+    .eq("key", key)
+    .maybeSingle();
+  return (data?.data as T) ?? undefined;
+}
