@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
+import { checkRateLimit, getTrustedClientIp, verifySameOriginCsrf } from "@/lib/security/csrf";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { resolveStoreAdminContact } from "@/lib/email/contactResolver";
 import { verifyMarketingToken } from "@/lib/email/marketingToken";
@@ -61,6 +62,22 @@ export async function GET(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
+    const csrfCheck = verifySameOriginCsrf(request);
+    if (!csrfCheck.ok) {
+      return NextResponse.json(
+        { error: csrfCheck.reason || "Forbidden: Cross-origin request rejected." },
+        { status: 403 }
+      );
+    }
+
+    const ip = getTrustedClientIp(request);
+    if (!checkRateLimit(`mkt_pref:${ip}`, 20, 60_000)) {
+      return NextResponse.json(
+        { error: "Too many preference updates. Please wait a minute and try again." },
+        { status: 429 }
+      );
+    }
+
     const body = await request.json().catch(() => ({}));
     const token = typeof body?.token === "string" ? body.token.trim() : "";
 

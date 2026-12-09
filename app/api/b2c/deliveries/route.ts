@@ -27,11 +27,39 @@ export async function POST(req: Request) {
     }
 
     const businessId = caller.businessId;
-    const items = Array.isArray(body.items) ? body.items : [];
-    const totalAmount = items.reduce(
-      (sum: number, it: any) => sum + (Number(it.amount) || Number(it.qty || 0) * Number(it.rate || 0)),
-      0
-    );
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    if (rawItems.length === 0 || rawItems.length > 200) {
+      return NextResponse.json(
+        { error: "Deliveries must include between 1 and 200 line items." },
+        { status: 400 }
+      );
+    }
+
+    const items = [];
+    for (const raw of rawItems) {
+      const qty = Number(raw?.qty);
+      const rate = Number(raw?.rate);
+      if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(rate) || rate < 0) {
+        return NextResponse.json(
+          { error: "Each item must have a positive quantity and non-negative rate." },
+          { status: 400 }
+        );
+      }
+      items.push({
+        ...raw,
+        qty,
+        rate,
+        amount: Math.round(qty * rate * 100) / 100,
+      });
+    }
+
+    const totalAmount = items.reduce((sum, it) => sum + it.amount, 0);
+    if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+      return NextResponse.json(
+        { error: "Delivery total amount must be greater than zero." },
+        { status: 400 }
+      );
+    }
 
     const paymentMode: B2CPaymentMode =
       body.payment_mode === "cash" ||
@@ -55,6 +83,12 @@ export async function POST(req: Request) {
 
     const clientId = String(body.client_id || "walk-in");
     const isRegisteredCustomer = clientId !== "walk-in" && clientId.trim() !== "";
+    if (!isRegisteredCustomer && paymentMode === "khata") {
+      return NextResponse.json(
+        { error: "Walk-in sales must be paid via Cash or UPI." },
+        { status: 400 }
+      );
+    }
 
     // Load current customer state (if registered) to compute wallet & container updates
     let existingCustomer: ReturnType<typeof normalizeB2CCustomer> | null = null;

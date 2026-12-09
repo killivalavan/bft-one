@@ -297,6 +297,7 @@ function RetailBillingView() {
 
   // Modals & Receipts
   const [showQrModal, setShowQrModal] = useState(false);
+  const [upiQrDataUrl, setUpiQrDataUrl] = useState("");
   const [showMobileCartSheet, setShowMobileCartSheet] = useState(false);
   const [completedOrder, setCompletedOrder] = useState<CompletedOrder | null>(null);
   const [modalPhone, setModalPhone] = useState("");
@@ -536,6 +537,27 @@ function RetailBillingView() {
 
   const taxCents = applyGst ? Math.round(rawSubtotalCents * 0.05) : 0;
   const finalTotalCents = rawSubtotalCents + taxCents;
+
+  useEffect(() => {
+    const upiId = business?.upi_id?.trim();
+    if (!showQrModal || !upiId) {
+      setUpiQrDataUrl("");
+      return;
+    }
+    let active = true;
+    const payload = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(business?.name || "CounterCub")}&am=${(finalTotalCents / 100).toFixed(2)}&cu=INR`;
+    import("qrcode")
+      .then((QRCode) => QRCode.toDataURL(payload, { width: 180, margin: 1 }))
+      .then((url) => {
+        if (active) setUpiQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setUpiQrDataUrl("");
+      });
+    return () => {
+      active = false;
+    };
+  }, [showQrModal, business?.upi_id, business?.name, finalTotalCents]);
 
   // Cash change calculator
   const cashNum = parseFloat(cashTendered || "0") * 100;
@@ -1638,12 +1660,10 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ₹${(order.taxCents / 100).toFixed(
             </div>
 
             <div className="p-4 bg-emerald-50 rounded-2xl border border-emerald-100 inline-block mb-3">
-              {business?.upi_id?.trim() ? (
+              {business?.upi_id?.trim() && upiQrDataUrl ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
-                    `upi://pay?pa=${business.upi_id.trim()}&pn=${business.name || "CounterCub"}&am=${(finalTotalCents / 100).toFixed(2)}&cu=INR`
-                  )}`}
+                  src={upiQrDataUrl}
                   alt="UPI QR Code"
                   className="w-44 h-44 rounded-lg mix-blend-multiply mx-auto"
                 />

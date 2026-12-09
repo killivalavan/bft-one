@@ -259,7 +259,7 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const auth = await authenticateRequest(request, {
     requireSuperAdmin: true,
-    requireAAL2: false,
+    requireAAL2: true,
   });
   if ("errorResponse" in auth) return auth.errorResponse;
 

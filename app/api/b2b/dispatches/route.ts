@@ -74,20 +74,60 @@ export async function POST(req: Request) {
     const id = body.id || `inv-disp-${Date.now()}`;
     const slipNumber = body.invoiceNumber || body.slip_number || `SLIP-${Date.now().toString().slice(-5)}`;
 
-    const items = Array.isArray(body.items) ? body.items : [];
-    const rawTotal = Number(body.totalAmount || body.total_amount || 0);
-    const paidAmount = Number(body.paidAmount || body.paid_amount || 0);
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    if (rawItems.length === 0 || rawItems.length > 200) {
+      return NextResponse.json(
+        { error: "Dispatches must include between 1 and 200 line items." },
+        { status: 400 }
+      );
+    }
 
     const isReturn = Boolean(
       body.isReturn ||
       body.is_return ||
       slipNumber.startsWith("RET-") ||
       (body.title || "").includes("RETURN") ||
-      rawTotal < 0
+      Number(body.totalAmount ?? body.total_amount ?? 0) < 0
     );
 
-    const totalAmount = isReturn ? -Math.abs(rawTotal) : Math.abs(rawTotal);
-    const balanceDue = isReturn ? -Math.abs(totalAmount) : Math.max(0, totalAmount - paidAmount);
+    const items = [];
+    for (const raw of rawItems) {
+      const qty = Number(raw?.qty);
+      const rate = Number(raw?.rate);
+      if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(rate) || rate < 0) {
+        return NextResponse.json(
+          { error: "Each slip item must have a positive quantity and non-negative rate." },
+          { status: 400 }
+        );
+      }
+      const lineAbs = Math.round(qty * rate * 100) / 100;
+      items.push({
+        ...raw,
+        qty,
+        rate,
+        amount: isReturn ? -lineAbs : lineAbs,
+      });
+    }
+
+    const computedAbsTotal = items.reduce((sum, it) => sum + Math.abs(it.amount), 0);
+    if (!Number.isFinite(computedAbsTotal) || computedAbsTotal <= 0) {
+      return NextResponse.json(
+        { error: "Slip total amount must be greater than zero." },
+        { status: 400 }
+      );
+    }
+
+    const rawPaid = Number(body.paidAmount ?? body.paid_amount ?? 0);
+    if (!Number.isFinite(rawPaid) || rawPaid < 0) {
+      return NextResponse.json(
+        { error: "Paid amount cannot be negative." },
+        { status: 400 }
+      );
+    }
+    const paidAmount = Math.min(rawPaid, computedAbsTotal);
+
+    const totalAmount = isReturn ? -computedAbsTotal : computedAbsTotal;
+    const balanceDue = isReturn ? -computedAbsTotal : Math.max(0, totalAmount - paidAmount);
     const status = isReturn ? "unpaid" : (balanceDue <= 0 ? "paid" : "pending");
 
     const dispatchPayload = {

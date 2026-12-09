@@ -880,7 +880,10 @@ export async function PATCH(request: Request) {
 // DELETE: Offboard and completely delete a client business & clean up all associated data
 export async function DELETE(request: Request) {
   try {
-    const auth = await authenticateRequest(request, { requireSuperAdmin: true });
+    const auth = await authenticateRequest(request, {
+      requireSuperAdmin: true,
+      requireRecentAuthMinutes: 30,
+    });
     if ("errorResponse" in auth) {
       return auth.errorResponse;
     }

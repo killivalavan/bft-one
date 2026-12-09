@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { authenticateRequest } from "@/lib/auth/serverAuth";
+import { authenticateRequest, checkRateLimit } from "@/lib/auth/serverAuth";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { validatePasswordPolicy } from "@/lib/utils/passwordPolicy";
 import { logAuditEvent, extractClientMetadata } from "@/lib/services/auditLogger";
@@ -12,13 +12,22 @@ export async function POST(request: Request) {
     const supa = supabaseAdmin();
     const clientMeta = extractClientMetadata(request);
 
-    // 1. Authenticate Current User
-    const auth = await authenticateRequest(request);
+    // 1. Authenticate Current User (Platform Super Admin with AAL2 OR Tenant User)
+    let auth = await authenticateRequest(request, { requireSuperAdmin: true });
+    if ("errorResponse" in auth) {
+      auth = await authenticateRequest(request);
+    }
     if ("errorResponse" in auth) {
       return auth.errorResponse;
     }
 
     const caller = auth.user;
+    if (!checkRateLimit(`chg_pw:${caller.id}`, 5, 10 * 60_000)) {
+      return NextResponse.json(
+        { error: "Too many password change attempts. Please wait 10 minutes and try again." },
+        { status: 429 }
+      );
+    }
     const body = await request.json().catch(() => ({})) as {
       currentPassword?: string;
       newPassword?: string;

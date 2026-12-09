@@ -146,12 +146,14 @@ export default function LoginPage() {
     }
     setLoading(true);
     try {
-      const redirectTo = `${window.location.origin}/reset-password`;
-      const { error: resetErr } = await supabaseClient.auth.resetPasswordForEmail(trimmed, {
-        redirectTo,
+      const res = await fetch("/api/public/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: trimmed }),
       });
-      if (resetErr) {
-        setError(resetErr.message);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data?.error || "Failed to send password reset email.");
         return;
       }
       setResetSent(true);

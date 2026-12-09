@@ -10,7 +10,7 @@ export async function GET(request: Request) {
   try {
     let auth = await authenticateRequest(request, { requireSuperAdmin: true });
     if ("errorResponse" in auth) {
-      auth = await authenticateRequest(request);
+      auth = await authenticateRequest(request, { requireAdmin: true });
     }
     if ("errorResponse" in auth) {
       return auth.errorResponse;
@@ -153,7 +153,7 @@ export async function PATCH(request: Request) {
   try {
     let auth = await authenticateRequest(request, { requireSuperAdmin: true });
     if ("errorResponse" in auth) {
-      auth = await authenticateRequest(request);
+      auth = await authenticateRequest(request, { requireAdmin: true });
     }
     if ("errorResponse" in auth) {
       return auth.errorResponse;

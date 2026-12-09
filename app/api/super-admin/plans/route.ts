@@ -100,7 +100,10 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
-    const auth = await authenticateRequest(request, { requireSuperAdmin: true });
+    const auth = await authenticateRequest(request, {
+      requireSuperAdmin: true,
+      requireRecentAuthMinutes: 30,
+    });
     if ("errorResponse" in auth) {
       return auth.errorResponse;
     }

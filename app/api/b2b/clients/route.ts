@@ -86,8 +86,14 @@ export async function POST(req: Request) {
 
     const business_id = caller.businessId;
 
-    // Handle bulk sync
+    // Handle bulk sync (Admin only)
     if (action === "sync" && Array.isArray(body.clients)) {
+      if (!caller.isAdmin && !caller.isSuperAdmin) {
+        return NextResponse.json(
+          { error: "Forbidden: Only store administrators can bulk-sync clients." },
+          { status: 403 }
+        );
+      }
       const incomingList = body.clients.filter((c: any) => c && c.name && c.name.trim());
 
       // Try table upsert
@@ -152,19 +158,21 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, clients: merged, source: "modules_fallback" });
     }
 
-    // Single client add
+    // Single client add (staff may add walk-in clients, but cannot assign linked_business_id or overwrite an ID)
     const { name, phone, address, linked_business_id, id } = body;
     if (!name || !name.trim()) {
       return NextResponse.json({ error: "Store/Client name is required" }, { status: 400 });
     }
 
-    const clientId = id || `store-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+    const isAdmin = Boolean(caller.isAdmin || caller.isSuperAdmin);
+    const clientId = isAdmin && id ? id : `store-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+    const safeLinkedBizId = isAdmin ? (linked_business_id || null) : null;
     const newClient = {
       id: clientId,
       name: name.trim(),
       phone: phone?.trim() || "",
       address: address?.trim() || "",
-      business_id: linked_business_id || undefined,
+      business_id: safeLinkedBizId || undefined,
     };
 
     // 1. Try table insert
@@ -176,7 +184,7 @@ export async function POST(req: Request) {
         name: newClient.name,
         phone: newClient.phone,
         address: newClient.address,
-        linked_business_id: linked_business_id || null,
+        linked_business_id: safeLinkedBizId,
       })
       .select()
       .maybeSingle();
@@ -224,7 +232,7 @@ export async function POST(req: Request) {
 
 export async function PUT(req: Request) {
   try {
-    const auth = await authenticateRequest(req);
+    const auth = await authenticateRequest(req, { requireAdmin: true });
     if ("errorResponse" in auth) {
       return auth.errorResponse;
     }

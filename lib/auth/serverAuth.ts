@@ -149,17 +149,37 @@ export async function authenticateRequest(
   const aal: "aal1" | "aal2" = jwtPayload?.aal === "aal2" ? "aal2" : "aal1";
   const amr = Array.isArray(jwtPayload?.amr) ? jwtPayload.amr : [];
 
-  // 3. Resolve profile, role flags, and business_id from authoritative DB record
-  const { data: profile, error: profErr } = await adminSupa
+  // 3. Resolve profile, role flags, status, and business_id from authoritative DB record
+  let { data: profile, error: profErr } = await adminSupa
     .from("profiles")
-    .select("id, email, is_admin, is_stock_manager, is_super_admin, business_id")
+    .select("id, email, is_admin, is_stock_manager, is_super_admin, business_id, status")
     .eq("id", userId)
     .maybeSingle();
+
+  if (profErr && profErr.message?.toLowerCase().includes("status")) {
+    const fallbackRes = await adminSupa
+      .from("profiles")
+      .select("id, email, is_admin, is_stock_manager, is_super_admin, business_id")
+      .eq("id", userId)
+      .maybeSingle();
+    profile = fallbackRes.data as typeof profile;
+    profErr = fallbackRes.error;
+  }
 
   if (profErr || !profile) {
     return {
       errorResponse: NextResponse.json(
         { error: "User profile not found." },
+        { status: 403 }
+      ),
+    };
+  }
+
+  const rawAccountStatus = String((profile as { status?: string | null }).status || "active").toLowerCase();
+  if (rawAccountStatus === "suspended" || rawAccountStatus === "disabled" || rawAccountStatus === "revoked") {
+    return {
+      errorResponse: NextResponse.json(
+        { error: "Forbidden: Your user account is suspended or disabled.", code: "ACCOUNT_SUSPENDED" },
         { status: 403 }
       ),
     };

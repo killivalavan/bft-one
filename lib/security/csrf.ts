@@ -58,8 +58,17 @@ export function verifySameOriginCsrf(request: Request): CsrfCheckResult {
   const refererHeader = request.headers.get("referer")?.trim();
   const rawSource = originHeader || refererHeader;
 
-  // Non-browser / CLI / test calls that do not send Origin or Referer
+  // Non-browser / CLI / Bearer-token calls that do not send Origin or Referer.
+  // Cookie-authenticated mutating requests without Bearer auth must include Origin or Referer.
   if (!rawSource) {
+    const hasCookie = Boolean(request.headers.get("cookie")?.trim());
+    const hasBearer = Boolean(request.headers.get("authorization")?.trim());
+    if (hasCookie && !hasBearer) {
+      return {
+        ok: false,
+        reason: "Missing Origin or Referer header on cookie-authenticated mutating request.",
+      };
+    }
     return { ok: true };
   }
 
