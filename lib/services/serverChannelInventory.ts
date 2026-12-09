@@ -8,11 +8,11 @@ import {
   type InventoryChannel,
   type ProductLookupInput,
   type SaleLineInput,
-} from "@/lib/services/channelInventoryEngine";
+} from "./channelInventoryEngine.ts";
 import {
   CHANNEL_MATERIAL_PUBLIC_COLUMNS,
   mergeAdminMaterialCosts,
-} from "@/lib/auth/serverCostSheet";
+} from "../auth/serverCostSheet.ts";
 
 export function getChannelInventoryFlagKey(channel: InventoryChannel) {
   return channel === "b2b" ? "b2b_inventory_enabled" : "b2c_inventory_enabled";

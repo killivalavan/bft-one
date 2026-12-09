@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
+import { computeB2BPaymentAllocations } from "@/lib/utils/bakerUtils";
 
 export const dynamic = "force-dynamic";
 
@@ -89,36 +90,12 @@ export async function POST(req: Request) {
       .neq("status", "paid")
       .order("date", { ascending: true });
 
-    const targetSlips = (candidateSlips || []).filter((s: any) => {
-      if (referenceNo) {
-        return String(s.slip_number || "").trim() === referenceNo;
-      }
-      return String(s.client_name || "").toLowerCase().trim() === clientName.toLowerCase();
+    const serverAllocations = computeB2BPaymentAllocations({
+      slips: candidateSlips || [],
+      amount,
+      clientName,
+      referenceNo,
     });
-
-    const serverAllocations: Array<{ id: string; amount: number; slip: any }> = [];
-    let remaining = Math.abs(amount);
-
-    for (const slip of targetSlips) {
-      if (remaining <= 0) break;
-      const slipTotal = Number(slip.total_amount ?? 0);
-      if (isRefund) {
-        if (slipTotal >= 0) continue;
-        const absDue = Math.abs(Number(slip.balance_due ?? slipTotal));
-        if (absDue <= 0) continue;
-        const apply = Math.min(remaining, absDue);
-        remaining -= apply;
-        serverAllocations.push({ id: slip.id, amount: apply, slip });
-      } else {
-        if (slipTotal < 0) continue;
-        const slipPaid = Math.max(0, Number(slip.paid_amount ?? 0));
-        const slipDue = Math.max(0, Number(slip.balance_due ?? Math.max(0, slipTotal - slipPaid)));
-        if (slipDue <= 0) continue;
-        const apply = Math.min(remaining, slipDue);
-        remaining -= apply;
-        serverAllocations.push({ id: slip.id, amount: apply, slip });
-      }
-    }
 
     if (isRefund && serverAllocations.length === 0 && !caller.isAdmin && !caller.isSuperAdmin) {
       return NextResponse.json(

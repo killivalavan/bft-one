@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { verifySameOriginCsrf } from "../../lib/security/csrf.ts";
+import { computeB2BPaymentAllocations } from "../../lib/utils/bakerUtils.ts";
+import { persistUpdatedMaterials } from "../../lib/services/serverChannelInventory.ts";
 
 const ROOT = process.cwd();
 
@@ -82,4 +84,61 @@ test("Auth, tickets, clients, payments, and CSP hardening checks", () => {
 
   const impSrc = readRepoFile("app/api/super-admin/impersonation/route.ts");
   assert.match(impSrc, /PATCH[\s\S]*requireAAL2:\s*true/);
+});
+
+test("computeB2BPaymentAllocations caps slip deductions by payment amount", () => {
+  const slips = [
+    { id: "s1", slip_number: "SLIP-1", client_name: "Cafe A", total_amount: 500, paid_amount: 0, balance_due: 500 },
+    { id: "s2", slip_number: "SLIP-2", client_name: "Cafe A", total_amount: 400, paid_amount: 0, balance_due: 400 },
+  ];
+  const allocs = computeB2BPaymentAllocations({ slips, amount: 650, clientName: "Cafe A" });
+  assert.equal(allocs.length, 2);
+  assert.equal(allocs[0].amount, 500);
+  assert.equal(allocs[1].amount, 150);
+  const totalApplied = allocs.reduce((sum, a) => sum + a.amount, 0);
+  assert.equal(totalApplied, 650);
+});
+
+test("persistUpdatedMaterials updates current_stock without overwriting cost_per_unit", async () => {
+  const updatedPayloads = [];
+  const fakeSupa = {
+    from() {
+      return {
+        update(payload) {
+          updatedPayloads.push(payload);
+          return { eq() { return this; } };
+        },
+      };
+    },
+  };
+  await persistUpdatedMaterials({
+    supa: fakeSupa,
+    businessId: "biz-1",
+    channel: "b2b",
+    snapshot: {
+      enabled: true,
+      source: "relational_tables",
+      materials: [],
+      recipes: [],
+      wasteLogs: [],
+      enabledModules: {},
+    },
+    updatedMaterials: [
+      {
+        id: "m1",
+        channel: "b2b",
+        name: "Flour",
+        kind: "ingredient",
+        unit: "kg",
+        cost_per_unit: 0,
+        current_stock: 8,
+        low_stock_level: 5,
+        is_active: true,
+      },
+    ],
+    changedIds: ["m1"],
+  });
+  assert.equal(updatedPayloads.length, 1);
+  assert.equal(updatedPayloads[0].current_stock, 8);
+  assert.equal("cost_per_unit" in updatedPayloads[0], false);
 });

@@ -38,6 +38,48 @@ export function formatCafeName(str: string): string {
     .join(" ");
 }
 
+export function computeB2BPaymentAllocations(params: {
+  slips: any[];
+  amount: number;
+  clientName: string;
+  referenceNo?: string;
+}): Array<{ id: string; amount: number; slip: any }> {
+  const { slips, amount, clientName, referenceNo = "" } = params;
+  const isRefund = amount < 0;
+  const targetSlips = (slips || []).filter((s: any) => {
+    if (referenceNo) {
+      return String(s.slip_number || "").trim() === referenceNo;
+    }
+    return String(s.client_name || "").toLowerCase().trim() === clientName.toLowerCase();
+  });
+
+  const allocations: Array<{ id: string; amount: number; slip: any }> = [];
+  let remaining = Math.abs(amount);
+
+  for (const slip of targetSlips) {
+    if (remaining <= 0) break;
+    const slipTotal = Number(slip.total_amount ?? 0);
+    if (isRefund) {
+      if (slipTotal >= 0) continue;
+      const absDue = Math.abs(Number(slip.balance_due ?? slipTotal));
+      if (absDue <= 0) continue;
+      const apply = Math.min(remaining, absDue);
+      remaining -= apply;
+      allocations.push({ id: slip.id, amount: apply, slip });
+    } else {
+      if (slipTotal < 0) continue;
+      const slipPaid = Math.max(0, Number(slip.paid_amount ?? 0));
+      const slipDue = Math.max(0, Number(slip.balance_due ?? Math.max(0, slipTotal - slipPaid)));
+      if (slipDue <= 0) continue;
+      const apply = Math.min(remaining, slipDue);
+      remaining -= apply;
+      allocations.push({ id: slip.id, amount: apply, slip });
+    }
+  }
+
+  return allocations;
+}
+
 export function normalizeB2BProduct(p: any) {
   const rawPrice = Number(
     p.selling_price !== undefined && p.selling_price !== null ? p.selling_price : (p.rate ?? p.price ?? 0)

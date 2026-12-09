@@ -53,7 +53,6 @@ DECLARE
     t_name TEXT;
     cost_tables TEXT[] := ARRAY[
         'b2b_products',
-        'inventory_items',
         'channel_inventory_materials'
     ];
 BEGIN
@@ -103,6 +102,7 @@ DECLARE
     t_name TEXT;
     admin_only_select_tables TEXT[] := ARRAY[
         'b2b_expenses',
+        'inventory_items',
         'invoices',
         'purchase_orders',
         'purchase_order_items',

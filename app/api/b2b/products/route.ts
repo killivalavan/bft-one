@@ -157,7 +157,7 @@ export async function POST(req: Request) {
     const { data: tableData, error: tableError } = await supa
       .from("b2b_products")
       .upsert(productPayload, { onConflict: "id" })
-      .select()
+      .select(B2B_PRODUCT_PUBLIC_COLUMNS)
       .maybeSingle();
 
     if (tableError?.message?.includes("SUBSCRIPTION_PRODUCT_LIMIT_REACHED")) {

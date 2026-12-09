@@ -65,12 +65,12 @@ export default function BakerLayout({ children }: { children: React.ReactNode })
   // Pre-warm TanStack Query cache for instant child page navigation
   const { data: workspaceData } = useB2BWorkspace(activeBizId);
 
-  // Background migration: non-destructively backs up and migrates any local storage data to Supabase
+  // Background migration: non-destructively backs up and migrates any local storage data to Supabase (Admin only)
   useEffect(() => {
-    if (typeof window !== "undefined" && activeBizId && activeBizId !== "default") {
+    if (isAdmin && typeof window !== "undefined" && activeBizId && activeBizId !== "default") {
       runClientDataMigration(activeBizId);
     }
-  }, [activeBizId]);
+  }, [activeBizId, isAdmin]);
 
   // Synchronize cloud state into local storage cache for instant 0ms offline rendering
   useEffect(() => {

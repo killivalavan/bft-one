@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
+import { B2B_PRODUCT_PUBLIC_COLUMNS } from "@/lib/auth/serverCostSheet";
 import { logAuditEvent, extractClientMetadata } from "@/lib/services/auditLogger";
 import { makeTenantRecordId, computeSourceFingerprint } from "@/lib/smart-import/validationEngine";
 import { DuplicateHandlingStrategy, ImportEntityType } from "@/lib/smart-import/types";
@@ -126,7 +127,7 @@ export async function POST(req: Request) {
       await Promise.all([
         supa.from("invoices").select("*").eq("business_id", businessId),
         supa.from("b2b_dispatches").select("*").eq("business_id", businessId),
-        supa.from("b2b_products").select("*").eq("business_id", businessId),
+        supa.from("b2b_products").select(B2B_PRODUCT_PUBLIC_COLUMNS).eq("business_id", businessId),
         supa.from("b2b_clients").select("*").eq("business_id", businessId),
         supa.from("b2b_payments").select("*").eq("business_id", businessId),
         supa.from("b2b_expenses").select("*").eq("business_id", businessId),

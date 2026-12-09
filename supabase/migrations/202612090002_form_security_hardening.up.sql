@@ -284,7 +284,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
     SELECT (
-        COALESCE(pg_catalog.nullif(auth.jwt() ->> 'aal', ''), 'aal1') = 'aal2'
+        COALESCE(NULLIF(auth.jwt() ->> 'aal', ''), 'aal1') = 'aal2'
     ) AND COALESCE(
         (
             SELECT p.is_super_admin

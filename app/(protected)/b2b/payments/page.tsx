@@ -308,15 +308,25 @@ export default function BakerPaymentsPage() {
       let remaining = amt;
       nextInvoices = invoices.map((inv) => {
         if (
+          remaining > 0 &&
           (inv.customerName || "").toLowerCase().trim() === selectedStoreName.toLowerCase().trim() &&
-          inv.status === "unpaid" &&
-          remaining >= inv.totalAmount
+          inv.status !== "paid" &&
+          Number(inv.totalAmount ?? 0) > 0
         ) {
-          remaining -= inv.totalAmount;
-          if (business?.id) {
-            // Reconciled via recordPaymentMutation on b2b_dispatches
-          }
-          return { ...inv, status: "paid" };
+          const curPaid = Math.max(0, Number(inv.paidAmount ?? 0));
+          const curTotal = Math.max(0, Number(inv.totalAmount ?? 0));
+          const curDue = Math.max(0, Number(inv.balanceDue ?? Math.max(0, curTotal - curPaid)));
+          if (curDue <= 0) return inv;
+          const apply = Math.min(remaining, curDue);
+          remaining -= apply;
+          const nextPaid = curPaid + apply;
+          const nextDue = Math.max(0, curTotal - nextPaid);
+          return {
+            ...inv,
+            paidAmount: nextPaid,
+            balanceDue: nextDue,
+            status: nextDue <= 0 ? "paid" : "unpaid",
+          };
         }
         return inv;
       });
