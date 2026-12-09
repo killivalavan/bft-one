@@ -6,7 +6,7 @@ import { useTenant } from "@/lib/context/TenantContext";
 import { useToast } from "@/components/ui/Toast";
 import { useB2CWorkspace, useCreateB2CDeliveryMutation } from "@/lib/hooks/useB2CData";
 import { useChannelInventory } from "@/lib/hooks/useChannelInventory";
-import { resolveProductInventoryMetrics } from "@/lib/services/channelInventoryEngine";
+import { formatProductStockBadge, resolveProductInventoryMetrics } from "@/lib/services/channelInventoryEngine";
 import {
   computeCustomerKhataMap,
   resolveB2CContainerLabel,
@@ -369,7 +369,7 @@ export default function B2CQuickSalePage() {
                               : "bg-amber-50 text-amber-700 border-amber-200"
                           )}
                         >
-                          {metrics.stockStatus === "out" ? "0 stock" : `Low: ${metrics.availableUnits ?? 0}`}
+                          {formatProductStockBadge(metrics, { compact: true })}
                         </span>
                       );
                     })()}

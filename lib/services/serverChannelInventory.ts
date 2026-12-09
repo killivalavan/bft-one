@@ -9,6 +9,10 @@ import {
   type ProductLookupInput,
   type SaleLineInput,
 } from "@/lib/services/channelInventoryEngine";
+import {
+  CHANNEL_MATERIAL_PUBLIC_COLUMNS,
+  mergeAdminMaterialCosts,
+} from "@/lib/auth/serverCostSheet";
 
 export function getChannelInventoryFlagKey(channel: InventoryChannel) {
   return channel === "b2b" ? "b2b_inventory_enabled" : "b2c_inventory_enabled";
@@ -34,7 +38,8 @@ export interface ChannelInventorySnapshot {
 export async function loadChannelInventorySnapshot(
   supa: any,
   businessId: string,
-  channel: InventoryChannel
+  channel: InventoryChannel,
+  isAdmin = false
 ): Promise<ChannelInventorySnapshot> {
   const flagKey = getChannelInventoryFlagKey(channel);
   const fallbackKey = getChannelInventoryFallbackKey(channel);
@@ -43,7 +48,7 @@ export async function loadChannelInventorySnapshot(
     supa.from("businesses").select("enabled_modules").eq("id", businessId).maybeSingle(),
     supa
       .from("channel_inventory_materials")
-      .select("*")
+      .select(CHANNEL_MATERIAL_PUBLIC_COLUMNS)
       .eq("business_id", businessId)
       .eq("channel", channel)
       .eq("is_active", true)
@@ -53,25 +58,28 @@ export async function loadChannelInventorySnapshot(
       .select("*")
       .eq("business_id", businessId)
       .eq("channel", channel),
-    supa
-      .from("channel_waste_logs")
-      .select("*")
-      .eq("business_id", businessId)
-      .eq("channel", channel)
-      .order("date", { ascending: false })
-      .order("created_at", { ascending: false })
-      .limit(500),
+    isAdmin
+      ? supa
+          .from("channel_waste_logs")
+          .select("*")
+          .eq("business_id", businessId)
+          .eq("channel", channel)
+          .order("date", { ascending: false })
+          .order("created_at", { ascending: false })
+          .limit(500)
+      : Promise.resolve({ data: [], error: null }),
   ]);
 
   const enabledModules: Record<string, any> = bizRes.data?.enabled_modules || {};
   const enabled = Boolean(enabledModules[flagKey]);
-  const hasTables = !matRes.error && !recRes.error && !wasteRes.error;
+  const hasTables = !matRes.error && !recRes.error;
 
   if (hasTables) {
+    const mergedMaterials = await mergeAdminMaterialCosts(supa, isAdmin, matRes.data || []);
     return {
       enabled,
       source: "relational_tables",
-      materials: (matRes.data || []).map((m: any) => normalizeChannelMaterial(m, channel)),
+      materials: mergedMaterials.map((m: any) => normalizeChannelMaterial(m, channel)),
       recipes: (recRes.data || []).map((r: any) => normalizeChannelRecipe(r, channel)),
       wasteLogs: Array.isArray(wasteRes.data) ? wasteRes.data : [],
       enabledModules,
@@ -110,7 +118,7 @@ export async function loadChannelProductsForInventory(
 ): Promise<ProductLookupInput[]> {
   let query = supa
     .from("b2b_products")
-    .select("id, name, making_cost, unit")
+    .select("id, name, unit")
     .eq("business_id", businessId);
 
   if (channel === "b2c") {

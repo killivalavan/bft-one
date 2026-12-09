@@ -68,8 +68,7 @@ export default function SalesPage() {
     const effectiveIsAdmin = Boolean(
         isAdmin ||
         flags?.isAdmin ||
-        flags?.isSuperAdmin ||
-        cachedIsAdmin
+        flags?.isSuperAdmin
     );
 
     // Date State
@@ -182,6 +181,17 @@ export default function SalesPage() {
         }
     }
 
+    async function getAuthHeaders(): Promise<Record<string, string>> {
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        try {
+            const { data: { session } } = await supabaseClient.auth.getSession();
+            if (session?.access_token) {
+                headers["Authorization"] = `Bearer ${session.access_token}`;
+            }
+        } catch { }
+        return headers;
+    }
+
     async function fetchSales() {
         // Reset state for new date
         setCash("");
@@ -196,13 +206,20 @@ export default function SalesPage() {
         // Fetch daily expenses for this store and date in parallel
         fetchDailyExpenses(dateStr, bId);
 
-        let query = supabaseClient
-            .from("daily_sales")
-            .select("*")
-            .eq("sale_date", dateStr)
-            .eq("business_id", bId);
-
-        const { data } = await query.maybeSingle();
+        let data: any = null;
+        try {
+            const headers = await getAuthHeaders();
+            const res = await fetch(`/api/sales/settlement?date=${encodeURIComponent(dateStr)}`, {
+                headers,
+                cache: "no-store",
+            });
+            if (res.ok) {
+                const payload = await res.json();
+                data = payload?.settlement || null;
+            }
+        } catch (err) {
+            console.warn("Failed to fetch settlement:", err);
+        }
 
         if (data) {
             // Priority: drawer_cash_cents if column exists, otherwise fallback to total_cash_cents
@@ -210,7 +227,7 @@ export default function SalesPage() {
                 setCash((data.drawer_cash_cents / 100).toString());
                 setCashSaved(true);
                 setCashEditing(false);
-            } else if (data.total_cash_cents !== null) {
+            } else if (data.total_cash_cents !== null && data.total_cash_cents !== undefined) {
                 // Legacy row: if daily_expense_cents was stored, drawer cash was total minus expense
                 const storedExp = data.daily_expense_cents || 0;
                 const legacyDrawer = Math.max(0, data.total_cash_cents - storedExp);
@@ -229,7 +246,7 @@ export default function SalesPage() {
                 }
             }
 
-            if (data.upi_amount_cents !== null) {
+            if (data.upi_amount_cents !== null && data.upi_amount_cents !== undefined) {
                 setUpi((data.upi_amount_cents / 100).toString());
                 setUpiSaved(true);
                 setUpiEditing(false);
@@ -300,58 +317,19 @@ export default function SalesPage() {
         }
         const saveDateStr = format(targetDate, "yyyy-MM-dd");
 
-        const { data: existing } = await supabaseClient
-            .from("daily_sales")
-            .select("id")
-            .eq("sale_date", saveDateStr)
-            .eq("business_id", bId)
-            .maybeSingle();
-
-        let error;
-        if (existing) {
-            const updatePayload: any = {
-                total_cash_cents: grossCashCents,
-                drawer_cash_cents: drawerCents,
-                daily_expense_cents: expCents,
-                cash_submitted_by: userId,
-                updated_at: new Date().toISOString()
-            };
-            const { error: err } = await supabaseClient.from("daily_sales").update(updatePayload).eq("id", existing.id);
-            if (isMissingSettlementColumnError(err)) {
-                // Backward compatibility if new columns are not yet applied to database
-                const fbPayload = {
-                    total_cash_cents: grossCashCents,
-                    cash_submitted_by: userId,
-                    updated_at: new Date().toISOString()
-                };
-                const { error: fbErr } = await supabaseClient.from("daily_sales").update(fbPayload).eq("id", existing.id);
-                error = fbErr;
-            } else {
-                error = err;
-            }
-        } else {
-            const insertPayload: any = {
-                business_id: bId,
+        const headers = await getAuthHeaders();
+        const res = await fetch("/api/sales/settlement", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+                kind: "cash",
                 sale_date: saveDateStr,
                 total_cash_cents: grossCashCents,
                 drawer_cash_cents: drawerCents,
                 daily_expense_cents: expCents,
-                cash_submitted_by: userId,
-            };
-            const { error: err } = await supabaseClient.from("daily_sales").insert(insertPayload);
-            if (isMissingSettlementColumnError(err)) {
-                const fbPayload = {
-                    business_id: bId,
-                    sale_date: saveDateStr,
-                    total_cash_cents: grossCashCents,
-                    cash_submitted_by: userId,
-                };
-                const { error: fbErr } = await supabaseClient.from("daily_sales").insert(fbPayload);
-                error = fbErr;
-            } else {
-                error = err;
-            }
-        }
+            }),
+        });
+        const error = !res.ok ? { message: (await res.json().catch(() => ({}))).error || "Failed to save" } : null;
 
         if (error) toast({ title: "Failed to save", description: error.message, variant: "error" });
         else {
@@ -392,34 +370,16 @@ export default function SalesPage() {
             return;
         }
 
-        const { data: existing } = await supabaseClient
-            .from("daily_sales")
-            .select("id")
-            .eq("sale_date", saveDateStr)
-            .eq("business_id", bId)
-            .maybeSingle();
-
-        if (!existing) {
-            toast({ title: "Nothing to clear", variant: "info" });
-            return;
-        }
-
-        const clearPayload: any = {
-            total_cash_cents: null,
-            drawer_cash_cents: null,
-            daily_expense_cents: null,
-            cash_submitted_by: null,
-            updated_at: new Date().toISOString()
-        };
-        let { error } = await supabaseClient.from("daily_sales").update(clearPayload).eq("id", existing.id);
-        if (isMissingSettlementColumnError(error)) {
-            const { error: fbErr } = await supabaseClient.from("daily_sales").update({
-                total_cash_cents: null,
-                cash_submitted_by: null,
-                updated_at: new Date().toISOString()
-            }).eq("id", existing.id);
-            error = fbErr;
-        }
+        const headers = await getAuthHeaders();
+        const res = await fetch("/api/sales/settlement", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+                kind: "clear_cash",
+                sale_date: saveDateStr,
+            }),
+        });
+        const error = !res.ok ? { message: (await res.json().catch(() => ({}))).error || "Failed to clear" } : null;
 
         if (error) {
             toast({ title: "Failed to clear", description: error.message, variant: "error" });
@@ -455,30 +415,17 @@ export default function SalesPage() {
         }
         const saveDateStr = format(targetDate, "yyyy-MM-dd");
 
-        const { data: existing } = await supabaseClient
-            .from("daily_sales")
-            .select("id")
-            .eq("sale_date", saveDateStr)
-            .eq("business_id", bId)
-            .maybeSingle();
-
-        let error;
-        if (existing) {
-            const { error: err } = await supabaseClient.from("daily_sales").update({
-                upi_amount_cents: cents,
-                upi_submitted_by: userId,
-                updated_at: new Date().toISOString()
-            }).eq("id", existing.id);
-            error = err;
-        } else {
-            const { error: err } = await supabaseClient.from("daily_sales").insert({
-                business_id: bId,
+        const headers = await getAuthHeaders();
+        const res = await fetch("/api/sales/settlement", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+                kind: "upi",
                 sale_date: saveDateStr,
                 upi_amount_cents: cents,
-                upi_submitted_by: userId,
-            });
-            error = err;
-        }
+            }),
+        });
+        const error = !res.ok ? { message: (await res.json().catch(() => ({}))).error || "Failed to save" } : null;
 
         if (error) toast({ title: "Failed to save", description: error.message, variant: "error" });
         else {

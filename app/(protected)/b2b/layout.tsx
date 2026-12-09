@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useTenant } from "@/lib/context/TenantContext";
+import { useIsStoreAdmin } from "@/lib/hooks/useIsStoreAdmin";
 import {
   Building2,
   CreditCard,
@@ -15,9 +16,13 @@ import Link from "next/link";
 import { runClientDataMigration } from "@/lib/services/dataMigrationService";
 import { useB2BWorkspace } from "@/lib/hooks/useB2BData";
 import { cn } from "@/lib/utils/cn";
+import { BoldFilledLock } from "@/components/ui/BoldFilledLock";
+import { AdminOnlyLockModal } from "@/components/ui/AdminOnlyLockModal";
 
 export default function BakerLayout({ children }: { children: React.ReactNode }) {
   const { isModuleEnabled, loading, business } = useTenant();
+  const { isAdmin } = useIsStoreAdmin();
+  const [lockedTabName, setLockedTabName] = useState<string | null>(null);
   const router = useRouter();
   const pathname = usePathname() || "";
 
@@ -32,6 +37,7 @@ export default function BakerLayout({ children }: { children: React.ReactNode })
       href: "/b2b/customers",
       label: "Clients",
       icon: Building2,
+      adminOnly: true,
       active: pathname.startsWith("/b2b/customers"),
     },
     {
@@ -51,6 +57,7 @@ export default function BakerLayout({ children }: { children: React.ReactNode })
       href: "/b2b/reports",
       label: "Reports",
       icon: TrendingUp,
+      adminOnly: true,
       active: pathname.startsWith("/b2b/reports"),
     },
   ];
@@ -142,8 +149,8 @@ export default function BakerLayout({ children }: { children: React.ReactNode })
         aria-label="B2B Mobile Navigation"
         className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/98 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.06)] pb-[max(0.25rem,env(safe-area-inset-bottom))]"
       >
-        <div className="grid grid-cols-5 items-center h-16 px-1">
-          {mobileTabs.map((tab) => {
+        <div className={cn("grid items-center h-16 px-1", isAdmin ? "grid-cols-5" : "grid-cols-3")}>
+          {mobileTabs.filter((tab) => !tab.adminOnly || isAdmin).map((tab) => {
             const Icon = tab.icon;
             if (tab.isCenter) {
               return (
@@ -175,6 +182,29 @@ export default function BakerLayout({ children }: { children: React.ReactNode })
               );
             }
 
+            const isLocked = Boolean(tab.adminOnly && !isAdmin);
+
+            if (isLocked) {
+              return (
+                <button
+                  key={tab.href}
+                  type="button"
+                  onClick={() => setLockedTabName(tab.label)}
+                  className="h-full flex flex-col items-center justify-center min-h-[48px] rounded-xl transition-colors relative text-slate-400 cursor-pointer"
+                >
+                  <div className="relative">
+                    <Icon size={20} strokeWidth={2} aria-hidden="true" />
+                    <span className="absolute -top-1 -right-2 w-3.5 h-3.5 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center ring-1 ring-amber-300">
+                      <BoldFilledLock size={8} />
+                    </span>
+                  </div>
+                  <span className="text-[10px] mt-1 leading-none whitespace-nowrap font-semibold">
+                    {tab.label}
+                  </span>
+                </button>
+              );
+            }
+
             return (
               <Link
                 key={tab.href}
@@ -199,6 +229,11 @@ export default function BakerLayout({ children }: { children: React.ReactNode })
           })}
         </div>
       </nav>
+      <AdminOnlyLockModal
+        isOpen={Boolean(lockedTabName)}
+        onClose={() => setLockedTabName(null)}
+        sectionName={lockedTabName || undefined}
+      />
     </>
   );
 }

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
+import { redactProducts } from "@/lib/auth/financialRedaction";
+import { B2B_PRODUCT_PUBLIC_COLUMNS, mergeAdminProductCosts } from "@/lib/auth/serverCostSheet";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +13,7 @@ export async function GET(req: Request) {
     }
 
     const { user: caller, supa } = auth;
+    const isAdmin = Boolean(caller.isAdmin || caller.isSuperAdmin);
     const { searchParams } = new URL(req.url);
     const requestedBizId = searchParams.get("business_id");
 
@@ -127,7 +130,7 @@ export async function GET(req: Request) {
     // 1. Check primary relational tables
     const [dispatchesRes, productsRes, paymentsRes, expensesRes, broadcastsRes, clientsRes] = await Promise.all([
       supa.from("b2b_dispatches").select("*").eq("business_id", businessId).order("date", { ascending: false }),
-      supa.from("b2b_products").select("*").eq("business_id", businessId),
+      supa.from("b2b_products").select(B2B_PRODUCT_PUBLIC_COLUMNS).eq("business_id", businessId),
       supa.from("b2b_payments").select("*").eq("business_id", businessId).order("date", { ascending: false }),
       supa.from("b2b_expenses").select("*").eq("business_id", businessId).order("date", { ascending: false }),
       supa.from("b2b_broadcasts").select("*").eq("business_id", businessId).order("created_at", { ascending: false }),
@@ -173,7 +176,7 @@ export async function GET(req: Request) {
         }
       }
 
-      let products = productsRes.data || [];
+      let products = await mergeAdminProductCosts(supa, isAdmin, productsRes.data || []);
       if (products.length === 0) {
         const { data: bizForProds } = await supa
           .from("businesses")
@@ -185,14 +188,16 @@ export async function GET(req: Request) {
         }
       }
 
+      const normalizedProducts = products.map(normalizeProduct);
+
       return NextResponse.json({
         ok: true,
         source: "relational_tables",
         invoices: (dispatchesRes.data || []).map(sanitizeInvoice),
-        products: products.map(normalizeProduct),
+        products: isAdmin ? normalizedProducts : redactProducts(normalizedProducts),
         payments: paymentsRes.data || [],
-        expenses,
-        broadcasts: broadcastsRes.data || [],
+        expenses: isAdmin ? expenses : [],
+        broadcasts: isAdmin ? (broadcastsRes.data || []) : [],
         // Match /api/b2b/clients shape: business_id = linked partner account (not the owner tenant)
         stores: (clientsRes.data || []).map((c: any) => ({
           id: c.id,
@@ -221,14 +226,16 @@ export async function GET(req: Request) {
       (a.name || "").localeCompare(b.name || "")
     );
 
+    const fallbackProducts = (b2bData.products || []).map(normalizeProduct);
+
     return NextResponse.json({
       ok: true,
       source: "modules_fallback",
       invoices: (b2bData.invoices || []).map(sanitizeInvoice),
-      products: (b2bData.products || []).map(normalizeProduct),
+      products: isAdmin ? fallbackProducts : redactProducts(fallbackProducts),
       payments: b2bData.payments || [],
-      expenses: b2bData.expenses || [],
-      broadcasts: b2bData.broadcasts || [],
+      expenses: isAdmin ? (b2bData.expenses || []) : [],
+      broadcasts: isAdmin ? (b2bData.broadcasts || []) : [],
       stores,
     });
   } catch (err: any) {

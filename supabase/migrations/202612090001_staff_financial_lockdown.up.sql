@@ -1,0 +1,374 @@
+-- ==============================================================================
+-- Migration: 202612090001_staff_financial_lockdown.up.sql
+-- Purpose: Enforce strict Store Admin-only database access for financial tables,
+--          cost columns, daily_sales (Cash/UPI), legacy enabled_modules blobs,
+--          and historical orders.
+-- ==============================================================================
+
+-- ------------------------------------------------------------------------------
+-- 1. Admin-Only SELECT Policies for Financial, Inventory & Import Tables
+-- ------------------------------------------------------------------------------
+DO $$
+DECLARE
+    t_name TEXT;
+    admin_only_select_tables TEXT[] := ARRAY[
+        'b2b_expenses',
+        'invoices',
+        'purchase_orders',
+        'purchase_order_items',
+        'suppliers',
+        'waste_logs',
+        'channel_waste_logs',
+        'stock_audits',
+        'stock_audit_items',
+        'data_import_jobs',
+        'data_import_files',
+        'data_import_mappings',
+        'data_import_staging',
+        'data_import_errors',
+        'data_import_logs'
+    ];
+BEGIN
+    FOREACH t_name IN ARRAY admin_only_select_tables
+    LOOP
+        IF EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = t_name
+              AND column_name = 'business_id'
+        ) THEN
+            EXECUTE pg_catalog.format('DROP POLICY IF EXISTS %I ON public.%I', t_name || '_select_tenant', t_name);
+            EXECUTE pg_catalog.format('DROP POLICY IF EXISTS %I ON public.%I', t_name || '_select_admin', t_name);
+            EXECUTE pg_catalog.format(
+                'CREATE POLICY %I ON public.%I FOR SELECT TO authenticated USING (business_id IS NOT NULL AND business_id = public.get_current_business_id() AND public.is_current_tenant_admin())',
+                t_name || '_select_admin',
+                t_name
+            );
+        END IF;
+    END LOOP;
+END $$;
+
+-- ------------------------------------------------------------------------------
+-- 2. daily_expenses: Admin sees all; Staff see only their own submitted entries
+-- ------------------------------------------------------------------------------
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'public' AND table_name = 'daily_expenses'
+    ) THEN
+        DROP POLICY IF EXISTS "daily_expenses_select_tenant" ON public.daily_expenses;
+        DROP POLICY IF EXISTS "daily_expenses_select_admin_or_own" ON public.daily_expenses;
+        CREATE POLICY "daily_expenses_select_admin_or_own"
+            ON public.daily_expenses FOR SELECT TO authenticated
+            USING (
+                business_id IS NOT NULL
+                AND business_id = public.get_current_business_id()
+                AND (public.is_current_tenant_admin() OR submitted_by = auth.uid())
+            );
+    END IF;
+END $$;
+
+-- ------------------------------------------------------------------------------
+-- 3. daily_sales (Cash & UPI): Admin-only direct table access
+--    Staff Cash Settlement uses /api/sales/settlement (cash-only, server-filtered)
+-- ------------------------------------------------------------------------------
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'public' AND table_name = 'daily_sales'
+    ) THEN
+        DROP POLICY IF EXISTS "daily_sales_select_tenant" ON public.daily_sales;
+        DROP POLICY IF EXISTS "daily_sales_insert_tenant" ON public.daily_sales;
+        DROP POLICY IF EXISTS "daily_sales_update_tenant" ON public.daily_sales;
+        DROP POLICY IF EXISTS "daily_sales_delete_tenant" ON public.daily_sales;
+
+        DROP POLICY IF EXISTS "daily_sales_select_admin" ON public.daily_sales;
+        DROP POLICY IF EXISTS "daily_sales_insert_admin" ON public.daily_sales;
+        DROP POLICY IF EXISTS "daily_sales_update_admin" ON public.daily_sales;
+        DROP POLICY IF EXISTS "daily_sales_delete_admin" ON public.daily_sales;
+
+        CREATE POLICY "daily_sales_select_admin"
+            ON public.daily_sales FOR SELECT TO authenticated
+            USING (
+                business_id IS NOT NULL
+                AND business_id = public.get_current_business_id()
+                AND public.is_current_tenant_admin()
+            );
+
+        CREATE POLICY "daily_sales_insert_admin"
+            ON public.daily_sales FOR INSERT TO authenticated
+            WITH CHECK (
+                business_id IS NOT NULL
+                AND business_id = public.get_current_business_id()
+                AND public.is_current_tenant_admin()
+            );
+
+        CREATE POLICY "daily_sales_update_admin"
+            ON public.daily_sales FOR UPDATE TO authenticated
+            USING (
+                business_id IS NOT NULL
+                AND business_id = public.get_current_business_id()
+                AND public.is_current_tenant_admin()
+            )
+            WITH CHECK (
+                business_id IS NOT NULL
+                AND business_id = public.get_current_business_id()
+                AND public.is_current_tenant_admin()
+            );
+
+        CREATE POLICY "daily_sales_delete_admin"
+            ON public.daily_sales FOR DELETE TO authenticated
+            USING (
+                business_id IS NOT NULL
+                AND business_id = public.get_current_business_id()
+                AND public.is_current_tenant_admin()
+            );
+    END IF;
+END $$;
+
+-- ------------------------------------------------------------------------------
+-- 4. Column-Level Cost Revocation + Admin-Only Cost Sheet RPC
+-- ------------------------------------------------------------------------------
+DO $$
+DECLARE
+    t_name TEXT;
+    col_list TEXT;
+    cost_tables TEXT[] := ARRAY[
+        'b2b_products',
+        'inventory_items',
+        'channel_inventory_materials'
+    ];
+BEGIN
+    FOREACH t_name IN ARRAY cost_tables
+    LOOP
+        IF EXISTS (
+            SELECT 1 FROM information_schema.tables
+            WHERE table_schema = 'public' AND table_name = t_name
+        ) THEN
+            SELECT pg_catalog.string_agg(pg_catalog.quote_ident(column_name), ', ' ORDER BY ordinal_position)
+            INTO col_list
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = t_name
+              AND column_name NOT IN (
+                  'making_cost',
+                  'unit_profit',
+                  'profit_margin_pct',
+                  'cost_per_unit',
+                  'unit_cost',
+                  'total_cost'
+              );
+
+            IF col_list IS NOT NULL THEN
+                EXECUTE pg_catalog.format('REVOKE SELECT ON public.%I FROM authenticated', t_name);
+                EXECUTE pg_catalog.format('GRANT SELECT (%s) ON public.%I TO authenticated', col_list, t_name);
+            END IF;
+        END IF;
+    END LOOP;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.get_tenant_cost_sheet(p_kind TEXT)
+RETURNS TABLE (
+    id TEXT,
+    cost_value NUMERIC,
+    unit_profit NUMERIC,
+    profit_margin_pct NUMERIC
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+    v_biz_id UUID;
+BEGIN
+    IF NOT public.is_current_tenant_admin() AND NOT public.is_super_admin() THEN
+        RAISE EXCEPTION 'FORBIDDEN: Cost sheet requires Store Admin privileges.'
+            USING ERRCODE = '42501';
+    END IF;
+
+    v_biz_id := public.get_current_business_id();
+    IF v_biz_id IS NULL THEN
+        RETURN;
+    END IF;
+
+    IF p_kind = 'b2b_products' THEN
+        RETURN QUERY
+        SELECT
+            bp.id::TEXT,
+            COALESCE(bp.making_cost, 0)::NUMERIC,
+            COALESCE(bp.unit_profit, 0)::NUMERIC,
+            COALESCE(bp.profit_margin_pct, 0)::NUMERIC
+        FROM public.b2b_products bp
+        WHERE bp.business_id = v_biz_id;
+    ELSIF p_kind = 'inventory_items' THEN
+        RETURN QUERY
+        SELECT
+            ii.id::TEXT,
+            COALESCE(ii.cost_per_unit, 0)::NUMERIC,
+            0::NUMERIC,
+            0::NUMERIC
+        FROM public.inventory_items ii
+        WHERE ii.business_id = v_biz_id;
+    ELSIF p_kind = 'channel_inventory_materials' THEN
+        RETURN QUERY
+        SELECT
+            cim.id::TEXT,
+            COALESCE(cim.cost_per_unit, 0)::NUMERIC,
+            0::NUMERIC,
+            0::NUMERIC
+        FROM public.channel_inventory_materials cim
+        WHERE cim.business_id = v_biz_id;
+    ELSE
+        RAISE EXCEPTION 'Invalid cost sheet kind: %', p_kind
+            USING ERRCODE = '22023';
+    END IF;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_tenant_cost_sheet(TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_tenant_cost_sheet(TEXT) TO authenticated, service_role;
+
+-- ------------------------------------------------------------------------------
+-- 5. business_private_store: Move legacy financial blobs out of enabled_modules
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.business_private_store (
+    business_id UUID NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    data JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.now(),
+    PRIMARY KEY (business_id, key)
+);
+
+ALTER TABLE public.business_private_store ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON public.business_private_store FROM anon, PUBLIC;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.business_private_store TO authenticated, service_role;
+
+DROP POLICY IF EXISTS "business_private_store_select_admin" ON public.business_private_store;
+DROP POLICY IF EXISTS "business_private_store_insert_admin" ON public.business_private_store;
+DROP POLICY IF EXISTS "business_private_store_update_admin" ON public.business_private_store;
+DROP POLICY IF EXISTS "business_private_store_delete_admin" ON public.business_private_store;
+
+CREATE POLICY "business_private_store_select_admin"
+    ON public.business_private_store FOR SELECT TO authenticated
+    USING (
+        business_id IS NOT NULL
+        AND business_id = public.get_current_business_id()
+        AND public.is_current_tenant_admin()
+    );
+
+CREATE POLICY "business_private_store_insert_admin"
+    ON public.business_private_store FOR INSERT TO authenticated
+    WITH CHECK (
+        business_id IS NOT NULL
+        AND business_id = public.get_current_business_id()
+        AND public.is_current_tenant_admin()
+    );
+
+CREATE POLICY "business_private_store_update_admin"
+    ON public.business_private_store FOR UPDATE TO authenticated
+    USING (
+        business_id IS NOT NULL
+        AND business_id = public.get_current_business_id()
+        AND public.is_current_tenant_admin()
+    )
+    WITH CHECK (
+        business_id IS NOT NULL
+        AND business_id = public.get_current_business_id()
+        AND public.is_current_tenant_admin()
+    );
+
+CREATE POLICY "business_private_store_delete_admin"
+    ON public.business_private_store FOR DELETE TO authenticated
+    USING (
+        business_id IS NOT NULL
+        AND business_id = public.get_current_business_id()
+        AND public.is_current_tenant_admin()
+    );
+
+-- Backfill legacy blobs from businesses.enabled_modules into business_private_store
+INSERT INTO public.business_private_store (business_id, key, data)
+SELECT
+    b.id,
+    kv.key,
+    kv.value
+FROM public.businesses b
+CROSS JOIN LATERAL jsonb_each(COALESCE(b.enabled_modules, '{}'::jsonb)) AS kv(key, value)
+WHERE kv.key IN (
+    '_b2b_data',
+    '_b2c_data',
+    '_b2b_clients',
+    '_b2c_clients',
+    '_b2b_inventory',
+    '_b2c_inventory'
+)
+ON CONFLICT (business_id, key) DO UPDATE
+SET data = EXCLUDED.data,
+    updated_at = pg_catalog.now();
+
+-- Strip sensitive blobs from public.businesses.enabled_modules
+UPDATE public.businesses
+SET enabled_modules = enabled_modules
+    - '_b2b_data'
+    - '_b2c_data'
+    - '_b2b_clients'
+    - '_b2c_clients'
+    - '_b2b_inventory'
+    - '_b2c_inventory'
+WHERE enabled_modules ?| ARRAY[
+    '_b2b_data',
+    '_b2c_data',
+    '_b2b_clients',
+    '_b2c_clients',
+    '_b2b_inventory',
+    '_b2c_inventory'
+];
+
+-- ------------------------------------------------------------------------------
+-- 6. orders & order_items: Staff can only read last 24 hours; Admins see all
+-- ------------------------------------------------------------------------------
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'public' AND table_name = 'orders'
+    ) THEN
+        DROP POLICY IF EXISTS "orders_select_tenant" ON public.orders;
+        DROP POLICY IF EXISTS "orders_select_admin_or_recent" ON public.orders;
+        CREATE POLICY "orders_select_admin_or_recent"
+            ON public.orders FOR SELECT TO authenticated
+            USING (
+                business_id IS NOT NULL
+                AND business_id = public.get_current_business_id()
+                AND (
+                    public.is_current_tenant_admin()
+                    OR created_at >= (pg_catalog.now() - INTERVAL '24 hours')
+                )
+            );
+    END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'public' AND table_name = 'order_items'
+    ) THEN
+        DROP POLICY IF EXISTS "order_items_select_tenant" ON public.order_items;
+        DROP POLICY IF EXISTS "order_items_select_admin_or_recent" ON public.order_items;
+        CREATE POLICY "order_items_select_admin_or_recent"
+            ON public.order_items FOR SELECT TO authenticated
+            USING (
+                business_id IS NOT NULL
+                AND business_id = public.get_current_business_id()
+                AND (
+                    public.is_current_tenant_admin()
+                    OR EXISTS (
+                        SELECT 1 FROM public.orders o
+                        WHERE o.id = order_items.order_id
+                          AND o.business_id = public.get_current_business_id()
+                          AND o.created_at >= (pg_catalog.now() - INTERVAL '24 hours')
+                    )
+                )
+            );
+    END IF;
+END $$;

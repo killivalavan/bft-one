@@ -1,15 +1,18 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTenant } from "@/lib/context/TenantContext";
+import { useIsStoreAdmin } from "@/lib/hooks/useIsStoreAdmin";
 import { useB2CWorkspace } from "@/lib/hooks/useB2CData";
 import { buildDailyRunSheet } from "@/lib/services/b2cEngine";
 import { toLocalDateIso } from "@/lib/services/b2cAnalytics";
 import { SyncStatusBadge } from "@/components/offline/SyncStatusBadge";
 import { getBusinessStoreId } from "@/lib/utils/storeIdGenerator";
 import { cn } from "@/lib/utils/cn";
+import { BoldFilledLock } from "@/components/ui/BoldFilledLock";
+import { AdminOnlyLockModal } from "@/components/ui/AdminOnlyLockModal";
 import {
   ClipboardCheck,
   PlusCircle,
@@ -24,6 +27,8 @@ export function B2CMobileShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { business, isModuleEnabled } = useTenant();
+  const { isAdmin } = useIsStoreAdmin();
+  const [lockedTabName, setLockedTabName] = useState<string | null>(null);
   const bizId = business?.id || "default";
   const { data: workspace } = useB2CWorkspace(bizId);
 
@@ -81,12 +86,14 @@ export function B2CMobileShell({ children }: { children: React.ReactNode }) {
       href: "/b2c/products",
       label: "Items",
       icon: Package,
+      adminOnly: true,
       active: pathname.startsWith("/b2c/products"),
     },
     {
       href: "/b2c/money",
       label: "Sales",
       icon: Wallet,
+      adminOnly: true,
       active: pathname.startsWith("/b2c/money"),
     },
   ];
@@ -145,8 +152,8 @@ export function B2CMobileShell({ children }: { children: React.ReactNode }) {
         aria-label="B2C Mobile Navigation"
         className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/98 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.06)] pb-[max(0.25rem,env(safe-area-inset-bottom))]"
       >
-        <div className="grid grid-cols-5 items-center h-16 px-1">
-          {tabs.map((tab) => {
+        <div className={cn("grid items-center h-16 px-1", isAdmin ? "grid-cols-5" : "grid-cols-3")}>
+          {tabs.filter((tab) => !tab.adminOnly || isAdmin).map((tab) => {
             const Icon = tab.icon;
             if (tab.isCenter) {
               return (
@@ -174,6 +181,29 @@ export function B2CMobileShell({ children }: { children: React.ReactNode }) {
                     {tab.label}
                   </span>
                 </Link>
+              );
+            }
+
+            const isLocked = Boolean(tab.adminOnly && !isAdmin);
+
+            if (isLocked) {
+              return (
+                <button
+                  key={tab.href}
+                  type="button"
+                  onClick={() => setLockedTabName(tab.label)}
+                  className="h-full flex flex-col items-center justify-center min-h-[48px] rounded-xl transition-colors relative text-slate-400 cursor-pointer"
+                >
+                  <div className="relative">
+                    <Icon size={20} strokeWidth={2} aria-hidden="true" />
+                    <span className="absolute -top-1 -right-2 w-3.5 h-3.5 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center ring-1 ring-amber-300">
+                      <BoldFilledLock size={8} />
+                    </span>
+                  </div>
+                  <span className="text-[10px] mt-1 leading-none whitespace-nowrap font-semibold">
+                    {tab.label}
+                  </span>
+                </button>
               );
             }
 
@@ -207,6 +237,11 @@ export function B2CMobileShell({ children }: { children: React.ReactNode }) {
           })}
         </div>
       </nav>
+      <AdminOnlyLockModal
+        isOpen={Boolean(lockedTabName)}
+        onClose={() => setLockedTabName(null)}
+        sectionName={lockedTabName || undefined}
+      />
     </div>
   );
 }

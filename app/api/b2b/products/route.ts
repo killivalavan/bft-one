@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
+import { redactProducts } from "@/lib/auth/financialRedaction";
+import { B2B_PRODUCT_PUBLIC_COLUMNS, mergeAdminProductCosts } from "@/lib/auth/serverCostSheet";
 import { getEffectiveEntitlements } from "@/lib/subscription/plans";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +14,7 @@ export async function GET(req: Request) {
     }
 
     const { user: caller, supa } = auth;
+    const isAdmin = Boolean(caller.isAdmin || caller.isSuperAdmin);
     const { searchParams } = new URL(req.url);
     const requestedBizId = searchParams.get("business_id");
 
@@ -58,12 +61,18 @@ export async function GET(req: Request) {
     // 1. Try relational table
     const { data: tableData, error: tableError } = await supa
       .from("b2b_products")
-      .select("*")
+      .select(B2B_PRODUCT_PUBLIC_COLUMNS)
       .eq("business_id", businessId)
       .order("name", { ascending: true });
 
     if (!tableError && tableData && tableData.length > 0) {
-      return NextResponse.json({ ok: true, products: tableData.map(normalizeProduct), source: "table" });
+      const merged = await mergeAdminProductCosts(supa, isAdmin, tableData);
+      const normalized = merged.map(normalizeProduct);
+      return NextResponse.json({
+        ok: true,
+        products: isAdmin ? normalized : redactProducts(normalized),
+        source: "table",
+      });
     }
 
     // 2. Dual-engine fallback (also used when relational table is empty)
@@ -75,7 +84,12 @@ export async function GET(req: Request) {
 
     const rawProducts = biz?.enabled_modules?._b2b_data?.products;
     if (Array.isArray(rawProducts)) {
-      return NextResponse.json({ ok: true, products: rawProducts.map(normalizeProduct), source: "modules_fallback" });
+      const normalized = rawProducts.map(normalizeProduct);
+      return NextResponse.json({
+        ok: true,
+        products: isAdmin ? normalized : redactProducts(normalized),
+        source: "modules_fallback",
+      });
     }
     return NextResponse.json({ ok: true, products: [], source: !tableError ? "table" : "modules_fallback" });
   } catch (err: any) {
@@ -92,6 +106,7 @@ export async function POST(req: Request) {
     }
 
     const { user: caller, supa } = auth;
+    const isAdmin = Boolean(caller.isAdmin || caller.isSuperAdmin);
     const body = await req.json().catch(() => ({}));
 
     if (body.business_id && body.business_id !== "default" && body.business_id !== caller.businessId) {
@@ -222,6 +237,7 @@ export async function DELETE(req: Request) {
     }
 
     const { user: caller, supa } = auth;
+    const isAdmin = Boolean(caller.isAdmin || caller.isSuperAdmin);
     const { searchParams } = new URL(req.url);
     const body = await req.json().catch(() => ({}));
     const id = String(searchParams.get("id") || body.id || "").trim();

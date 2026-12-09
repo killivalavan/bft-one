@@ -1,7 +1,14 @@
 "use client";
 
-import SimpleChannelInventoryPage from "@/components/inventory/SimpleChannelInventoryPage";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 
-export default function B2BInventoryPage() {
-  return <SimpleChannelInventoryPage channel="b2b" />;
+export default function B2BInventoryRedirectPage() {
+  const router = useRouter();
+
+  useEffect(() => {
+    router.replace("/b2b/products");
+  }, [router]);
+
+  return null;
 }

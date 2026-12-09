@@ -7,6 +7,9 @@ export async function POST(req: Request) {
   try {
     const auth = await authenticateRequest(req, { requiredPermission: "inventory:write" });
     if ("errorResponse" in auth) return auth.errorResponse;
+    if (!auth.user.isAdmin && !auth.user.isSuperAdmin) {
+      return NextResponse.json({ error: "Forbidden: Store Admin privileges required." }, { status: 403 });
+    }
 
     const { user, supa } = auth;
     const body = await req.json();

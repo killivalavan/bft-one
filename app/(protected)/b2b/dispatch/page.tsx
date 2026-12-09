@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useTenant } from "@/lib/context/TenantContext";
+import { useIsStoreAdmin } from "@/lib/hooks/useIsStoreAdmin";
 import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/utils/cn";
 import { supabaseClient } from "@/lib/supabaseClient";
@@ -30,6 +31,7 @@ import { generateWhatsAppSlipMessage } from "@/lib/utils/b2bSlipWhatsapp";
 import { useB2BWorkspace, useCreateDispatchMutation } from "@/lib/hooks/useB2BData";
 import { useChannelInventory } from "@/lib/hooks/useChannelInventory";
 import {
+  formatProductStockBadge,
   resolveProductInventoryMetrics,
   type ProductInventoryMetrics,
 } from "@/lib/services/channelInventoryEngine";
@@ -65,6 +67,7 @@ export default function BakerDispatchPage() {
   // Authoritative cloud workspace data & mutation hook via TanStack Query
   const { data: cloudWorkspace } = useB2BWorkspace(bizId);
   const createDispatchMutation = useCreateDispatchMutation(bizId);
+  const { isAdmin } = useIsStoreAdmin();
   const { data: b2bInv } = useChannelInventory(bizId, "b2b");
   const isInventoryOn = Boolean(
     b2bInv?.enabled ?? (isModuleEnabled ? isModuleEnabled("b2b_inventory_enabled") : false)
@@ -1669,15 +1672,17 @@ export default function BakerDispatchPage() {
                           <span className="font-bold text-slate-800">₹{safePrice}</span>
                           <span className="text-slate-400 font-medium">/{p.unit || "pc"}</span>
                           {!isReturnMode ? (
-                            safeProfit >= 0 ? (
-                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.2 rounded-md shrink-0">
-                                +₹{safeProfit}
-                              </span>
-                            ) : (
-                              <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200/80 px-1.5 py-0.2 rounded-md shrink-0">
-                                -₹{Math.abs(safeProfit)}
-                              </span>
-                            )
+                            isAdmin ? (
+                              safeProfit >= 0 ? (
+                                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.2 rounded-md shrink-0">
+                                  +₹{safeProfit}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200/80 px-1.5 py-0.2 rounded-md shrink-0">
+                                  -₹{Math.abs(safeProfit)}
+                                </span>
+                              )
+                            ) : null
                           ) : (
                             <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200/80 px-1.5 py-0.2 rounded-md shrink-0">
                               Return
@@ -1690,7 +1695,7 @@ export default function BakerDispatchPage() {
                                 ? "bg-rose-50 text-rose-700 border-rose-200"
                                 : "bg-amber-50 text-amber-700 border-amber-200"
                             )}>
-                              {invMetrics.stockStatus === "out" ? "0 stock" : `Low: ${invMetrics.availableUnits ?? 0}`}
+                              {formatProductStockBadge(invMetrics, { compact: true })}
                             </span>
                           )}
                         </div>
@@ -1817,7 +1822,9 @@ export default function BakerDispatchPage() {
                 <p className="text-xs text-[#64748B] mt-1 hidden sm:block">
                   {isReturnMode
                     ? "Preview returned items, total deducted credit, and issue return slip"
-                    : "Preview line items, margins, and download or WhatsApp slip"}
+                    : isAdmin
+                      ? "Preview line items, margins, and download or WhatsApp slip"
+                      : "Preview line items and download or WhatsApp slip"}
                 </p>
               </div>
 
@@ -1839,7 +1846,9 @@ export default function BakerDispatchPage() {
                             {isReturnMode ? `-₹${(Number.isFinite(it.total) ? it.total : 0).toLocaleString("en-IN")}` : `₹${(Number.isFinite(it.total) ? it.total : 0).toLocaleString("en-IN")}`}
                           </span>
                           {!isReturnMode ? (
-                            <span className="text-[10px] text-emerald-600 font-bold block">(+₹{Number.isFinite(it.profit) ? it.profit : 0} profit)</span>
+                            isAdmin ? (
+                              <span className="text-[10px] text-emerald-600 font-bold block">(+₹{Number.isFinite(it.profit) ? it.profit : 0} profit)</span>
+                            ) : null
                           ) : (
                             <span className="text-[10px] text-amber-700 font-bold block">(returned item)</span>
                           )}
@@ -1865,7 +1874,7 @@ export default function BakerDispatchPage() {
                         </span>
                       </div>
                     </div>
-                  ) : (
+                  ) : isAdmin ? (
                     <div className="p-3.5 rounded-2xl bg-emerald-50/90 border border-emerald-200/90 flex items-center justify-between gap-3 shadow-2xs">
                       <div className="min-w-0">
                         <span className="text-[10px] sm:text-[11px] font-extrabold text-emerald-800 uppercase tracking-wider block">
@@ -1881,7 +1890,7 @@ export default function BakerDispatchPage() {
                         </span>
                       </div>
                     </div>
-                  )}
+                  ) : null}
                 </div>
               ) : (
                 <div className="py-8 text-center text-slate-400 text-xs font-semibold">

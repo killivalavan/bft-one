@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
+import { redactProducts } from "@/lib/auth/financialRedaction";
+import { B2B_PRODUCT_PUBLIC_COLUMNS, mergeAdminProductCosts } from "@/lib/auth/serverCostSheet";
 import {
   normalizeB2CCustomer,
   normalizeB2CDelivery,
@@ -16,6 +18,7 @@ export async function GET(req: Request) {
     }
 
     const { user: caller, supa } = auth;
+    const isAdmin = Boolean(caller.isAdmin || caller.isSuperAdmin);
     const { searchParams } = new URL(req.url);
     const requestedBizId = searchParams.get("business_id");
 
@@ -38,7 +41,7 @@ export async function GET(req: Request) {
           .order("name", { ascending: true }),
         supa
           .from("b2b_products")
-          .select("*")
+          .select(B2B_PRODUCT_PUBLIC_COLUMNS)
           .eq("business_id", businessId)
           .eq("channel", "b2c"),
         supa
@@ -90,12 +93,15 @@ export async function GET(req: Request) {
         expenses = mergedFallbackExpenses;
       }
 
+      const mergedProducts = await mergeAdminProductCosts(supa, isAdmin, productsRes.data || []);
+      const normalizedProducts = mergedProducts.map(normalizeB2CProduct);
+
       return NextResponse.json({
         ok: true,
         source: "relational_tables",
         vendorPreset,
         customers: (clientsRes.data || []).map(normalizeB2CCustomer),
-        products: (productsRes.data || []).map(normalizeB2CProduct),
+        products: isAdmin ? normalizedProducts : redactProducts(normalizedProducts),
         deliveries: (deliveriesRes.data || []).map(normalizeB2CDelivery),
         payments: (paymentsRes.data || []).map((p: any) => ({
           id: p.id,
@@ -108,7 +114,7 @@ export async function GET(req: Request) {
           notes: p.notes || "",
           created_at: p.created_at,
         })),
-        expenses,
+        expenses: isAdmin ? expenses : [],
       });
     }
 
@@ -117,19 +123,21 @@ export async function GET(req: Request) {
       ? bizRes.data.enabled_modules._b2c_clients
       : [];
 
+    const fallbackProducts = (Array.isArray(b2cFallback.products) ? b2cFallback.products : []).map(
+      normalizeB2CProduct
+    );
+
     return NextResponse.json({
       ok: true,
       source: "modules_fallback",
       vendorPreset,
       customers: rawCustomers.map(normalizeB2CCustomer),
-      products: (Array.isArray(b2cFallback.products) ? b2cFallback.products : []).map(
-        normalizeB2CProduct
-      ),
+      products: isAdmin ? fallbackProducts : redactProducts(fallbackProducts),
       deliveries: (Array.isArray(b2cFallback.deliveries) ? b2cFallback.deliveries : []).map(
         normalizeB2CDelivery
       ),
       payments: Array.isArray(b2cFallback.payments) ? b2cFallback.payments : [],
-      expenses: mergedFallbackExpenses,
+      expenses: isAdmin ? mergedFallbackExpenses : [],
     });
   } catch (err: any) {
     console.error("GET /api/b2c/workspace error:", err);

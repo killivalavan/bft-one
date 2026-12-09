@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
+import { redactCost, redactMaterials } from "@/lib/auth/financialRedaction";
 import {
   applyMaterialRestock,
   computeWasteDeductions,
@@ -38,15 +39,18 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const snapshot = await loadChannelInventorySnapshot(supa, user.businessId, channel);
+    const isAdmin = Boolean(user.isAdmin || user.isSuperAdmin);
+    const snapshot = await loadChannelInventorySnapshot(supa, user.businessId, channel, isAdmin);
     return NextResponse.json({
       ok: true,
       channel,
       enabled: snapshot.enabled,
       source: snapshot.source,
-      materials: snapshot.materials,
+      materials: isAdmin ? snapshot.materials : redactMaterials(snapshot.materials),
       recipes: snapshot.recipes,
-      wasteLogs: snapshot.wasteLogs,
+      wasteLogs: isAdmin
+        ? snapshot.wasteLogs
+        : snapshot.wasteLogs.map((w) => redactCost(w)),
     });
   } catch (err: any) {
     console.error("GET /api/channel-inventory error:", err);
@@ -60,12 +64,7 @@ export async function POST(req: Request) {
     const action = String(body.action || "");
     const channel = parseChannel(body.channel);
 
-    const auth = await authenticateRequest(
-      req,
-      action === "toggle_mode"
-        ? { requireAdmin: true }
-        : { requiredPermission: "inventory:write" }
-    );
+    const auth = await authenticateRequest(req, { requireAdmin: true });
     if ("errorResponse" in auth) return auth.errorResponse;
 
     const { user, supa } = auth;

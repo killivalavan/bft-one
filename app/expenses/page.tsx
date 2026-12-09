@@ -206,8 +206,7 @@ export default function ExpensesPage() {
         flags?.isAdmin ||
         flags?.isSuperAdmin ||
         hookProfile?.is_admin ||
-        (hookProfile as any)?.is_super_admin ||
-        cachedIsAdmin
+        (hookProfile as any)?.is_super_admin
     );
 
     // Date being viewed (before 5 AM defaults to yesterday's shift closing)
@@ -1644,7 +1643,7 @@ async function exportOverviewPdf() {
 
 return (
     <div>
-        <div className={`mx-auto p-4 md:p-6 space-y-6 ${effectiveIsAdmin ? "max-w-6xl" : "max-w-md"}`}>
+        <div className="mx-auto w-full max-w-6xl p-4 md:p-6 space-y-6">
             {/* Header */}
             <div className="space-y-4">
                 <div className="flex items-center justify-between gap-4">
@@ -1752,8 +1751,9 @@ return (
                         <p className="text-xs text-zinc-400 shrink-0">{expenses.length} {expenses.length === 1 ? "entry" : "entries"}</p>
                     </div>
 
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                     {/* Add Entry */}
-                    <div className="bg-white p-5 rounded-2xl shadow-sm border border-zinc-100 space-y-3">
+                    <div className="lg:col-span-5 bg-white p-5 rounded-2xl shadow-sm border border-zinc-100 space-y-3">
                         <div className="flex items-center justify-between">
                             <h2 className="font-semibold text-zinc-900">Add Expense</h2>
                             {effectiveIsAdmin && (
@@ -1888,7 +1888,7 @@ return (
                     </div>
 
                     {/* Entries List */}
-                    <div className="bg-white rounded-2xl shadow-sm border border-zinc-100 overflow-hidden">
+                    <div className="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-zinc-100 overflow-hidden">
                         <div className="p-5 pb-3 flex items-center justify-between">
                             <h2 className="font-semibold text-zinc-900">
                                 {isToday ? "Today's Entries" : `Entries for ${format(date, "MMM dd")}`}
@@ -1978,6 +1978,7 @@ return (
                                 })}
                             </div>
                         )}
+                    </div>
                     </div>
                 </>
             )}

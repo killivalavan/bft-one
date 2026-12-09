@@ -2,17 +2,37 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useTenant } from "@/lib/context/TenantContext";
 import { useToast } from "@/components/ui/Toast";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { cn } from "@/lib/utils/cn";
 import {
-  Boxes, Plus, Trash2, Edit3, TrendingUp, Sparkles,
-  ArrowRight, Search, Check, RefreshCw, DollarSign, Package
+  Plus, Trash2, Edit3, TrendingUp, Sparkles,
+  ArrowRight, Search, Check, RefreshCw, DollarSign, Package, Eye
 } from "lucide-react";
 import { useB2BProducts, useSaveProductMutation, useDeleteProductMutation } from "@/lib/hooks/useB2BData";
-import { useChannelInventory } from "@/lib/hooks/useChannelInventory";
-import { resolveProductInventoryMetrics } from "@/lib/services/channelInventoryEngine";
+import { useChannelInventory, useChannelInventoryActions } from "@/lib/hooks/useChannelInventory";
+import {
+  formatProductStockBadge,
+  resolveProductInventoryMetrics,
+  type ChannelMaterial,
+} from "@/lib/services/channelInventoryEngine";
+import {
+  InventorySubTabsBar,
+  InventoryToggleButton,
+  ProductInventoryPreviewModal,
+  QuickRestockModal,
+  RawMaterialsPanel,
+  WastagePanel,
+  type InventorySubTab,
+} from "@/components/inventory/ChannelInventoryPanels";
+import {
+  ProductCostAndStockFields,
+  buildInitialProductCostDraft,
+  computeDraftUnitCost,
+  type ProductCostAndStockDraft,
+} from "@/components/inventory/ProductCostAndStockFields";
 import {
   type BakerProduct,
   capitalizeWords,
@@ -25,21 +45,51 @@ export default function BakerProductsPage() {
   const { toast } = useToast();
   const { confirm } = useConfirm();
   const bizId = business?.id || "default";
+  const sym = business?.currency_symbol || "₹";
   const { data: invData } = useChannelInventory(bizId, "b2b");
+  const invActions = useChannelInventoryActions(bizId, "b2b");
   const isInventoryOn = Boolean(
     invData?.enabled ?? (isModuleEnabled ? isModuleEnabled("b2b_inventory_enabled") : false)
   );
+  const invMaterials = invData?.materials || [];
+  const invRecipes = invData?.recipes || [];
+  const invWasteLogs = invData?.wasteLogs || [];
 
   const [products, setProducts] = useState<BakerProduct[]>([]);
+  const searchParams = useSearchParams();
+  const tabParam = searchParams?.get("tab");
+  const filterParam = searchParams?.get("filter");
+  const querySyncKey = `${tabParam || ""}|${filterParam || ""}`;
+  const [lastQuerySyncKey, setLastQuerySyncKey] = useState(querySyncKey);
   const [searchQuery, setSearchQuery] = useState("");
+  const [activeInvTab, setActiveInvTab] = useState<InventorySubTab>(() =>
+    tabParam === "materials" || tabParam === "waste" ? tabParam : "products"
+  );
+  const [rawFilterMode, setRawFilterMode] = useState<"all" | "low">(
+    () => (filterParam === "low" ? "low" : "all")
+  );
+
+  if (querySyncKey !== lastQuerySyncKey) {
+    setLastQuerySyncKey(querySyncKey);
+    if (tabParam === "materials" || tabParam === "waste" || tabParam === "products") {
+      setActiveInvTab(tabParam);
+    }
+    if (filterParam === "low" || filterParam === "all") {
+      setRawFilterMode(filterParam);
+    }
+  }
+  const [restockTarget, setRestockTarget] = useState<ChannelMaterial | null>(null);
+  const [previewProduct, setPreviewProduct] = useState<BakerProduct | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<BakerProduct | null>(null);
 
   // Form State
   const [name, setName] = useState("");
   const [sellingPrice, setSellingPrice] = useState("");
-  const [makingCost, setMakingCost] = useState("");
   const [unit, setUnit] = useState("Pcs");
+  const [costDraft, setCostDraft] = useState<ProductCostAndStockDraft>(() =>
+    buildInitialProductCostDraft({ rawMaterials: [] })
+  );
 
   // Authoritative cloud products via TanStack Query
   const { data: cloudProducts } = useB2BProducts(bizId);
@@ -102,8 +152,13 @@ export default function BakerProductsPage() {
     setEditingProduct(null);
     setName("");
     setSellingPrice("");
-    setMakingCost("");
     setUnit("Pcs");
+    setCostDraft(
+      buildInitialProductCostDraft({
+        rawMaterials: invMaterials.filter((m) => m.kind !== "ready_item"),
+        defaultTrackingMode: "recipe",
+      })
+    );
     setIsModalOpen(true);
   };
 
@@ -111,15 +166,27 @@ export default function BakerProductsPage() {
     setEditingProduct(p);
     setName(p.name);
     setSellingPrice(String(p.selling_price));
-    setMakingCost(String(p.making_cost));
     setUnit(p.unit);
+    setCostDraft(
+      buildInitialProductCostDraft({
+        manualCost: p.making_cost,
+        existingRecipe: invRecipes.find((r) => r.product_id === p.id),
+        linkedReadyMaterial: invMaterials.find(
+          (m) => m.kind === "ready_item" && m.linked_product_id === p.id
+        ),
+        rawMaterials: invMaterials.filter((m) => m.kind !== "ready_item"),
+        defaultTrackingMode: "recipe",
+      })
+    );
     setIsModalOpen(true);
   };
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     const sPrice = parseFloat(sellingPrice);
-    const mCost = parseFloat(makingCost) || 0;
+    const validIngredients = costDraft.ingredients.filter(
+      (ing) => ing.material_id && ing.qty > 0
+    );
 
     if (!name.trim() || isNaN(sPrice) || sPrice <= 0) {
       toast({
@@ -130,9 +197,29 @@ export default function BakerProductsPage() {
       return null;
     }
 
+    if (isInventoryOn && costDraft.trackingMode === "recipe" && validIngredients.length === 0) {
+      toast({
+        title: "Add Recipe Ingredients",
+        description: "Add at least 1 raw material to the recipe, or choose Ready Item Stock.",
+        variant: "error",
+      });
+      return null;
+    }
+
+    const computedCost = computeDraftUnitCost({
+      inventoryEnabled: isInventoryOn,
+      draft: costDraft,
+      materials: invMaterials,
+    });
+    const mCost = isInventoryOn
+      ? editingProduct
+        ? editingProduct.making_cost
+        : computedCost
+      : computedCost;
     const uProfit = sPrice - mCost;
     const marginPct = sPrice > 0 ? parseFloat(((uProfit / sPrice) * 100).toFixed(1)) : 0;
     const cleanName = capitalizeWords(name);
+    const targetId = editingProduct?.id || `bp-${Date.now()}`;
 
     try {
       if (editingProduct) {
@@ -148,10 +235,9 @@ export default function BakerProductsPage() {
         await syncProductToCloud(editedProd);
         const updated = products.map((p) => (p.id === editingProduct.id ? editedProd : p));
         persistLocalProducts(updated);
-        toast({ title: "Product Updated! 📦", description: `${cleanName} updated with ₹${uProfit} unit profit.` });
       } else {
         const newProd: BakerProduct = {
-          id: `bp-${Date.now()}`,
+          id: targetId,
           name: cleanName,
           selling_price: sPrice,
           making_cost: mCost,
@@ -163,9 +249,32 @@ export default function BakerProductsPage() {
         await syncProductToCloud(newProd);
         const updated = [newProd, ...products];
         persistLocalProducts(updated);
-        toast({ title: "Product Created! 📦", description: `${cleanName} added with ₹${uProfit} unit profit.` });
       }
 
+      if (isInventoryOn) {
+        await invActions.saveProductSetup.mutateAsync({
+          product_id: targetId,
+          product_name: cleanName,
+          product_unit: unit,
+          tracking_mode: costDraft.trackingMode,
+          ...(costDraft.trackingMode === "recipe"
+            ? {
+                batch_yield: Math.max(1, Number(costDraft.batchYield) || 1),
+                ingredients: validIngredients,
+              }
+            : {
+                ready_stock: Math.max(0, Number(costDraft.readyStock) || 0),
+                ready_cost: Math.max(0, Number(costDraft.readyCost) || 0),
+                ready_low_level: Math.max(0, Number(costDraft.readyLowLevel) || 5),
+              }),
+        });
+      }
+
+      const displayProfit = sPrice - computedCost;
+      toast({
+        title: editingProduct ? "Product Updated! 📦" : "Product Created! 📦",
+        description: `${cleanName} saved with ${sym}${Math.round(displayProfit)} unit profit.`,
+      });
       setIsModalOpen(false);
     } catch (err: any) {
       toast({
@@ -224,24 +333,47 @@ export default function BakerProductsPage() {
   };
 
   // Metrics
+  const getLiveProductMetrics = (p: BakerProduct) => {
+    const sPrice = Number(p.selling_price ?? p.rate ?? 0) || 0;
+    const metrics = isInventoryOn
+      ? resolveProductInventoryMetrics({
+          inventoryEnabled: true,
+          product: p,
+          materials: invMaterials,
+          recipes: invRecipes,
+        })
+      : null;
+    const liveCost =
+      metrics && metrics.source !== "manual"
+        ? metrics.effectiveCost
+        : (p.making_cost ?? 0);
+    const liveProfit = Math.round((sPrice - liveCost) * 100) / 100;
+    const liveMargin =
+      sPrice > 0 ? Math.round((liveProfit / sPrice) * 1000) / 10 : 0;
+    const linkedReady = metrics?.linkedMaterialId
+      ? invMaterials.find((m) => m.id === metrics.linkedMaterialId)
+      : undefined;
+    return { sPrice, metrics, liveCost, liveProfit, liveMargin, linkedReady };
+  };
+
   const filteredProducts = products.filter((p) =>
     p.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   const avgMargin =
     products.length > 0
-      ? (products.reduce((acc, p) => acc + p.profit_margin_pct, 0) / products.length).toFixed(1)
+      ? (
+          products.reduce((acc, p) => acc + getLiveProductMetrics(p).liveMargin, 0) /
+          products.length
+        ).toFixed(1)
       : "0";
 
-  const highestProfitItem = products.length > 0
-    ? [...products].sort((a, b) => b.unit_profit - a.unit_profit)[0]
-    : null;
-
-  // Real-time Preview in Modal
-  const previewSelling = parseFloat(sellingPrice) || 0;
-  const previewCost = parseFloat(makingCost) || 0;
-  const previewProfit = previewSelling - previewCost;
-  const previewMargin = previewSelling > 0 ? ((previewProfit / previewSelling) * 100).toFixed(1) : "0";
+  const highestProfitEntry =
+    products.length > 0
+      ? products
+          .map((p) => ({ product: p, liveProfit: getLiveProductMetrics(p).liveProfit }))
+          .sort((a, b) => b.liveProfit - a.liveProfit)[0]
+      : null;
 
   return (
     <div className="w-full max-w-6xl group-data-[sidebar-collapsed=true]:max-w-none mx-auto space-y-6">
@@ -255,26 +387,26 @@ export default function BakerProductsPage() {
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-sm sm:text-xl font-extrabold text-[#0F172A] tracking-tight">
-                  Product Catalog &amp; Costing
+                  {isInventoryOn ? "Products & Inventory" : "Product Catalog & Costing"}
                 </h1>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200 shrink-0 whitespace-nowrap">
                   {products.length} Items
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-[#64748B] hidden sm:block mt-0.5">
-                Manage unit selling prices, production costs, and per-item profit margins
+                {isInventoryOn
+                  ? "Manage products, recipes, raw material stock & wastage in one place"
+                  : "Manage unit selling prices, production costs, and per-item profit margins"}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <Link
-              href="/b2b/inventory"
-              className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[10px] sm:text-xs font-bold bg-white text-blue-700 border border-blue-200 hover:bg-blue-50 transition-all flex items-center gap-1 sm:gap-1.5 shadow-2xs whitespace-nowrap shrink-0"
-            >
-              <Boxes size={13} className="shrink-0" />
-              <span>Inventory &amp; Recipes</span>
-            </Link>
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <InventoryToggleButton
+              bizId={bizId}
+              channel="b2b"
+              isInventoryOn={isInventoryOn}
+            />
             <Link
               href="/b2b/dispatch"
               className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[10px] sm:text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition-all flex items-center gap-1 sm:gap-1.5 shadow-2xs whitespace-nowrap shrink-0"
@@ -294,6 +426,46 @@ export default function BakerProductsPage() {
       </div>
 
       <div className="w-full px-1 sm:px-2 md:px-0 pt-1 pb-6 space-y-5 sm:space-y-6">
+        {isInventoryOn && (
+          <InventorySubTabsBar
+            activeTab={activeInvTab}
+            onSelectTab={setActiveInvTab}
+            materials={invMaterials}
+            wasteLogs={invWasteLogs}
+            currencySymbol={sym}
+            onJumpToLowStock={() => {
+              setActiveInvTab("materials");
+              setRawFilterMode("low");
+            }}
+          />
+        )}
+
+        {isInventoryOn && activeInvTab === "materials" && (
+          <RawMaterialsPanel
+            bizId={bizId}
+            channel="b2b"
+            materials={invMaterials}
+            currencySymbol={sym}
+            filterMode={rawFilterMode}
+            onChangeFilterMode={setRawFilterMode}
+            onOpenRestock={setRestockTarget}
+          />
+        )}
+
+        {isInventoryOn && activeInvTab === "waste" && (
+          <WastagePanel
+            bizId={bizId}
+            channel="b2b"
+            materials={invMaterials}
+            recipes={invRecipes}
+            products={products}
+            wasteLogs={invWasteLogs}
+            currencySymbol={sym}
+          />
+        )}
+
+        {(!isInventoryOn || activeInvTab === "products") && (
+          <>
         {/* Metric Highlights */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
           <div className="p-4 rounded-3xl bg-white border border-[#E2E8F0] shadow-xs flex items-center justify-between">
@@ -321,11 +493,11 @@ export default function BakerProductsPage() {
           <div className="p-4 rounded-3xl bg-white border border-[#E2E8F0] shadow-xs flex items-center justify-between">
             <div>
               <p className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider">Top Earner Per Unit</p>
-              <h3 className="text-base font-black text-[#0F172A] mt-0.5 truncate max-w-[170px]" title={highestProfitItem?.name}>
-                {highestProfitItem?.name || "None"}
+              <h3 className="text-base font-black text-[#0F172A] mt-0.5 truncate max-w-[170px]" title={highestProfitEntry?.product.name}>
+                {highestProfitEntry?.product.name || "None"}
               </h3>
               <p className="text-xs text-emerald-600 font-bold mt-1">
-                +₹{highestProfitItem?.unit_profit || 0} profit / {highestProfitItem?.unit || "unit"}
+                +₹{highestProfitEntry?.liveProfit || 0} profit / {highestProfitEntry?.product.unit || "unit"}
               </p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
@@ -356,6 +528,9 @@ export default function BakerProductsPage() {
         <div className="md:hidden space-y-3">
           {filteredProducts.map((p) => {
             const capName = capitalizeWords(p.name);
+            const { sPrice, metrics, liveCost, liveProfit, liveMargin, linkedReady } =
+              getLiveProductMetrics(p);
+
             return (
               <div
                 key={p.id}
@@ -371,7 +546,7 @@ export default function BakerProductsPage() {
                       <h4 className="font-extrabold text-sm text-[#0F172A] leading-snug truncate" title={capName}>
                         {capName}
                       </h4>
-                      <div className="flex items-center gap-2 mt-0.5">
+                      <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
                         <span className="text-[11px] font-bold text-[#64748B]">Per {p.unit}</span>
                         <span className="text-slate-300">•</span>
                         <button
@@ -386,12 +561,52 @@ export default function BakerProductsPage() {
                         >
                           {p.is_active ? "Active" : "Inactive"}
                         </button>
+                        {metrics && metrics.trackingMode !== "none" && (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewProduct(p)}
+                            title={
+                              metrics.trackingMode === "recipe"
+                                ? "Tap to inspect ingredients, max exclusive output & shared materials"
+                                : "Tap to inspect ready stock"
+                            }
+                            className={cn(
+                              "px-2 py-0.5 rounded-full border text-[10px] font-extrabold cursor-pointer transition-opacity hover:opacity-85",
+                              metrics.stockStatus === "out"
+                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                : metrics.stockStatus === "low"
+                                  ? "bg-amber-50 text-amber-700 border-amber-200"
+                                  : "bg-blue-50 text-blue-700 border-blue-200"
+                            )}
+                          >
+                            {formatProductStockBadge(metrics)}
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
 
                   {/* Actions */}
                   <div className="flex items-center gap-1 shrink-0">
+                    {isInventoryOn && (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewProduct(p)}
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 border border-slate-200/60 transition-all cursor-pointer"
+                        title="Preview Ingredients & Cost"
+                      >
+                        <Eye size={14} />
+                      </button>
+                    )}
+                    {linkedReady && (
+                      <button
+                        type="button"
+                        onClick={() => setRestockTarget(linkedReady)}
+                        className="px-2 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-extrabold cursor-pointer"
+                      >
+                        + Restock
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => handleOpenEditModal(p)}
@@ -415,19 +630,19 @@ export default function BakerProductsPage() {
                 <div className="grid grid-cols-4 gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200/60 text-center">
                   <div className="min-w-0">
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block truncate">Selling</span>
-                    <span className="text-xs font-black text-[#0F172A] mt-0.5 block truncate">₹{p.selling_price ?? p.rate ?? 0}</span>
+                    <span className="text-xs font-black text-[#0F172A] mt-0.5 block truncate">₹{sPrice}</span>
                   </div>
                   <div className="min-w-0 border-l border-slate-200">
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block truncate">Cost</span>
-                    <span className="text-xs font-semibold text-slate-600 mt-0.5 block truncate">₹{p.making_cost ?? 0}</span>
+                    <span className="text-xs font-semibold text-slate-600 mt-0.5 block truncate">₹{liveCost}</span>
                   </div>
                   <div className="min-w-0 border-l border-slate-200">
                     <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider block truncate">Profit</span>
-                    <span className="text-xs font-black text-emerald-600 mt-0.5 block truncate">+₹{p.unit_profit ?? 0}</span>
+                    <span className="text-xs font-black text-emerald-600 mt-0.5 block truncate">+₹{liveProfit}</span>
                   </div>
                   <div className="min-w-0 border-l border-slate-200">
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block truncate">Margin</span>
-                    <span className="text-xs font-black text-emerald-700 mt-0.5 block truncate">{p.profit_margin_pct ?? 0}%</span>
+                    <span className="text-xs font-black text-emerald-700 mt-0.5 block truncate">{liveMargin}%</span>
                   </div>
                 </div>
               </div>
@@ -448,57 +663,99 @@ export default function BakerProductsPage() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[10px] sm:text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider">
-                  <th className="py-3 px-4 min-w-[200px]">Product Name</th>
+                  <th className="py-3 px-4 min-w-[140px] max-w-[200px]">Product Name</th>
                   <th className="py-3 px-3 text-center whitespace-nowrap">Unit</th>
-                  <th className="py-3 px-4 whitespace-nowrap">Selling Price (₹)</th>
-                  <th className="py-3 px-4 whitespace-nowrap">Cost to Make (₹)</th>
-                  <th className="py-3 px-4 whitespace-nowrap">Profit / Unit (₹)</th>
+                  <th className="py-3 px-3 whitespace-nowrap">Selling (₹)</th>
+                  <th className="py-3 px-3 whitespace-nowrap">Cost (₹)</th>
+                  {isInventoryOn && (
+                    <th className="py-3 px-3 whitespace-nowrap">Stock / Recipe</th>
+                  )}
+                  <th className="py-3 px-3 whitespace-nowrap">Profit / Unit</th>
                   <th className="py-3 px-3 whitespace-nowrap">Margin %</th>
                   <th className="py-3 px-3 text-center whitespace-nowrap">Status</th>
                   <th className="py-3 px-4 text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F1F5F9] text-xs font-semibold text-[#0F172A]">
-                {filteredProducts.map((p) => (
+                {filteredProducts.map((p) => {
+                  const { sPrice, metrics, liveCost, liveProfit, liveMargin, linkedReady } =
+                    getLiveProductMetrics(p);
+                  return (
                   <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-3.5 px-4 min-w-[200px]">
+                    <td className="py-3.5 px-4 min-w-[140px] max-w-[200px]">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200/80 flex items-center justify-center text-blue-700 font-bold shrink-0">
                           <Package size={14} />
                         </div>
-                        <p className="font-extrabold text-sm text-[#0F172A] leading-snug">
+                        <p className="font-extrabold text-xs sm:text-sm text-[#0F172A] leading-snug break-words whitespace-normal">
                           {capitalizeWords(p.name)}
                         </p>
                       </div>
                     </td>
                     <td className="py-3.5 px-3 text-[#64748B] font-bold text-center whitespace-nowrap">{p.unit || "Unit"}</td>
-                    <td className="py-3.5 px-4 font-black text-[#0F172A] whitespace-nowrap">₹{p.selling_price ?? p.rate ?? 0}</td>
-                    <td className="py-3.5 px-4 font-semibold text-[#64748B] whitespace-nowrap">
-                      {(() => {
-                        if (!isInventoryOn) return `₹${p.making_cost ?? 0}`;
-                        const metrics = resolveProductInventoryMetrics({
-                          inventoryEnabled: true,
-                          product: p,
-                          materials: invData?.materials || [],
-                          recipes: invData?.recipes || [],
-                        });
-                        if (metrics.trackingMode === "none") return `₹${p.making_cost ?? 0}`;
-                        return (
-                          <div className="flex items-center gap-1.5">
-                            <span>₹{metrics.effectiveCost}</span>
-                            <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">
-                              {metrics.trackingMode === "recipe" ? "Recipe" : `Stock: ${metrics.availableUnits ?? 0}`}
-                            </span>
-                          </div>
-                        );
-                      })()}
+                    <td className="py-3.5 px-3 font-black text-[#0F172A] whitespace-nowrap">₹{sPrice}</td>
+                    <td className="py-3.5 px-3 font-semibold text-[#64748B] whitespace-nowrap">
+                      ₹{liveCost}
                     </td>
-                    <td className="py-3.5 px-4 font-black text-emerald-600 whitespace-nowrap">
-                      +₹{p.unit_profit ?? 0}
+                    {isInventoryOn && (
+                      <td className="py-3.5 px-3 whitespace-nowrap">
+                        {metrics && metrics.trackingMode === "none" ? (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditModal(p)}
+                            className="px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold hover:bg-amber-100 cursor-pointer"
+                          >
+                            Set Recipe / Stock
+                          </button>
+                        ) : (
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {metrics && (
+                              <button
+                                type="button"
+                                onClick={() => setPreviewProduct(p)}
+                                title={
+                                  metrics.trackingMode === "recipe"
+                                    ? "Tap to inspect ingredients, max exclusive output & shared materials"
+                                    : "Tap to inspect ready stock"
+                                }
+                                className={cn(
+                                  "px-2 py-0.5 rounded border text-[10px] font-bold cursor-pointer transition-opacity hover:opacity-85",
+                                  metrics.stockStatus === "out"
+                                    ? "bg-rose-50 text-rose-700 border-rose-200"
+                                    : metrics.stockStatus === "low"
+                                      ? "bg-amber-50 text-amber-700 border-amber-200"
+                                      : "bg-blue-50 text-blue-700 border-blue-200"
+                                )}
+                              >
+                                {formatProductStockBadge(metrics)}
+                              </button>
+                            )}
+                            {linkedReady && (
+                              <button
+                                type="button"
+                                onClick={() => setRestockTarget(linkedReady)}
+                                className="px-1.5 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-extrabold cursor-pointer"
+                              >
+                                + Restock
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                    )}
+                    <td className={cn("py-3.5 px-3 font-black whitespace-nowrap", liveProfit >= 0 ? "text-emerald-600" : "text-rose-600")}>
+                      {liveProfit >= 0 ? `+₹${liveProfit}` : `-₹${Math.abs(liveProfit)}`}
                     </td>
                     <td className="py-3.5 px-3 whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        {p.profit_margin_pct ?? 0}%
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-black border",
+                          liveProfit >= 0
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-rose-50 text-rose-700 border-rose-200"
+                        )}
+                      >
+                        {liveMargin}%
                       </span>
                     </td>
                     <td className="py-3.5 px-3 text-center whitespace-nowrap">
@@ -517,6 +774,16 @@ export default function BakerProductsPage() {
                     </td>
                     <td className="py-3.5 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
+                        {isInventoryOn && (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewProduct(p)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-all cursor-pointer"
+                            title="Preview Ingredients & Cost"
+                          >
+                            <Eye size={14} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleOpenEditModal(p)}
@@ -536,10 +803,11 @@ export default function BakerProductsPage() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
                 {filteredProducts.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-[#64748B]">
+                    <td colSpan={isInventoryOn ? 9 : 8} className="py-12 text-center text-[#64748B]">
                       <p className="font-bold text-sm">No catalog items found.</p>
                       <p className="text-xs text-slate-400 mt-1">Click &ldquo;Add Product&rdquo; to add new products.</p>
                     </td>
@@ -549,6 +817,8 @@ export default function BakerProductsPage() {
             </table>
           </div>
         </div>
+          </>
+        )}
       </div>
 
       {/* Add / Edit Product Modal */}
@@ -564,7 +834,11 @@ export default function BakerProductsPage() {
                   <h3 className="font-extrabold text-base text-[#0F172A]">
                     {editingProduct ? "Edit Product" : "New Catalog Product"}
                   </h3>
-                  <p className="text-xs text-[#64748B]">Set item name, selling price & production cost</p>
+                  <p className="text-xs text-[#64748B]">
+                    {isInventoryOn
+                      ? "Set price, recipe or ready stock & live profit"
+                      : "Set item name, selling price & production cost"}
+                  </p>
                 </div>
               </div>
               <button
@@ -591,39 +865,21 @@ export default function BakerProductsPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-[#0F172A] block mb-1">
-                    Selling Price (₹) <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="1"
-                    required
-                    placeholder="40"
-                    value={sellingPrice}
-                    onChange={(e) => setSellingPrice(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-black text-[#0F172A]"
-                  />
-                  <span className="text-[10px] text-slate-400 block mt-0.5">Charged to client / store</span>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-[#0F172A] block mb-1">
-                    Production Cost (₹)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="0"
-                    placeholder="18"
-                    value={makingCost}
-                    onChange={(e) => setMakingCost(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-semibold text-slate-700"
-                  />
-                  <span className="text-[10px] text-slate-400 block mt-0.5">Materials, packaging, direct cost</span>
-                </div>
+              <div>
+                <label className="text-xs font-bold text-[#0F172A] block mb-1">
+                  Selling Price ({sym}) <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="1"
+                  required
+                  placeholder="40"
+                  value={sellingPrice}
+                  onChange={(e) => setSellingPrice(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-black text-[#0F172A]"
+                />
+                <span className="text-[10px] text-slate-400 block mt-0.5">Charged to client / store</span>
               </div>
 
               <div>
@@ -647,21 +903,17 @@ export default function BakerProductsPage() {
                 </div>
               </div>
 
-              {/* Profit Preview Badge */}
-              <div className="p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-200/80 flex items-center justify-between">
-                <div>
-                  <p className="text-[10px] font-extrabold text-emerald-800 uppercase tracking-wider">Per Item Net Profit</p>
-                  <p className="text-lg font-black text-emerald-700 mt-0.5">
-                    ₹{previewProfit > 0 ? previewProfit : 0} <span className="text-xs font-bold">/ {unit}</span>
-                  </p>
-                </div>
-                <div className="text-right">
-                  <span className="text-[10px] font-extrabold text-emerald-800 uppercase tracking-wider block">Margin</span>
-                  <span className="inline-block px-2 py-0.5 rounded-full text-xs font-black bg-emerald-200/60 text-emerald-900 border border-emerald-300">
-                    {previewMargin}%
-                  </span>
-                </div>
-              </div>
+              <ProductCostAndStockFields
+                bizId={bizId}
+                channel="b2b"
+                inventoryEnabled={isInventoryOn}
+                sellingPrice={parseFloat(sellingPrice) || 0}
+                unit={unit}
+                currencySymbol={sym}
+                materials={invMaterials}
+                draft={costDraft}
+                onChange={setCostDraft}
+              />
 
               <div className="flex items-center gap-2 pt-2">
                 <button
@@ -682,6 +934,35 @@ export default function BakerProductsPage() {
           </div>
         </div>
       )}
+
+      <QuickRestockModal
+        bizId={bizId}
+        channel="b2b"
+        target={restockTarget}
+        currencySymbol={sym}
+        onClose={() => setRestockTarget(null)}
+      />
+
+      <ProductInventoryPreviewModal
+        product={
+          previewProduct
+            ? {
+                id: previewProduct.id,
+                name: capitalizeWords(previewProduct.name),
+                selling_price: Number(previewProduct.selling_price ?? previewProduct.rate ?? 0) || 0,
+                making_cost: previewProduct.making_cost,
+                unit: previewProduct.unit || "Pcs",
+              }
+            : null
+        }
+        materials={invMaterials}
+        recipes={invRecipes}
+        allProducts={products.map((item) => ({ id: item.id, name: capitalizeWords(item.name) }))}
+        currencySymbol={sym}
+        onClose={() => setPreviewProduct(null)}
+        onEdit={() => previewProduct && handleOpenEditModal(previewProduct)}
+        onRestock={(mat) => setRestockTarget(mat)}
+      />
     </div>
   );
 }

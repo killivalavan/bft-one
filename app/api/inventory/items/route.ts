@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   try {
-    const auth = await authenticateRequest(req);
+    const auth = await authenticateRequest(req, { requireAdmin: true });
     if ("errorResponse" in auth) return auth.errorResponse;
 
     const { user, supa } = auth;
@@ -41,6 +41,9 @@ export async function POST(req: Request) {
   try {
     const auth = await authenticateRequest(req, { requiredPermission: "inventory:write" });
     if ("errorResponse" in auth) return auth.errorResponse;
+    if (!auth.user.isAdmin && !auth.user.isSuperAdmin) {
+      return NextResponse.json({ error: "Forbidden: Store Admin privileges required." }, { status: 403 });
+    }
 
     const { user, supa } = auth;
     const body = await req.json();
@@ -107,6 +110,9 @@ export async function PUT(req: Request) {
   try {
     const auth = await authenticateRequest(req, { requiredPermission: "inventory:write" });
     if ("errorResponse" in auth) return auth.errorResponse;
+    if (!auth.user.isAdmin && !auth.user.isSuperAdmin) {
+      return NextResponse.json({ error: "Forbidden: Store Admin privileges required." }, { status: 403 });
+    }
 
     const { user, supa } = auth;
     const body = await req.json();
@@ -153,6 +159,9 @@ export async function DELETE(req: Request) {
   try {
     const auth = await authenticateRequest(req, { requiredPermission: "inventory:write" });
     if ("errorResponse" in auth) return auth.errorResponse;
+    if (!auth.user.isAdmin && !auth.user.isSuperAdmin) {
+      return NextResponse.json({ error: "Forbidden: Store Admin privileges required." }, { status: 403 });
+    }
 
     const { user, supa } = auth;
     const { searchParams } = new URL(req.url);

@@ -54,6 +54,7 @@ import {
 } from "lucide-react";
 import { BoldFilledLock } from "@/components/ui/BoldFilledLock";
 import { useUnreadNotificationsCount } from "@/lib/hooks/useUnreadNotificationsCount";
+import { useChannelInventory } from "@/lib/hooks/useChannelInventory";
 
 export interface NavItemConfig {
   id: string;
@@ -62,6 +63,11 @@ export interface NavItemConfig {
   icon: React.ComponentType<{ size?: number; className?: string }>;
   category: "CORE" | "OPERATIONS" | "FINANCE" | "STAFF" | "ADMIN" | "MANAGEMENT";
   badge?: string;
+  alertBadge?: {
+    count: number;
+    href: string;
+    title: string;
+  };
   adminOnly?: boolean;
   colorScheme?: "blue" | "emerald" | "amber" | "purple" | "cyan" | "rose" | "slate";
   isLocked?: boolean;
@@ -104,6 +110,24 @@ export function AdminSidebar({
   const isBillingEnabled = isModuleEnabled ? isModuleEnabled("billing") : true;
   const isTimesheetEnabled = isModuleEnabled ? isModuleEnabled("timesheet") : false;
   const { unreadCount } = useUnreadNotificationsCount();
+  const { data: b2bInvData } = useChannelInventory(
+    isB2BInventoryOn ? business?.id : undefined,
+    "b2b"
+  );
+  const { data: b2cInvData } = useChannelInventory(
+    isB2CInventoryOn ? business?.id : undefined,
+    "b2c"
+  );
+  const b2bStockAlertCount = isB2BInventoryOn
+    ? (b2bInvData?.materials || []).filter(
+        (m) => m.is_active !== false && (m.current_stock <= 0 || m.current_stock <= m.low_stock_level)
+      ).length
+    : 0;
+  const b2cStockAlertCount = isB2CInventoryOn
+    ? (b2cInvData?.materials || []).filter(
+        (m) => m.is_active !== false && (m.current_stock <= 0 || m.current_stock <= m.low_stock_level)
+      ).length
+    : 0;
 
   const [isHoverExpanded, setIsHoverExpanded] = useState(false);
   const [userEmail, setUserEmail] = useState<string | undefined>(() => {
@@ -134,7 +158,7 @@ export function AdminSidebar({
 
   const [lockedModalInfo, setLockedModalInfo] = useState<{
     isOpen: boolean;
-    type: "b2b" | "cafe";
+    type: "b2b" | "cafe" | "admin";
   }>({ isOpen: false, type: "b2b" });
 
   const [appMode, setAppMode] = useState<"cafe" | "baker" | "b2c">(() => {
@@ -255,9 +279,9 @@ export function AdminSidebar({
     setProfileMenuOpen(false);
   }, [isCollapsed]);
 
+  const isServerAdmin = Boolean(flags?.isAdmin || flags?.isSuperAdmin);
   const isAdmin = Boolean(
-    flags?.isAdmin ||
-    flags?.isSuperAdmin ||
+    isServerAdmin ||
     cachedIsAdmin
   );
 
@@ -330,6 +354,7 @@ export function AdminSidebar({
       href: "/daily-sales",
       icon: TrendingUp,
       category: "OPERATIONS",
+      adminOnly: true,
       badge: "Live",
       colorScheme: "emerald",
     },
@@ -339,6 +364,7 @@ export function AdminSidebar({
       href: "/inventory",
       icon: Boxes,
       category: "OPERATIONS",
+      adminOnly: true,
       badge: "BOM",
       colorScheme: "purple",
     },
@@ -449,6 +475,7 @@ export function AdminSidebar({
       href: "/admin/users",
       icon: Users,
       category: "ADMIN",
+      adminOnly: true,
       colorScheme: "blue",
     },
     ...(isTimesheetEnabled
@@ -459,6 +486,7 @@ export function AdminSidebar({
           href: "/admin/fill-timesheet",
           icon: CalendarPlus,
           category: "ADMIN" as const,
+          adminOnly: true,
           colorScheme: "purple" as const,
         },
       ]
@@ -469,6 +497,7 @@ export function AdminSidebar({
       href: "/smart-import",
       icon: Sparkles,
       category: "ADMIN",
+      adminOnly: true,
       badge: "AI",
       colorScheme: "blue",
     },
@@ -478,6 +507,7 @@ export function AdminSidebar({
       href: "/admin/store",
       icon: Store,
       category: "ADMIN",
+      adminOnly: true,
       colorScheme: "blue",
     },
     {
@@ -495,6 +525,7 @@ export function AdminSidebar({
       href: "/admin/support",
       icon: LifeBuoy,
       category: "ADMIN",
+      adminOnly: true,
       colorScheme: "amber",
     },
   ];
@@ -532,20 +563,21 @@ export function AdminSidebar({
       : []),
     {
       id: "baker-products",
-      label: "Product Catalog",
+      label: isB2BInventoryOn ? "Products & Inventory" : "Product Catalog",
       href: "/b2b/products",
       icon: Package,
       category: "OPERATIONS",
+      adminOnly: true,
+      ...(isServerAdmin && b2bStockAlertCount > 0
+        ? {
+            alertBadge: {
+              count: b2bStockAlertCount,
+              href: "/b2b/products?tab=materials&filter=low",
+              title: `${b2bStockAlertCount} low or out-of-stock item${b2bStockAlertCount === 1 ? "" : "s"} — view alerts`,
+            },
+          }
+        : {}),
       colorScheme: "emerald",
-    },
-    {
-      id: "baker-inventory",
-      label: "Inventory & Recipes",
-      href: "/b2b/inventory",
-      icon: Boxes,
-      category: "OPERATIONS",
-      badge: isB2BInventoryOn ? "Live" : "Optional",
-      colorScheme: "blue",
     },
     {
       id: "baker-customers",
@@ -553,6 +585,7 @@ export function AdminSidebar({
       href: "/b2b/customers",
       icon: Building2,
       category: "OPERATIONS",
+      adminOnly: true,
       colorScheme: "purple",
     },
     {
@@ -569,6 +602,7 @@ export function AdminSidebar({
       href: "/admin/sales",
       icon: BarChart3,
       category: "FINANCE",
+      adminOnly: true,
       badge: "Chart",
       colorScheme: "emerald",
     },
@@ -578,6 +612,7 @@ export function AdminSidebar({
       href: "/b2b/reports",
       icon: TrendingUp,
       category: "FINANCE",
+      adminOnly: true,
       colorScheme: "blue",
     },
     {
@@ -586,6 +621,7 @@ export function AdminSidebar({
       href: "/b2b/expenses",
       icon: Receipt,
       category: "FINANCE",
+      adminOnly: true,
       colorScheme: "rose",
     },
     {
@@ -594,11 +630,12 @@ export function AdminSidebar({
       href: "/b2b/users",
       icon: Users,
       category: "MANAGEMENT",
+      adminOnly: true,
       colorScheme: "blue",
     },
     ...(isTimesheetEnabled
       ? [
-        ...(isAdmin
+        ...(isServerAdmin
           ? [
             {
               id: "baker-fill-timesheet",
@@ -606,6 +643,7 @@ export function AdminSidebar({
               href: "/admin/fill-timesheet",
               icon: CalendarPlus,
               category: "MANAGEMENT" as const,
+              adminOnly: true,
               colorScheme: "purple" as const,
             },
           ]
@@ -626,6 +664,7 @@ export function AdminSidebar({
       href: "/b2b/broadcasts",
       icon: Radio,
       category: "MANAGEMENT",
+      adminOnly: true,
       badge: "CounterCub",
       colorScheme: "blue",
     },
@@ -635,6 +674,7 @@ export function AdminSidebar({
       href: "/b2b/smart-import",
       icon: Sparkles,
       category: "MANAGEMENT",
+      adminOnly: true,
       badge: "AI",
       colorScheme: "blue",
     },
@@ -644,6 +684,7 @@ export function AdminSidebar({
       href: "/b2b/store",
       icon: Store,
       category: "MANAGEMENT",
+      adminOnly: true,
       colorScheme: "slate",
     },
     {
@@ -661,6 +702,7 @@ export function AdminSidebar({
       href: "/b2b/support",
       icon: LifeBuoy,
       category: "MANAGEMENT",
+      adminOnly: true,
       colorScheme: "amber",
     },
   ];
@@ -693,19 +735,20 @@ export function AdminSidebar({
     },
     {
       id: "b2c-products",
-      label: "Products & Rates",
+      label: isB2CInventoryOn ? "Products & Inventory" : "Products & Rates",
       href: "/b2c/products",
       icon: Package,
       category: "OPERATIONS",
-      colorScheme: "blue",
-    },
-    {
-      id: "b2c-inventory",
-      label: "Inventory & Recipes",
-      href: "/b2c/inventory",
-      icon: Boxes,
-      category: "OPERATIONS",
-      badge: isB2CInventoryOn ? "Live" : "Optional",
+      adminOnly: true,
+      ...(isServerAdmin && b2cStockAlertCount > 0
+        ? {
+            alertBadge: {
+              count: b2cStockAlertCount,
+              href: "/b2c/products?tab=materials&filter=low",
+              title: `${b2cStockAlertCount} low or out-of-stock item${b2cStockAlertCount === 1 ? "" : "s"} — view alerts`,
+            },
+          }
+        : {}),
       colorScheme: "blue",
     },
     {
@@ -714,6 +757,7 @@ export function AdminSidebar({
       href: "/b2c/money",
       icon: Wallet,
       category: "FINANCE",
+      adminOnly: true,
       colorScheme: "blue",
     },
     {
@@ -722,6 +766,7 @@ export function AdminSidebar({
       href: "/admin/store",
       icon: Store,
       category: "MANAGEMENT",
+      adminOnly: true,
       colorScheme: "slate",
     },
     {
@@ -730,6 +775,7 @@ export function AdminSidebar({
       href: "/admin/users",
       icon: UserCog,
       category: "MANAGEMENT",
+      adminOnly: true,
       colorScheme: "blue",
     },
     {
@@ -738,6 +784,7 @@ export function AdminSidebar({
       href: "/admin/subscription",
       icon: CreditCard,
       category: "MANAGEMENT",
+      adminOnly: true,
       colorScheme: "blue",
     },
     {
@@ -746,6 +793,7 @@ export function AdminSidebar({
       href: "/admin/support",
       icon: LifeBuoy,
       category: "MANAGEMENT",
+      adminOnly: true,
       colorScheme: "amber",
     },
   ];
@@ -859,8 +907,10 @@ export function AdminSidebar({
     );
   };
 
+  const isRoleLocked = (item: NavItemConfig) => Boolean(item.adminOnly && !isServerAdmin);
+
   const isItemActive = (item: NavItemConfig) => {
-    if (item.isLocked) return false;
+    if (item.isLocked || isRoleLocked(item)) return false;
     if (item.id === "dashboard" && pathname === "/") return true;
     if ((item.id === "admin-sales" || item.id === "baker-sales-analytics") && pathname === "/admin/sales") return true;
     if (item.id === "baker-dashboard" && (pathname === "/b2b" || pathname === "/baker")) return true;
@@ -874,14 +924,15 @@ export function AdminSidebar({
   };
 
   const handleNavClick = (item: NavItemConfig, e?: React.MouseEvent) => {
-    if (item.isLocked) {
+    const roleLocked = isRoleLocked(item);
+    if (item.isLocked || roleLocked) {
       if (e) {
         e.preventDefault();
         e.stopPropagation();
       }
       setLockedModalInfo({
         isOpen: true,
-        type: item.lockedType || (isBakerActive ? "cafe" : "b2b"),
+        type: roleLocked ? "admin" : (item.lockedType || (isBakerActive ? "cafe" : "b2b")),
       });
       return;
     }
@@ -897,7 +948,9 @@ export function AdminSidebar({
 
   const renderDesktopNavCategories = (compact: boolean) =>
     categories.map((cat, catIdx) => {
-      const itemsInCat = activeNavItems.filter((item) => item.category === cat);
+      const itemsInCat = activeNavItems.filter(
+        (item) => item.category === cat && !isRoleLocked(item)
+      );
       if (itemsInCat.length === 0) return null;
 
       return (
@@ -914,7 +967,7 @@ export function AdminSidebar({
                   <span>Admin Access</span>
                 </span>
               )}
-              {cat === "MANAGEMENT" && (
+              {cat === "MANAGEMENT" && isServerAdmin && (
                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[8px] font-bold tracking-wider uppercase bg-blue-500/10 text-blue-300 border border-blue-500/25">
                   <Shield size={8} className="text-blue-400 shrink-0" />
                   <span>Admin</span>
@@ -929,6 +982,8 @@ export function AdminSidebar({
           {itemsInCat.map((item) => {
             const Icon = item.icon;
             const isActive = isItemActive(item);
+            const roleLocked = isRoleLocked(item);
+            const effectivelyLocked = Boolean(item.isLocked || roleLocked);
 
             return (
               <div key={item.id} className="relative group">
@@ -940,7 +995,7 @@ export function AdminSidebar({
                     compact
                       ? "w-9 h-8 mx-auto justify-center"
                       : "px-2 py-1.5 gap-2.5 justify-between text-xs",
-                    item.isLocked
+                    effectivelyLocked
                       ? "text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 border border-dashed border-slate-800/80"
                       : isActive
                         ? "bg-blue-600 text-white font-bold shadow-xs"
@@ -952,19 +1007,11 @@ export function AdminSidebar({
                     <span className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-4 bg-white rounded-r-full" />
                   )}
 
-                  {/* Subtle admin indicator dot in collapsed mode */}
-                  {compact && item.adminOnly && (
-                    <span
-                      className="w-1.5 h-1.5 rounded-full bg-amber-400 ring-1 ring-[#0B132B] absolute top-1 right-1"
-                      title="Admin privilege required"
-                    />
-                  )}
-
                   {/* Subtle locked indicator dot in collapsed mode */}
-                  {compact && item.isLocked && (
+                  {compact && effectivelyLocked && (
                     <span
                       className="w-1.5 h-1.5 rounded-full bg-amber-400 ring-1 ring-[#0B132B] absolute top-1 right-1"
-                      title="Feature locked"
+                      title={roleLocked ? "Admin access only" : "Feature locked"}
                     />
                   )}
 
@@ -978,12 +1025,22 @@ export function AdminSidebar({
                     </span>
                   )}
 
+                  {/* Low/out stock alert count badge in collapsed mode */}
+                  {compact && item.alertBadge && item.alertBadge.count > 0 && (
+                    <span
+                      className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 bg-amber-400 text-slate-950 text-[9.5px] font-black rounded-full flex items-center justify-center ring-2 ring-[#0B132B] shadow-xs"
+                      title={item.alertBadge.title}
+                    >
+                      {item.alertBadge.count > 9 ? "9+" : item.alertBadge.count}
+                    </span>
+                  )}
+
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Icon
                       size={16}
                       className={cn(
                         "shrink-0 transition-transform duration-150 group-hover/link:scale-110",
-                        item.isLocked ? "text-slate-500" : isActive ? "text-white" : "text-slate-400 group-hover/link:text-blue-400"
+                        effectivelyLocked ? "text-slate-500" : isActive ? "text-white" : "text-slate-400 group-hover/link:text-blue-400"
                       )}
                     />
                     {!compact && (
@@ -993,23 +1050,37 @@ export function AdminSidebar({
 
                   {/* Badge if present */}
                   {!compact && (
-                    item.isLocked ? (
+                    effectivelyLocked ? (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[8.5px] font-bold tracking-wider uppercase bg-amber-400/10 text-amber-300 border border-amber-400/30 shrink-0">
                         <BoldFilledLock size={9} className="text-amber-400 shrink-0" />
-                        <span>Locked</span>
+                        <span>{roleLocked ? "Admin" : "Locked"}</span>
                       </span>
-                    ) : item.adminOnly ? (
+                    ) : item.alertBadge && item.alertBadge.count > 0 ? (
                       <span
-                        className={cn(
-                          "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold tracking-wider uppercase shrink-0 border transition-all",
-                          isActive
-                            ? "bg-amber-400/25 text-amber-200 border-amber-300/40 shadow-xs"
-                            : "bg-amber-400/10 text-amber-300 border-amber-400/25 group-hover/link:bg-amber-400/20 group-hover/link:border-amber-400/40"
-                        )}
-                        title="Store Administrator Privilege Required"
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          router.push(item.alertBadge!.href);
+                          onItemClick?.();
+                          onCloseMobile?.();
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            router.push(item.alertBadge!.href);
+                            onItemClick?.();
+                            onCloseMobile?.();
+                          }
+                        }}
+                        title={item.alertBadge.title}
+                        aria-label={item.alertBadge.title}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-black shrink-0 bg-amber-400 text-slate-950 border border-amber-300 hover:bg-amber-300 transition-colors shadow-xs cursor-pointer"
                       >
-                        <Shield size={9} className="text-amber-400 shrink-0" />
-                        <span>Admin</span>
+                        <Bell size={10} className="shrink-0" />
+                        <span>{item.alertBadge.count > 99 ? "99+" : item.alertBadge.count}</span>
                       </span>
                     ) : item.badge ? (
                       <span
@@ -1096,7 +1167,9 @@ export function AdminSidebar({
         {/* Mobile Nav Items */}
         <div className="flex-1 overflow-y-auto py-2.5 px-2.5 space-y-3 scrollbar-none pb-10">
           {categories.map((cat, catIdx) => {
-            const itemsInCat = activeNavItems.filter((item) => item.category === cat);
+            const itemsInCat = activeNavItems.filter(
+              (item) => item.category === cat && !isRoleLocked(item)
+            );
             if (itemsInCat.length === 0) return null;
 
             return (
@@ -1111,7 +1184,7 @@ export function AdminSidebar({
                       <span>Admin Access</span>
                     </span>
                   )}
-                  {cat === "MANAGEMENT" && (
+                  {cat === "MANAGEMENT" && isServerAdmin && (
                     <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[8.5px] font-bold tracking-wider uppercase bg-blue-500/10 text-blue-300 border border-blue-500/25">
                       <Shield size={9} className="text-blue-400 shrink-0" />
                       <span>Admin</span>
@@ -1121,6 +1194,8 @@ export function AdminSidebar({
                 {itemsInCat.map((item) => {
                   const Icon = item.icon;
                   const isActive = isItemActive(item);
+                  const roleLocked = isRoleLocked(item);
+                  const effectivelyLocked = Boolean(item.isLocked || roleLocked);
 
                   return (
                     <Link
@@ -1129,7 +1204,7 @@ export function AdminSidebar({
                       onClick={(e) => handleNavClick(item, e)}
                       className={cn(
                         "relative flex items-center min-h-[42px] px-3 py-2 rounded-xl font-semibold transition-all duration-150 justify-between text-xs sm:text-sm active:scale-[0.98]",
-                        item.isLocked
+                        effectivelyLocked
                           ? "text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 border border-dashed border-slate-800/80"
                           : isActive
                             ? "bg-blue-600 text-white font-bold shadow-md shadow-blue-900/30"
@@ -1141,28 +1216,43 @@ export function AdminSidebar({
                           size={17}
                           className={cn(
                             "shrink-0",
-                            item.isLocked ? "text-slate-500" : isActive ? "text-white" : "text-slate-400"
+                            effectivelyLocked ? "text-slate-500" : isActive ? "text-white" : "text-slate-400"
                           )}
                         />
                         <span className="truncate">{item.label}</span>
                       </div>
 
-                      {item.isLocked ? (
+                      {effectivelyLocked ? (
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider bg-amber-400/10 text-amber-300 border border-amber-400/30 shrink-0">
                           <BoldFilledLock size={10} className="text-amber-400 shrink-0" />
-                          <span>Locked</span>
+                          <span>{roleLocked ? "Admin" : "Locked"}</span>
                         </span>
-                      ) : item.adminOnly ? (
+                      ) : item.alertBadge && item.alertBadge.count > 0 ? (
                         <span
-                          className={cn(
-                            "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[9.5px] font-bold uppercase tracking-wider shrink-0 border transition-all",
-                            isActive
-                              ? "bg-amber-400/25 text-amber-200 border-amber-300/40 shadow-xs"
-                              : "bg-amber-400/10 text-amber-300 border-amber-400/25"
-                          )}
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            router.push(item.alertBadge!.href);
+                            onItemClick?.();
+                            onCloseMobile?.();
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              router.push(item.alertBadge!.href);
+                              onItemClick?.();
+                              onCloseMobile?.();
+                            }
+                          }}
+                          title={item.alertBadge.title}
+                          aria-label={item.alertBadge.title}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 bg-amber-400 text-slate-950 border border-amber-300 hover:bg-amber-300 transition-colors shadow-xs cursor-pointer"
                         >
-                          <Shield size={10} className="text-amber-400 shrink-0" />
-                          <span>Admin</span>
+                          <Bell size={11} className="shrink-0" />
+                          <span>{item.alertBadge.count > 99 ? "99+" : item.alertBadge.count}</span>
                         </span>
                       ) : item.badge ? (
                         <span
@@ -1579,14 +1669,18 @@ export function AdminSidebar({
                 </div>
                 <div className="min-w-0">
                   <h3 className="font-extrabold text-base text-[#0F172A] leading-tight truncate">
-                    {lockedModalInfo.type === "cafe"
-                      ? "Cafe POS & Retail Locked"
-                      : "B2B Wholesale Locked"}
+                    {lockedModalInfo.type === "admin"
+                      ? "Admin Access Only"
+                      : lockedModalInfo.type === "cafe"
+                        ? "Cafe POS & Retail Locked"
+                        : "B2B Wholesale Locked"}
                   </h3>
                   <p className="text-[11px] font-medium text-[#64748B] mt-0.5 truncate">
-                    {lockedModalInfo.type === "cafe"
-                      ? "Store configured for B2B Supply"
-                      : "Store configured for Cafe Retail POS"}
+                    {lockedModalInfo.type === "admin"
+                      ? "Restricted to store administrators"
+                      : lockedModalInfo.type === "cafe"
+                        ? "Store configured for B2B Supply"
+                        : "Store configured for Cafe Retail POS"}
                   </p>
                 </div>
               </div>
@@ -1603,7 +1697,16 @@ export function AdminSidebar({
 
             {/* Description */}
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs text-slate-600 leading-relaxed space-y-2">
-              {lockedModalInfo.type === "cafe" ? (
+              {lockedModalInfo.type === "admin" ? (
+                <>
+                  <p className="font-medium text-slate-700">
+                    This section is strictly restricted to <strong>Store Administrators</strong>.
+                  </p>
+                  <p className="text-slate-500">
+                    Profit margins, product costs, sales totals, and store management controls are hidden from staff accounts.
+                  </p>
+                </>
+              ) : lockedModalInfo.type === "cafe" ? (
                 <>
                   <p className="font-medium text-slate-700">
                     This business workspace is currently configured for <strong>B2B Supply &amp; Wholesale Dispatch</strong>.
@@ -1628,7 +1731,9 @@ export function AdminSidebar({
             <div className="flex items-start gap-2.5 p-3 rounded-2xl bg-blue-50/80 border border-blue-100 text-xs text-blue-900 font-medium">
               <Shield size={16} className="text-blue-600 shrink-0 mt-0.5" />
               <p className="leading-snug">
-                Need access to both modules? Contact your Super Administrator from the CounterCub Command Center to enable dual-mode access.
+                {lockedModalInfo.type === "admin"
+                  ? "Need access? Ask your store administrator if you believe you should have admin permissions."
+                  : "Need access to both modules? Contact your Super Administrator from the CounterCub Command Center to enable dual-mode access."}
               </p>
             </div>
 

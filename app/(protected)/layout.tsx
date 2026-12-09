@@ -7,6 +7,7 @@ import { useUser } from "@/lib/hooks/useUser";
 import { useProfile } from "@/lib/hooks/useProfile";
 import { useTenant } from "@/lib/context/TenantContext";
 import { resolveCanonicalHostname } from "@/lib/tenant/hostnameResolver";
+import { isAdminOnlyPath as checkAdminOnlyPath } from "@/lib/auth/adminAccess";
 import { Loader2, ShieldAlert } from "lucide-react";
 import Link from "next/link";
 
@@ -99,14 +100,8 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
   }
 
   // 3. Store Admin route protection: Strictly block non-admins with Restricted Area screen
-  const isAdminOnlyPath = Boolean(
-    pathname?.startsWith("/admin") ||
-      pathname?.startsWith("/b2b/users") ||
-      pathname?.startsWith("/b2b/store") ||
-      pathname?.startsWith("/b2b/smart-import") ||
-      pathname?.startsWith("/b2b/support") ||
-      pathname?.startsWith("/smart-import")
-  );
+  // Uses shared ADMIN_ONLY_ROUTE_PREFIXES (/admin, /smart-import, /b2b/users, /b2b/store, /b2b/products, /b2c/money, etc.)
+  const isAdminOnlyPath = checkAdminOnlyPath(pathname);
   const isUserAdmin = Boolean(flags?.isAdmin || flags?.isSuperAdmin);
 
   if (isAdminOnlyPath && !isUserAdmin) {

@@ -56,10 +56,17 @@ export interface ProductInventoryMetrics {
   trackingMode: ProductTrackingMode;
   effectiveCost: number;
   source: "manual" | "recipe" | "ready_stock";
+  /** For ready_stock: exact stock count. For recipe: theoretical exclusive max if all shared ingredients go only to this product. */
   availableUnits: number | null;
   lowThreshold: number | null;
   stockStatus: StockStatus;
   linkedMaterialId?: string;
+  /** Recipe-only metadata for honest status badges & shared-ingredient awareness */
+  ingredientCount?: number;
+  limitingMaterialName?: string | null;
+  lowMaterials?: string[];
+  outMaterials?: string[];
+  sharedIngredientCount?: number;
 }
 
 export interface SaleLineInput {
@@ -287,20 +294,51 @@ export function resolveProductInventoryMetrics(params: {
 
     let minMakeable = Infinity;
     let anyLow = false;
+    let limitingMaterialName: string | null = null;
+    const lowMaterials: string[] = [];
+    const outMaterials: string[] = [];
+
+    const otherRecipeMaterialIds = new Set<string>();
+    for (const other of recipes) {
+      if (other.product_id === product.id || other.tracking_mode !== "recipe") continue;
+      for (const otherIng of other.ingredients || []) {
+        if (otherIng.material_id) otherRecipeMaterialIds.add(otherIng.material_id);
+      }
+    }
+    const seenSharedIds = new Set<string>();
 
     for (const ing of recipe.ingredients) {
       const mat = materialsById.get(ing.material_id);
       if (!mat) {
         minMakeable = 0;
+        if (!outMaterials.includes("Missing item")) outMaterials.push("Missing item");
+        limitingMaterialName = "Missing item";
         continue;
       }
-      const perUnitBase = convertInventoryQty(ing.qty, ing.unit, mat.unit) / batchYield;
-      if (perUnitBase > 0) {
-        const canMake = Math.floor((Math.max(0, mat.current_stock) + 1e-9) / perUnitBase);
-        minMakeable = Math.min(minMakeable, canMake);
+
+      if (otherRecipeMaterialIds.has(mat.id)) {
+        seenSharedIds.add(mat.id);
       }
-      if (mat.current_stock <= 0 || mat.current_stock <= mat.low_stock_level) {
+
+      const perUnitBase = convertInventoryQty(ing.qty, ing.unit, mat.unit) / batchYield;
+      const canMake =
+        perUnitBase > 0
+          ? Math.floor((Math.max(0, mat.current_stock) + 1e-9) / perUnitBase)
+          : Infinity;
+
+      if (perUnitBase > 0 && canMake < minMakeable) {
+        minMakeable = canMake;
+        limitingMaterialName = mat.name;
+      }
+
+      if (mat.current_stock <= 0 || (perUnitBase > 0 && canMake <= 0)) {
+        if (!outMaterials.includes(mat.name)) outMaterials.push(mat.name);
+        if (minMakeable === 0 && !limitingMaterialName) {
+          limitingMaterialName = mat.name;
+        }
+      } else if (mat.current_stock <= mat.low_stock_level) {
         anyLow = true;
+        if (!lowMaterials.includes(mat.name)) lowMaterials.push(mat.name);
       }
     }
 
@@ -315,6 +353,11 @@ export function resolveProductInventoryMetrics(params: {
       availableUnits,
       lowThreshold: 5,
       stockStatus,
+      ingredientCount: recipe.ingredients.length,
+      limitingMaterialName,
+      lowMaterials,
+      outMaterials,
+      sharedIngredientCount: seenSharedIds.size,
     };
   }
 
@@ -485,4 +528,49 @@ export function computeWasteDeductions(params: {
     unit: prod.unit || "pcs",
     targetName: prod.name,
   };
+}
+
+function summarizeMaterialList(names?: string[], fallback?: string | null): string {
+  const list = (names || []).filter(Boolean);
+  if (list.length === 0) return fallback || "";
+  if (list.length === 1) return list[0];
+  return `${list[0]} +${list.length - 1}`;
+}
+
+/**
+ * Formats an honest, user-friendly stock/readiness badge label for product lists and POS/Dispatch screens.
+ * Ready-stock products show exact countable stock; recipe products show ingredient readiness rather than
+ * misleading per-product "Can make X" totals that ignore shared ingredients.
+ */
+export function formatProductStockBadge(
+  metrics: Pick<
+    ProductInventoryMetrics,
+    "trackingMode" | "stockStatus" | "availableUnits" | "limitingMaterialName" | "lowMaterials" | "outMaterials"
+  >,
+  options?: { compact?: boolean }
+): string {
+  const compact = Boolean(options?.compact);
+
+  if (metrics.trackingMode === "ready_stock") {
+    const qty = metrics.availableUnits ?? 0;
+    if (compact) {
+      return metrics.stockStatus === "out" ? "0 stock" : `Low: ${qty}`;
+    }
+    return `Stock: ${qty}`;
+  }
+
+  if (metrics.trackingMode === "recipe") {
+    const prefix = compact ? "" : "Recipe · ";
+    if (metrics.stockStatus === "out") {
+      const matLabel = summarizeMaterialList(metrics.outMaterials, metrics.limitingMaterialName);
+      return matLabel ? `${prefix}Out: ${matLabel}` : `${prefix}Out of stock`;
+    }
+    if (metrics.stockStatus === "low") {
+      const matLabel = summarizeMaterialList(metrics.lowMaterials, metrics.limitingMaterialName);
+      return matLabel ? `${prefix}Low: ${matLabel}` : `${prefix}Low stock`;
+    }
+    return compact ? "Ready" : `${prefix}Ready`;
+  }
+
+  return "";
 }

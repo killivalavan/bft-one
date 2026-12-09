@@ -6,6 +6,7 @@ import {
   computeSaleStockDeductions,
   computeWasteDeductions,
   convertInventoryQty,
+  formatProductStockBadge,
   resolveProductInventoryMetrics,
 } from "../../lib/services/channelInventoryEngine.ts";
 import { computeB2CPeriodAnalytics } from "../../lib/services/b2cAnalytics.ts";
@@ -286,5 +287,202 @@ test("Channel Inventory Engine & B2C Profit Toggle Isolation", async (t) => {
     assert.equal(invAnalytics.totalWastageLoss, 30);
     assert.equal(invAnalytics.netProfit, 95);
     assert.equal(invAnalytics.netCashFlowInHand, 200);
+  });
+
+  await t.test("recipe metadata detects shared ingredients, limiting material, and honest badge labels", () => {
+    const materials = [
+      {
+        id: "mat-flour",
+        channel: "b2b",
+        name: "Maida Flour",
+        kind: "ingredient",
+        unit: "kg",
+        cost_per_unit: 50,
+        current_stock: 10,
+        low_stock_level: 2,
+        is_active: true,
+      },
+      {
+        id: "mat-cocoa",
+        channel: "b2b",
+        name: "Cocoa",
+        kind: "ingredient",
+        unit: "kg",
+        cost_per_unit: 400,
+        current_stock: 1,
+        low_stock_level: 2,
+        is_active: true,
+      },
+      {
+        id: "mat-sugar",
+        channel: "b2b",
+        name: "Sugar",
+        kind: "ingredient",
+        unit: "kg",
+        cost_per_unit: 45,
+        current_stock: 0,
+        low_stock_level: 2,
+        is_active: true,
+      },
+    ];
+
+    const recipes = [
+      {
+        id: "rec-1",
+        channel: "b2b",
+        product_id: "p-test1",
+        tracking_mode: "recipe",
+        batch_yield: 1,
+        ingredients: [{ material_id: "mat-flour", qty: 250, unit: "g" }],
+      },
+      {
+        id: "rec-2",
+        channel: "b2b",
+        product_id: "p-brownie",
+        tracking_mode: "recipe",
+        batch_yield: 1,
+        ingredients: [
+          { material_id: "mat-flour", qty: 250, unit: "g" },
+          { material_id: "mat-cocoa", qty: 50, unit: "g" },
+        ],
+      },
+      {
+        id: "rec-3",
+        channel: "b2b",
+        product_id: "p-cake",
+        tracking_mode: "recipe",
+        batch_yield: 1,
+        ingredients: [{ material_id: "mat-sugar", qty: 100, unit: "g" }],
+      },
+    ];
+
+    const test1Metrics = resolveProductInventoryMetrics({
+      inventoryEnabled: true,
+      product: { id: "p-test1", name: "Test 1", unit: "Pcs" },
+      materials,
+      recipes,
+    });
+    assert.equal(test1Metrics.stockStatus, "ok");
+    assert.equal(test1Metrics.availableUnits, 40);
+    assert.equal(test1Metrics.sharedIngredientCount, 1);
+    assert.equal(test1Metrics.limitingMaterialName, "Maida Flour");
+    assert.equal(formatProductStockBadge(test1Metrics), "Recipe · Ready");
+    assert.equal(formatProductStockBadge(test1Metrics, { compact: true }), "Ready");
+
+    const brownieMetrics = resolveProductInventoryMetrics({
+      inventoryEnabled: true,
+      product: { id: "p-brownie", name: "Brownie", unit: "Pcs" },
+      materials,
+      recipes,
+    });
+    assert.equal(brownieMetrics.stockStatus, "low");
+    assert.equal(brownieMetrics.availableUnits, 20);
+    assert.equal(brownieMetrics.limitingMaterialName, "Cocoa");
+    assert.deepEqual(brownieMetrics.lowMaterials, ["Cocoa"]);
+    assert.equal(formatProductStockBadge(brownieMetrics), "Recipe · Low: Cocoa");
+    assert.equal(formatProductStockBadge(brownieMetrics, { compact: true }), "Low: Cocoa");
+
+    const cakeMetrics = resolveProductInventoryMetrics({
+      inventoryEnabled: true,
+      product: { id: "p-cake", name: "Cake", unit: "Pcs" },
+      materials,
+      recipes,
+    });
+    assert.equal(cakeMetrics.stockStatus, "out");
+    assert.deepEqual(cakeMetrics.outMaterials, ["Sugar"]);
+    assert.equal(formatProductStockBadge(cakeMetrics), "Recipe · Out: Sugar");
+    assert.equal(formatProductStockBadge(cakeMetrics, { compact: true }), "Out: Sugar");
+
+    // Ready stock formatting stays exact
+    assert.equal(
+      formatProductStockBadge({
+        trackingMode: "ready_stock",
+        stockStatus: "low",
+        availableUnits: 3,
+      }),
+      "Stock: 3"
+    );
+    assert.equal(
+      formatProductStockBadge(
+        {
+          trackingMode: "ready_stock",
+          stockStatus: "out",
+          availableUnits: 0,
+        },
+        { compact: true }
+      ),
+      "0 stock"
+    );
+
+    // Edge cases: multiple low/out materials (+N), low via availableUnits <= 5, missing material, none mode
+    const multiLow = resolveProductInventoryMetrics({
+      inventoryEnabled: true,
+      product: { id: "p-multi", name: "Multi", unit: "Pcs" },
+      materials: [
+        { ...materials[0], current_stock: 1, low_stock_level: 2 }, // Flour low
+        { ...materials[1], current_stock: 1, low_stock_level: 2 }, // Cocoa low
+      ],
+      recipes: [
+        {
+          id: "rec-multi",
+          channel: "b2b",
+          product_id: "p-multi",
+          tracking_mode: "recipe",
+          batch_yield: 1,
+          ingredients: [
+            { material_id: "mat-flour", qty: 100, unit: "g" },
+            { material_id: "mat-cocoa", qty: 50, unit: "g" },
+          ],
+        },
+      ],
+    });
+    assert.equal(formatProductStockBadge(multiLow), "Recipe · Low: Maida Flour +1");
+    assert.equal(formatProductStockBadge(multiLow, { compact: true }), "Low: Maida Flour +1");
+
+    const lowByQtyOnly = resolveProductInventoryMetrics({
+      inventoryEnabled: true,
+      product: { id: "p-few", name: "Few", unit: "Pcs" },
+      materials: [{ ...materials[0], current_stock: 1, low_stock_level: 0.2 }],
+      recipes: [
+        {
+          id: "rec-few",
+          channel: "b2b",
+          product_id: "p-few",
+          tracking_mode: "recipe",
+          batch_yield: 1,
+          ingredients: [{ material_id: "mat-flour", qty: 250, unit: "g" }], // 1kg / 250g = 4 <= 5
+        },
+      ],
+    });
+    assert.equal(lowByQtyOnly.stockStatus, "low");
+    assert.equal(lowByQtyOnly.availableUnits, 4);
+    assert.equal(formatProductStockBadge(lowByQtyOnly), "Recipe · Low: Maida Flour");
+
+    const missingMat = resolveProductInventoryMetrics({
+      inventoryEnabled: true,
+      product: { id: "p-missing", name: "Missing", unit: "Pcs" },
+      materials,
+      recipes: [
+        {
+          id: "rec-missing",
+          channel: "b2b",
+          product_id: "p-missing",
+          tracking_mode: "recipe",
+          batch_yield: 1,
+          ingredients: [{ material_id: "mat-deleted", qty: 100, unit: "g" }],
+        },
+      ],
+    });
+    assert.equal(missingMat.stockStatus, "out");
+    assert.equal(missingMat.availableUnits, 0);
+    assert.equal(formatProductStockBadge(missingMat), "Recipe · Out: Missing item");
+    assert.equal(
+      formatProductStockBadge({
+        trackingMode: "none",
+        stockStatus: "untracked",
+        availableUnits: null,
+      }),
+      ""
+    );
   });
 });

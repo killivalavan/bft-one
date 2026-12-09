@@ -354,7 +354,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
             if (!biz) {
               const { data: clientBiz, error: bizErr } = await supabaseClient
                 .from("businesses")
-                .select("*")
+                .select("id, name, slug, logo_url, signature_url, address, phone, gstin, upi_id, currency_symbol, timezone, geofence_lat, geofence_lng, geofence_radius_meters, geofence_enabled, enabled_modules, plan_type, max_users, is_active")
                 .eq("id", prof.business_id)
                 .maybeSingle();
               if (bizErr) throw bizErr;
@@ -401,7 +401,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
             if (!bizBySlug) {
               const { data: queriedBiz } = await supabaseClient
                 .from("businesses")
-                .select("*")
+                .select("id, name, slug, logo_url, signature_url, address, phone, gstin, upi_id, currency_symbol, timezone, geofence_lat, geofence_lng, geofence_radius_meters, geofence_enabled, enabled_modules, plan_type, max_users, is_active")
                 .eq("slug", hostRes.tenantSlug)
                 .maybeSingle();
               bizBySlug = queriedBiz;
@@ -602,6 +602,14 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         ? localExtra.signature_url
         : raw.signature_url || null;
 
+    const sanitizedModules: Record<string, any> = { ...(raw.enabled_modules || {}) };
+    delete sanitizedModules._b2b_data;
+    delete sanitizedModules._b2c_data;
+    delete sanitizedModules._b2b_clients;
+    delete sanitizedModules._b2c_clients;
+    delete sanitizedModules._b2b_inventory;
+    delete sanitizedModules._b2c_inventory;
+
     return {
       id: bizId,
       name: raw.name || localExtra.name || "",
@@ -622,7 +630,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       geofence_lng: resolvedLng,
       geofence_radius_meters: resolvedRadius,
       geofence_enabled: resolvedEnabled,
-      enabled_modules: raw.enabled_modules || {},
+      enabled_modules: sanitizedModules,
       plan_type: raw.plan_type || "pro",
       max_users: raw.max_users || 50,
       is_active: raw.is_active !== false,

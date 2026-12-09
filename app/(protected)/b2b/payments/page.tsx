@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useTenant } from "@/lib/context/TenantContext";
+import { useIsStoreAdmin } from "@/lib/hooks/useIsStoreAdmin";
 import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/utils/cn";
 import { supabaseClient } from "@/lib/supabaseClient";
@@ -30,6 +31,7 @@ export interface BakerPaymentRecord {
 
 export default function BakerPaymentsPage() {
   const { business } = useTenant();
+  const { isAdmin } = useIsStoreAdmin();
   const { toast } = useToast();
   const searchParams = useSearchParams();
   const initialStore = searchParams?.get("store") || "";
@@ -877,8 +879,9 @@ export default function BakerPaymentsPage() {
         )}
 
         {/* ==================================================== */}
-        {/* METRIC CARDS (DYNAMICALLY SCOPED)                   */}
+        {/* METRIC CARDS (DYNAMICALLY SCOPED, ADMIN ONLY)        */}
         {/* ==================================================== */}
+        {isAdmin && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
           <div className="p-4 rounded-3xl bg-white border border-[#E2E8F0] shadow-xs flex items-center justify-between">
             <div>
@@ -923,6 +926,7 @@ export default function BakerPaymentsPage() {
             </div>
           </div>
         </div>
+        )}
 
         {/* ==================================================== */}
         {/* FILTER BAR & VIEW TABS                               */}

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useTenant } from "@/lib/context/TenantContext";
+import { useIsStoreAdmin } from "@/lib/hooks/useIsStoreAdmin";
 import { cn } from "@/lib/utils/cn";
 import { supabaseClient } from "@/lib/supabaseClient";
 import { format, subDays, startOfMonth, endOfMonth, isWithinInterval } from "date-fns";
@@ -20,6 +21,7 @@ import {
 } from "@/lib/data/royalBakerDemoData";
 import { useB2BWorkspace } from "@/lib/hooks/useB2BData";
 import { useChannelInventory } from "@/lib/hooks/useChannelInventory";
+import { ChannelStockAlertsCard } from "@/components/inventory/ChannelInventoryPanels";
 import { formatCafeName, capitalizeWords } from "@/lib/utils/bakerUtils";
 import { fetchB2BClients, B2B_CUSTOMERS_UPDATED_EVENT } from "@/lib/services/b2bClients";
 import StoreActivityMonitor, { MonitorStoreRecord } from "@/components/baker/StoreActivityMonitor";
@@ -75,6 +77,7 @@ const emptySubscribe = () => () => {};
 
 export default function HomeBakerDashboardPage() {
   const { business, isModuleEnabled } = useTenant();
+  const { isAdmin } = useIsStoreAdmin();
   const bizId = business?.id || "default";
   const { data: b2bInv } = useChannelInventory(bizId, "b2b");
   const isInventoryOn = Boolean(
@@ -347,6 +350,11 @@ export default function HomeBakerDashboardPage() {
   const netProfit = grossSales - totalRawCost - periodWastageLoss;
   const isProfitPositive = netProfit >= 0;
   const netMargin = grossSales > 0 ? ((netProfit / grossSales) * 100).toFixed(1) : "0";
+  const lowStockAlertsCount = isInventoryOn
+    ? (b2bInv?.materials || []).filter(
+        (m) => m.is_active !== false && (m.current_stock <= 0 || m.current_stock <= m.low_stock_level)
+      ).length
+    : 0;
 
   // Collected vs Unpaid Receivables
   const collectedPayments = currentInvoices
@@ -568,29 +576,37 @@ export default function HomeBakerDashboardPage() {
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-[#64748B] truncate mt-0.5">
-                <span className="sm:hidden">{greeting} · Wholesale dispatch &amp; profit</span>
-                <span className="hidden sm:inline">{greeting} · Wholesale dispatch operations &amp; profit analytics</span>
+                {isAdmin ? (
+                  <>
+                    <span className="sm:hidden">{greeting} · Wholesale dispatch &amp; profit</span>
+                    <span className="hidden sm:inline">{greeting} · Wholesale dispatch operations &amp; profit analytics</span>
+                  </>
+                ) : (
+                  <span>{greeting} · Wholesale dispatch operations</span>
+                )}
               </p>
             </div>
           </div>
 
           {/* Primary Action Buttons (3D Toggle & New Dispatch Slip) */}
-          <div className="grid grid-cols-2 sm:flex items-center gap-2 sm:gap-2.5 w-full md:w-auto shrink-0">
-            {/* 3D City View Toggle */}
-            <button
-              type="button"
-              onClick={handleToggle3D}
-              className={cn(
-                "w-full sm:w-auto h-9 px-3 sm:px-3.5 rounded-xl text-xs font-extrabold transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer border",
-                show3DCity
-                  ? "bg-slate-900 text-white border-slate-900 shadow-xs"
-                  : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-              )}
-              title="Toggle interactive 3D View"
-            >
-              <Layers size={14} className="shrink-0" aria-hidden="true" />
-              <span>{show3DCity ? "Hide 3D View" : "3D View"}</span>
-            </button>
+          <div className={cn(isAdmin ? "grid grid-cols-2 sm:flex" : "flex", "items-center gap-2 sm:gap-2.5 w-full md:w-auto shrink-0")}>
+            {/* 3D City View Toggle (Admin Only) */}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={handleToggle3D}
+                className={cn(
+                  "w-full sm:w-auto h-9 px-3 sm:px-3.5 rounded-xl text-xs font-extrabold transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer border",
+                  show3DCity
+                    ? "bg-slate-900 text-white border-slate-900 shadow-xs"
+                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                )}
+                title="Toggle interactive 3D View"
+              >
+                <Layers size={14} className="shrink-0" aria-hidden="true" />
+                <span>{show3DCity ? "Hide 3D View" : "3D View"}</span>
+              </button>
+            )}
 
             {/* Quick Action Button: New Dispatch Slip */}
             <Link
@@ -607,8 +623,8 @@ export default function HomeBakerDashboardPage() {
     </div>
 
       <div className="w-full px-1 sm:px-2 md:px-0 pt-2.5 sm:pt-3 pb-6 space-y-5 sm:space-y-6">
-        {/* Interactive Three.js 3D Supply City Dashboard (Load Once, Toggle Fast) */}
-        {hasActivated3D && (
+        {/* Interactive Three.js 3D Supply City Dashboard (Admin Only) */}
+        {isAdmin && hasActivated3D && (
           <div className={cn("w-full transition-opacity duration-300", !show3DCity && "hidden")}>
             <React.Suspense fallback={<B2BCitySkeleton />}>
               <B2BCityDashboard
@@ -620,6 +636,45 @@ export default function HomeBakerDashboardPage() {
           </div>
         )}
 
+        {!isAdmin && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="p-3.5 rounded-2xl bg-white border border-slate-200 shadow-2xs">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Today&apos;s Slips</p>
+              <p className="text-xl font-black text-slate-900 mt-1 tabular-nums">
+                {invoices.filter((i) => i.date === format(new Date(), "yyyy-MM-dd")).length}
+              </p>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-white border border-slate-200 shadow-2xs">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Unpaid Slips</p>
+              <p className="text-xl font-black text-amber-600 mt-1 tabular-nums">
+                {invoices.filter((i) => i.status === "unpaid").length}
+              </p>
+            </div>
+            <Link
+              href="/b2b/dispatch"
+              className="p-3.5 rounded-2xl bg-blue-50/70 border border-blue-200 hover:border-blue-400 transition-all flex items-center justify-between gap-2"
+            >
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-blue-700">Quick Action</p>
+                <p className="text-xs sm:text-sm font-extrabold text-blue-900 mt-0.5">New Dispatch Slip</p>
+              </div>
+              <Send size={16} className="text-blue-600 shrink-0" />
+            </Link>
+            <Link
+              href="/b2b/payments"
+              className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 hover:border-emerald-400 transition-all flex items-center justify-between gap-2"
+            >
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Collections</p>
+                <p className="text-xs sm:text-sm font-extrabold text-emerald-900 mt-0.5">Record Payment</p>
+              </div>
+              <CreditCard size={16} className="text-emerald-600 shrink-0" />
+            </Link>
+          </div>
+        )}
+
+        {isAdmin && (
+          <>
         {/* Active Reporting Period Sub-Bar with Period Switcher Pills */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs text-slate-500 bg-white px-3.5 sm:px-4 py-2.5 rounded-xl sm:rounded-2xl border border-slate-200 shadow-2xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between lg:justify-start gap-2.5 sm:gap-3 w-full lg:w-auto">
@@ -731,20 +786,39 @@ export default function HomeBakerDashboardPage() {
           </Link>
 
           <Link
-            href="/b2b/products"
-            className="p-2.5 sm:p-3.5 rounded-xl sm:rounded-2xl bg-white border border-[#E2E8F0] hover:border-blue-400 hover:shadow-xs transition-all flex items-center gap-2 sm:gap-3 group"
+            href={lowStockAlertsCount > 0 ? "/b2b/products?tab=materials&filter=low" : "/b2b/products"}
+            className={cn(
+              "p-2.5 sm:p-3.5 rounded-xl sm:rounded-2xl bg-white border hover:shadow-xs transition-all flex items-center gap-2 sm:gap-3 group",
+              lowStockAlertsCount > 0
+                ? "border-amber-300 hover:border-amber-400"
+                : "border-[#E2E8F0] hover:border-blue-400"
+            )}
           >
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center group-hover:scale-105 transition-transform shrink-0 border border-blue-100">
+            <div className={cn(
+              "w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center group-hover:scale-105 transition-transform shrink-0 border",
+              lowStockAlertsCount > 0
+                ? "bg-amber-50 text-amber-600 border-amber-200"
+                : "bg-blue-50 text-blue-600 border-blue-100"
+            )}>
               <Package size={15} className="sm:hidden" aria-hidden="true" />
               <Package size={18} className="hidden sm:block" aria-hidden="true" />
             </div>
             <div className="min-w-0 flex-1">
-              <span className="text-[11px] xs:text-[11.5px] sm:text-xs font-black text-[#0F172A] block leading-tight truncate">
-                <span className="xs:hidden">Catalog</span>
-                <span className="hidden xs:inline">Product Catalog</span>
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] xs:text-[11.5px] sm:text-xs font-black text-[#0F172A] block leading-tight truncate">
+                  <span className="xs:hidden">Catalog</span>
+                  <span className="hidden xs:inline">
+                    {isInventoryOn ? "Products & Stock" : "Product Catalog"}
+                  </span>
+                </span>
+                {lowStockAlertsCount > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black bg-rose-100 text-rose-700 border border-rose-200 shrink-0">
+                    {lowStockAlertsCount} Low
+                  </span>
+                )}
+              </div>
               <span className="text-[9.5px] sm:text-[11px] text-[#64748B] block mt-0.5 truncate">
-                Pricing &amp; Costs
+                {lowStockAlertsCount > 0 ? "Tap to restock alerts" : "Pricing & Costs"}
               </span>
             </div>
           </Link>
@@ -954,6 +1028,21 @@ export default function HomeBakerDashboardPage() {
         </div>
 
         {/* ========================================================= */}
+        {/* 3B. DEDICATED INVENTORY & INGREDIENT ALERTS SPACE         */}
+        {/* ========================================================= */}
+        <ChannelStockAlertsCard
+          bizId={bizId}
+          channel="b2b"
+          isInventoryOn={isInventoryOn}
+          materials={b2bInv?.materials || []}
+          recipes={b2bInv?.recipes || []}
+          products={Array.isArray(cloudData?.products) ? cloudData.products : []}
+          currencySymbol={business?.currency_symbol || "₹"}
+          manageHref="/b2b/products?tab=materials&filter=low"
+          catalogHref="/b2b/products"
+        />
+
+        {/* ========================================================= */}
         {/* 4. SEYALPRO INTELLIGENCE & ACTION CENTER                  */}
         {/* ========================================================= */}
         <StoreActivityMonitor
@@ -983,12 +1072,15 @@ export default function HomeBakerDashboardPage() {
           grossSales={grossSales}
           pendingDues={pendingDues}
         />
+          </>
+        )}
 
         {/* ========================================================= */}
         {/* 6. OPERATIONAL SECTION: PENDING BALANCES & RECENT SLIPS   */}
         {/* ========================================================= */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-          {/* Left Column: Pending Client Balances */}
+        <div className={cn("grid grid-cols-1 gap-4 sm:gap-6", isAdmin && "lg:grid-cols-2")}>
+          {/* Left Column: Pending Client Balances (Admin Only) */}
+          {isAdmin && (
           <div className="bg-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-[#E2E8F0] shadow-xs space-y-3">
             <div className="flex items-center justify-between gap-2 border-b border-[#F1F5F9] pb-2.5 sm:pb-3">
               <div className="flex items-center gap-1.5 min-w-0">
@@ -1096,6 +1188,7 @@ export default function HomeBakerDashboardPage() {
               </div>
             )}
           </div>
+          )}
 
           {/* Right Column: Recent Delivery Slips */}
           <div className="bg-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-[#E2E8F0] shadow-xs space-y-3">

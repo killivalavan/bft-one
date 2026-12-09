@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useTenant } from "@/lib/context/TenantContext";
+import { useIsStoreAdmin } from "@/lib/hooks/useIsStoreAdmin";
 import { useToast } from "@/components/ui/Toast";
 import {
   useB2CWorkspace,
@@ -34,6 +35,7 @@ import {
 
 export default function B2CTodayPage() {
   const { business } = useTenant();
+  const { isAdmin } = useIsStoreAdmin();
   const { toast } = useToast();
   const bizId = business?.id || "default";
   const sym = business?.currency_symbol || "₹";
@@ -187,8 +189,9 @@ export default function B2CTodayPage() {
 
   return (
     <div className="space-y-4 pb-6">
-      {/* 1. Top 3 Big-Number Summary Strip */}
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+      {/* 1. Top Big-Number Summary Strip */}
+      <div className={cn("grid gap-2 sm:gap-3", isAdmin ? "grid-cols-3" : "grid-cols-2")}>
+        {isAdmin && (
         <div className="bg-white rounded-2xl border border-[#E2E8F0] px-3 py-2.5 sm:p-3.5 shadow-2xs min-w-0">
           <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-tight sm:tracking-wide text-[#64748B] truncate">
             <span className="sm:hidden">Cash / UPI</span>
@@ -199,6 +202,7 @@ export default function B2CTodayPage() {
             {Math.round(todaySummary.cashUpiToday).toLocaleString("en-IN")}
           </div>
         </div>
+        )}
 
         <div className="bg-white rounded-2xl border border-[#E2E8F0] px-3 py-2.5 sm:p-3.5 shadow-2xs min-w-0">
           <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-tight sm:tracking-wide text-[#64748B] truncate">
