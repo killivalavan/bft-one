@@ -94,44 +94,42 @@ const SITE_FAQS: LandingFaqItem[] = [
   {
     question: "Is CounterCub POS & B2B Billing Dashboard really free forever?",
     answer:
-      "Yes. CounterCub offers a Free Dashboard Forever plan at ₹0/month with up to 5 active products, 1 store admin account, POS & PDF billing, and offline PWA support — no credit card required and no expiry. You can upgrade anytime as your catalog or team grows.",
+      "Yes. Our Free Forever plan is ₹0/month with up to 5 active products, 1 store admin, POS & PDF billing, and offline PWA support — no credit card and no expiry.",
   },
   {
-    question: "Which businesses can use CounterCub POS, B2B & B2C software?",
+    question: "Which businesses can use CounterCub?",
     answer:
-      "CounterCub works for cafes, tea shops, bakeries, pharmacies, supermarkets, retail shops, B2B wholesale distributors, and small mobile-first B2C vendors like 20L water can suppliers, home food / tiffin services, and fresh milk delivery.",
+      "Cafes, tea shops, bakeries, pharmacies, supermarkets, retail stores, B2B wholesale distributors, and mobile-first B2C vendors like water can or tiffin delivery.",
   },
   {
-    question: "I run a water can supply or home food delivery business with only a smartphone — do I need a laptop?",
+    question: "Do I need a laptop for water can or home food delivery?",
     answer:
-      "No laptop or desktop is needed. CounterCub's B2C Mobile Mode is built 100% smartphone-first with big thumb buttons, a daily apartment/area route checklist, empty can/tiffin return tracking, prepaid advance wallet & monthly pending ledger, and 1-tap WhatsApp UPI bills.",
+      "No. B2C Mobile Mode is 100% smartphone-first with 1-tap route drops, empty can/tiffin tracking, advance wallets, pending dues, and WhatsApp UPI bills.",
   },
   {
-    question: "Can I generate GST or tax invoices and send bills on WhatsApp?",
+    question: "Can I generate GST invoices and send bills on WhatsApp?",
     answer:
-      "Yes. You can create counter POS bills and official GST/tax invoices with your store GSTIN, UPI ID checkout, and digital signature, then share PDF receipts or bills directly to customers on WhatsApp.",
+      "Yes. Create counter POS bills and official GST/tax invoices with your store GSTIN, UPI QR, and digital signature, then share PDFs on WhatsApp in 1 click.",
   },
   {
     question: "Does CounterCub work offline when the internet drops?",
     answer:
-      "Yes. CounterCub is an offline-first Progressive Web App (PWA) with an IndexedDB local store and sync engine so supported counter billing workflows continue during internet outages and sync automatically once connectivity returns.",
+      "Yes. CounterCub is an offline-first PWA backed by IndexedDB, so billing continues during outages and syncs automatically once connectivity returns.",
   },
   {
-    question: "How does GPS geofenced staff attendance and automated payroll work?",
+    question: "How does GPS geofenced attendance and payroll work?",
     answer:
-      "Store admins set the shop's GPS location and radius. Staff punch in only when inside the configured store geofence, and their attendance feeds directly into timesheets, deductions, salary settlements, and 1-click WhatsApp PDF payslips.",
+      "Set your shop's GPS radius so staff can only punch in on-site. Attendance flows directly into timesheets, salary settlements, and 1-click WhatsApp PDF payslips.",
   },
   {
-    question:
-      "Can I import my existing pharmacy, grocery, or cafe product list from Excel or CSV?",
+    question: "Can I import my product list from Excel or CSV?",
     answer:
-      "Yes. CounterCub includes AI Smart Import that analyzes Excel and CSV files, maps your product names, SKUs, prices, and categories automatically, validates rows before saving, and supports 1-click rollback.",
+      "Yes. AI Smart Import maps product names, SKUs, prices, and categories from Excel or CSV, validates rows before saving, and supports 1-click rollback.",
   },
   {
-    question:
-      "Does CounterCub support both Indian (₹ INR, UPI, GST) and international currencies?",
+    question: "Does CounterCub support Indian (₹, UPI, GST) and global currencies?",
     answer:
-      "Yes. CounterCub supports Indian GST invoices, UPI checkout, and INR by default, plus 36+ global currencies including USD, AED, GBP, EUR, SGD, MYR, SAR, QAR, AUD, and CAD with per-store timezone settings.",
+      "Yes. Indian GST, UPI, and ₹ INR are built in alongside 36+ global currencies (USD, AED, GBP, EUR, SGD, and more) with per-store timezone settings.",
   },
 ];
 

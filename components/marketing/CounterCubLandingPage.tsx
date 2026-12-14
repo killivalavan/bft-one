@@ -2,40 +2,40 @@
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { motion, AnimatePresence } from "motion/react";
 import "./CounterCubLandingPage.css";
+import {
+  LandingFeatureScenes,
+  ModePosMiniPreview,
+  ModeCityMiniPreview,
+  ModeB2cMiniPreview,
+} from "./LandingFeatureScenes";
 import {
   ArrowRight,
   ArrowUpRight,
   BarChart3,
   Boxes,
-  BrainCircuit,
-  Calculator,
   Check,
   CheckCircle2,
   ChevronDown,
   CloudOff,
   Coffee,
-  FileSpreadsheet,
-  FileText,
   Gauge,
   Globe,
   MapPin,
+  Mail,
   Menu,
   MessageCircle,
   Package,
   Pill,
   Receipt,
   ShieldCheck,
-  ShoppingBag,
-  ShoppingCart,
   Smartphone,
-  Sparkles,
   Store,
   Truck,
   Users,
   X,
   Zap,
-  Droplets,
 } from "lucide-react";
 import { validateTenantSlug } from "@/lib/utils/slugValidator";
 import { getPlatformAdminUrl, getTenantUrl } from "@/lib/tenant/hostUrls";
@@ -67,6 +67,7 @@ type CounterCubLandingPageProps = {
 };
 
 type HeroPreviewModeId = "cafe" | "pharmacy" | "b2b" | "b2c";
+type FeatureTabId = "pos" | "stock" | "payroll" | "b2b" | "b2c";
 type PricingCurrencyCode = "INR" | "USD" | "AED" | "GBP" | "EUR";
 
 const ROTATING_PROBLEMS = [
@@ -100,7 +101,7 @@ const HERO_PREVIEW_MODES: Record<
 > = {
   cafe: {
     id: "cafe",
-    tabLabel: "Cafe & Restaurant POS",
+    tabLabel: "Cafe POS",
     storeLabel: "Brew & Bean Cafe",
     greetingTitle: "Cafe counter live",
     greetingSub: "Fast billing, recipe stock & GPS staff check-ins.",
@@ -136,7 +137,7 @@ const HERO_PREVIEW_MODES: Record<
   },
   pharmacy: {
     id: "pharmacy",
-    tabLabel: "Pharmacy & Retail Billing",
+    tabLabel: "Pharmacy",
     storeLabel: "CarePlus Pharmacy",
     greetingTitle: "Billing desk ready",
     greetingSub: "Rapid SKU search, GST invoices & supplier POs.",
@@ -172,7 +173,7 @@ const HERO_PREVIEW_MODES: Record<
   },
   b2b: {
     id: "b2b",
-    tabLabel: "Bakery & B2B Wholesale",
+    tabLabel: "B2B Wholesale",
     storeLabel: "Royal Wholesale Hub",
     greetingTitle: "Dispatch routes active",
     greetingSub: "Wholesale dispatches, ledgers & 3D City view.",
@@ -208,10 +209,10 @@ const HERO_PREVIEW_MODES: Record<
   },
   b2c: {
     id: "b2c",
-    tabLabel: "B2C Water & Home Food",
+    tabLabel: "B2C Delivery",
     storeLabel: "AquaPure 20L & Tiffins",
     greetingTitle: "Morning drops live",
-    greetingSub: "100% mobile-first route checklist, empty cans & pending dues.",
+    greetingSub: "Mobile-first route checklist, empty cans & pending dues.",
     metrics: [
       { label: "Drops done", value: "38/42", note: "4 flats left in Tower B", tone: "positive" },
       { label: "Cash & UPI", value: "₹4,860", note: "↗ 100% mobile logged", tone: "positive" },
@@ -246,112 +247,131 @@ const HERO_PREVIEW_MODES: Record<
 };
 
 const INDUSTRIES = [
+  { id: "cafes", name: "Cafes, Tea Shops & QSR" },
+  { id: "pharmacy", name: "Pharmacies & Medical Stores" },
+  { id: "supermarket", name: "Supermarkets & Kirana" },
+  { id: "retail", name: "Apparel, Electronics & Retail" },
+  { id: "bakery", name: "Bakeries, Sweet Shops & Kitchens" },
+  { id: "b2b", name: "B2B Wholesale & Distributors" },
+  { id: "b2c", name: "Water Cans, Home Food & Daily B2C" },
+];
+
+const FEATURE_TABS: {
+  id: FeatureTabId;
+  label: string;
+  eyebrow: string;
+  title: string;
+  summary: string;
+  bullets: string[];
+  windowTitle: string;
+  windowBadge: string;
+  headers: [string, string, string, string];
+  rows: { col1: string; col2: string; col3: string; col4: string; warn?: boolean }[];
+}[] = [
   {
-    id: "cafes",
-    icon: Coffee,
-    name: "Cafes, Tea Shops & QSR",
-    badge: "F&B POS",
-    summary: "3-tap rush-hour billing with automatic recipe stock deduction.",
-    bullets: ["3-Tap POS", "Recipe Auto-Stock", "WhatsApp Bills"],
+    id: "pos",
+    label: "POS & GST",
+    eyebrow: "01 / ALL-IN-ONE POS & TAX BILLING",
+    title: "Speed through any counter queue.",
+    summary:
+      "Bill walk-ins, hold orders, generate GSTIN invoices with UPI QR, and share receipts on WhatsApp in 1 click.",
+    bullets: [
+      "3-tap counter POS for cafes, pharmacies, supermarkets & retail",
+      "Official GST/tax PDF invoices with your digital signature",
+      "Instant WhatsApp digital bill & UPI payment link sharing",
+    ],
+    windowTitle: "Recent POS & GST bills",
+    windowBadge: "+ New bill",
+    headers: ["INVOICE", "TYPE", "STATUS", "AMOUNT"],
+    rows: [
+      { col1: "#CC-1048", col2: "Cafe Counter (UPI)", col3: "WhatsApp Sent", col4: "₹840" },
+      { col1: "#RX-2094", col2: "Pharmacy Tax Bill", col3: "Paid", col4: "₹1,420" },
+      { col1: "#RT-5120", col2: "Retail GST Invoice", col3: "Paid", col4: "₹3,250" },
+    ],
   },
   {
-    id: "pharmacy",
-    icon: Pill,
-    name: "Pharmacies & Medical Stores",
-    badge: "Healthcare",
-    summary: "Instant medicine SKU search, GST bills, and supplier PO tracking.",
-    bullets: ["Fast SKU Search", "GST Tax Bills", "Supplier POs"],
+    id: "stock",
+    label: "Stock & AI",
+    eyebrow: "02 / INVENTORY, RECIPES & AI ADVISOR",
+    title: "Control stock and catch price spikes early.",
+    summary:
+      "Track SKUs, kitchen recipes, and supplier POs in real time. Import Excel/CSV catalogs via AI Smart Import with 1-click rollback.",
+    bullets: [
+      "Automatic recipe & raw material deduction on every bill",
+      "AI Expense Advisor flags supplier price inflation automatically",
+      "AI Smart Import maps Excel/CSV sheets with 1-click rollback",
+    ],
+    windowTitle: "Stock & AI Expense Advisor",
+    windowBadge: "360° Control",
+    headers: ["ITEM / SKU", "STOCK", "SIGNAL", "ACTION"],
+    rows: [
+      { col1: "Amoxicillin 500mg", col2: "18 boxes", col3: "Healthy", col4: "In stock" },
+      { col1: "Full Cream Milk", col2: "8 L", col3: "Price +11%", col4: "Bulk lock", warn: true },
+      { col1: "Arabica Beans", col2: "24 kg", col3: "Recipe Auto", col4: "Tracked" },
+    ],
   },
   {
-    id: "supermarket",
-    icon: ShoppingCart,
-    name: "Supermarkets & Kirana",
-    badge: "Grocery POS",
-    summary: "High-speed counter checkout, bulk Excel import, and offline sync.",
-    bullets: ["AI Excel Import", "Price Spike Alerts", "Offline PWA"],
-  },
-  {
-    id: "retail",
-    icon: ShoppingBag,
-    name: "Apparel, Electronics & Retail",
-    badge: "Retail GST",
-    summary: "Branded GSTIN invoices, category stock audits, and multi-currency.",
-    bullets: ["GSTIN Invoices", "Stock Audits", "36+ Currencies"],
-  },
-  {
-    id: "bakery",
-    icon: Store,
-    name: "Bakeries, Sweet Shops & Kitchens",
-    badge: "Retail + B2B",
-    summary: "Front-counter POS paired with kitchen production and route dispatch.",
-    bullets: ["Cafe + Baker Mode", "Wastage Logs", "GPS Staff Shifts"],
+    id: "payroll",
+    label: "GPS Payroll",
+    eyebrow: "03 / GPS GEOFENCED ATTENDANCE & PAYROLL",
+    title: "Verified shifts and 1-click salary days.",
+    summary:
+      "Staff punch in only inside your store's GPS radius. Attendance flows directly into timesheets, deductions, and WhatsApp PDF payslips.",
+    bullets: [
+      "GPS geofence check-in verification at your shop location",
+      "Automated salary, advance & deduction settlement",
+      "Employee Hub timeline + 1-click WhatsApp PDF payslips",
+    ],
+    windowTitle: "Staff Geofence & Payroll",
+    windowBadge: "GPS Verified",
+    headers: ["TEAM MEMBER", "CHECK-IN", "STATUS", "PAYOUT"],
+    rows: [
+      { col1: "Arjun K. (Cashier)", col2: "08:58 AM · 18m", col3: "Inside Zone", col4: "₹18,500" },
+      { col1: "Priya S. (Pharmacist)", col2: "09:02 AM · 12m", col3: "Inside Zone", col4: "₹26,000" },
+      { col1: "Karthik R. (Baker)", col2: "05:30 AM · 9m", col3: "Settled", col4: "WhatsApp PDF" },
+    ],
   },
   {
     id: "b2b",
-    icon: Truck,
-    name: "B2B Wholesale & Distributors",
-    badge: "Wholesale ERP",
-    summary: "Daily client route dispatches, automated PDF ledgers, and 3D City.",
-    bullets: ["Route Dispatch", "PDF Statements", "3D City Command"],
+    label: "B2B & 3D City",
+    eyebrow: "04 / B2B WHOLESALE DISPATCH & LEDGERS",
+    title: "Scale wholesale accounts without spreadsheets.",
+    summary:
+      "Manage daily route dispatches, helper logs, client credit balances, and combined PDF statements — plus live 3D Business City monitoring.",
+    bullets: [
+      "Route dispatches, helper tracking & WhatsApp dispatch slips",
+      "Automated monthly PDF ledgers & pending balance alerts",
+      "Interactive Three.js 3D Business City command view",
+    ],
+    windowTitle: "B2B Dispatch & Ledgers",
+    windowBadge: "3D City Live",
+    headers: ["WHOLESALE CLIENT", "DISPATCH", "LEDGER", "BALANCE"],
+    rows: [
+      { col1: "Green Basket Mart", col2: "42 trays", col3: "Slip Sent", col4: "₹12,400" },
+      { col1: "City Medical Hub", col2: "18 boxes", col3: "PDF Ready", col4: "₹24,800" },
+      { col1: "Metro Cafe Chain", col2: "65 loaves", col3: "Paid", col4: "₹0" },
+    ],
   },
   {
     id: "b2c",
-    icon: Droplets,
-    name: "Water Cans, Home Food & Daily B2C",
-    badge: "Mobile B2C",
-    summary: "Smartphone-first daily drops, empty jar/tiffin ledger, and 1-tap WhatsApp UPI pending.",
-    bullets: ["1-Tap Route Drops", "Empty Can Ledger", "No Laptop Needed"],
-  },
-];
-
-const FEATURES = [
-  {
-    icon: Receipt,
-    title: "All-in-One POS & GST Billing",
-    description:
-      "Fast counter checkout with official GST invoices, UPI QR, and WhatsApp bills.",
-    tag: "Every billing workflow",
-    chips: ["Counter POS", "GST Invoices", "WhatsApp Bills"],
-  },
-  {
-    icon: Package,
-    title: "Inventory, Recipes & Supplier POs",
-    description:
-      "Real-time stock ledger for SKUs, kitchen recipes, purchase orders, and wastage.",
-    tag: "Zero stock guesswork",
-    chips: ["Recipe Costing", "Supplier POs", "Wastage Logs"],
-  },
-  {
-    icon: MapPin,
-    title: "GPS Geofenced Staff & Payroll",
-    description:
-      "Verify store-radius check-ins, automate salary deductions, and send PDF payslips.",
-    tag: "Accurate shift payroll",
-    chips: ["GPS Check-In", "Auto Payroll", "PDF Payslips"],
-  },
-  {
-    icon: BrainCircuit,
-    title: "AI Expense Advisor & Smart Import",
-    description:
-      "Catch supplier price inflation early and import Excel catalogs with 1-click rollback.",
-    tag: "Built-in AI intelligence",
-    chips: ["Inflation Alerts", "Excel Import", "1-Click Rollback"],
-  },
-  {
-    icon: CloudOff,
-    title: "Offline-First PWA Billing",
-    description:
-      "Keep billing during internet drops with IndexedDB storage and automatic sync.",
-    tag: "Never miss a sale",
-    chips: ["Offline Checkout", "Local IndexedDB", "Auto Sync"],
-  },
-  {
-    icon: Truck,
-    title: "B2B Dispatch, Ledgers & 3D City",
-    description:
-      "Manage wholesale routes, client credit statements, broadcasts, and 3D City live view.",
-    tag: "Built for scale",
-    chips: ["Route Dispatch", "Client Ledgers", "3D City Live"],
+    label: "B2C Mobile",
+    eyebrow: "05 / SMARTPHONE-FIRST B2C DELIVERY",
+    title: "Run daily delivery rounds from your phone.",
+    summary:
+      "Built for water can suppliers, tiffin services & milk delivery — mark apartment drops in 1 tap, track empty cans, and collect UPI dues.",
+    bullets: [
+      "1-tap morning route checklist grouped by apartment or area",
+      "Automatic empty water can / steel tiffin return ledger",
+      "Prepaid advance wallets, monthly dues & 1-tap WhatsApp UPI",
+    ],
+    windowTitle: "B2C Mobile Route & Empty Cans",
+    windowBadge: "Phone-First",
+    headers: ["HOUSEHOLD", "DROP / CANS", "STATUS", "PENDING"],
+    rows: [
+      { col1: "Flat B-402 · Priya S.", col2: "2 × 20L · 1 Back", col3: "WhatsApp Sent", col4: "₹160" },
+      { col1: "Flat A-108 · Karthik", col2: "1 × Lunch Tiffin", col3: "Adv Wallet", col4: "₹0" },
+      { col1: "Flat C-205 · Meena", col2: "2 × 20L · 2 Back", col3: "Paid UPI", col4: "₹0" },
+    ],
   },
 ];
 
@@ -359,8 +379,13 @@ const PLANS = [
   {
     name: "Free",
     inrPrice: 0,
-    description: "Free Forever — start POS & B2B billing with zero monthly cost.",
-    features: ["Up to 5 active products", "1 store admin account", "POS & PDF billing", "Offline-ready PWA"],
+    description: "Free Forever — start POS & B2B billing at zero monthly cost.",
+    features: [
+      "Up to 5 active products",
+      "1 store admin account",
+      "POS, GST & PDF billing",
+      "Offline-ready PWA",
+    ],
     cta: "Claim Free Dashboard",
     featured: false,
   },
@@ -368,7 +393,12 @@ const PLANS = [
     name: "Basic",
     inrPrice: 199,
     description: "For single-counter cafes, pharmacies & shops.",
-    features: ["Up to 20 active products", "Up to 5 employee seats", "GPS attendance & payroll", "Standard support"],
+    features: [
+      "Up to 20 active products",
+      "Up to 5 employee seats",
+      "GPS attendance & payroll",
+      "Standard support",
+    ],
     cta: "Choose Basic",
     featured: false,
   },
@@ -376,7 +406,12 @@ const PLANS = [
     name: "Pro",
     inrPrice: 299,
     description: "Full power for busy retail, F&B & wholesale teams.",
-    features: ["Up to 250 active products", "Up to 25 employee seats", "AI Advisor & Smart Import", "Standard support"],
+    features: [
+      "Up to 250 active products",
+      "Up to 25 employee seats",
+      "AI Advisor & Smart Import",
+      "Standard support",
+    ],
     cta: "Choose Pro",
     featured: true,
   },
@@ -384,7 +419,12 @@ const PLANS = [
     name: "Business",
     inrPrice: 499,
     description: "Unlimited catalog scale for multi-team operations.",
-    features: ["Unlimited active products", "Up to 50 employee seats", "Cafe + B2B + 3D City", "Priority support"],
+    features: [
+      "Unlimited active products",
+      "Up to 50 employee seats",
+      "Cafe + B2B + 3D City",
+      "Priority support",
+    ],
     cta: "Choose Business",
     featured: false,
   },
@@ -396,47 +436,39 @@ const PRICING_CURRENCIES: {
   symbol: string;
   rateFromInr: number;
 }[] = [
-    { code: "INR", label: "India (INR ₹)", symbol: "₹", rateFromInr: 1 },
-    { code: "USD", label: "Global (USD $)", symbol: "$", rateFromInr: 1 / 84 },
-    { code: "AED", label: "UAE (AED د.إ)", symbol: "AED ", rateFromInr: 1 / 23 },
-    { code: "GBP", label: "UK (GBP £)", symbol: "£", rateFromInr: 1 / 106 },
-    { code: "EUR", label: "Europe (EUR €)", symbol: "€", rateFromInr: 1 / 91 },
-  ];
+  { code: "INR", label: "India (INR ₹)", symbol: "₹", rateFromInr: 1 },
+  { code: "USD", label: "Global (USD $)", symbol: "$", rateFromInr: 1 / 84 },
+  { code: "AED", label: "UAE (AED د.إ)", symbol: "AED ", rateFromInr: 1 / 23 },
+  { code: "GBP", label: "UK (GBP £)", symbol: "£", rateFromInr: 1 / 106 },
+  { code: "EUR", label: "Europe (EUR €)", symbol: "€", rateFromInr: 1 / 91 },
+];
 
 const DEFAULT_FAQS: LandingFaqItem[] = [
   {
-    question: "Which businesses can use CounterCub POS & billing software?",
+    question: "Is CounterCub POS & B2B Billing Dashboard really free forever?",
     answer:
-      "CounterCub works for cafes, tea shops, bakeries, pharmacies and medical stores, supermarkets and kirana grocery stores, apparel/electronics/hardware retail shops, and B2B wholesale distributors or manufacturers.",
+      "Yes. Our Free Forever plan is ₹0/month with up to 5 active products, 1 store admin, POS & PDF billing, and offline PWA support — no credit card and no expiry.",
   },
   {
-    question: "Can I generate GST or tax invoices and send bills on WhatsApp?",
+    question: "Which businesses can use CounterCub?",
     answer:
-      "Yes. You can create counter POS bills and official GST/tax invoices with your store GSTIN, UPI ID checkout, and digital signature, then share PDF receipts or bills directly to customers on WhatsApp.",
+      "Cafes, tea shops, bakeries, pharmacies, supermarkets, retail stores, B2B wholesale distributors, and mobile-first B2C vendors like water can or tiffin delivery.",
+  },
+  {
+    question: "Can I generate GST invoices and send bills on WhatsApp?",
+    answer:
+      "Yes. Create counter POS bills and official GST/tax invoices with your store GSTIN, UPI QR, and digital signature, then share PDFs on WhatsApp in 1 click.",
   },
   {
     question: "Does CounterCub work offline when the internet drops?",
     answer:
-      "Yes. CounterCub is an offline-first Progressive Web App (PWA) with an IndexedDB local store and sync engine so supported counter billing workflows continue during internet outages and sync automatically once connectivity returns.",
-  },
-  {
-    question: "How does GPS geofenced staff attendance and automated payroll work?",
-    answer:
-      "Store admins set the shop's GPS location and radius. Staff punch in only when inside the configured store geofence, and their attendance feeds directly into timesheets, deductions, salary settlements, and 1-click WhatsApp PDF payslips.",
-  },
-  {
-    question: "Can I import my existing pharmacy, grocery, or cafe product list from Excel or CSV?",
-    answer:
-      "Yes. CounterCub includes AI Smart Import that analyzes Excel and CSV files, maps your product names, SKUs, prices, and categories automatically, validates rows before saving, and supports 1-click rollback.",
-  },
-  {
-    question: "Does CounterCub support both Indian (₹ INR, UPI, GST) and international currencies?",
-    answer:
-      "Yes. CounterCub supports Indian GST invoices, UPI checkout, and INR by default, plus 36+ global currencies including USD, AED, GBP, EUR, SGD, MYR, SAR, QAR, AUD, and CAD with per-store timezone settings.",
+      "Yes. CounterCub is an offline-first PWA backed by IndexedDB, so billing continues during outages and syncs automatically once connectivity returns.",
   },
 ];
 
-const FEATURED_GLOBAL_CURRENCIES = CURRENCY_OPTIONS.slice(0, 12);
+const FEATURED_GLOBAL_CODES = CURRENCY_OPTIONS.slice(0, 8)
+  .map((c) => `${c.symbol} ${c.code}`)
+  .join(" · ");
 
 const DEFAULT_CLIENTS: Partner[] = [
   {
@@ -502,8 +534,12 @@ function CubPawTrail({
 function Logo() {
   return (
     <a href="#top" className="cc-brand" aria-label="CounterCub home">
-      <span className="cc-brand-mark"><CounterCubMark size={20} /></span>
-      <span>Counter<span className="cc-brand-cub">Cub</span></span>
+      <span className="cc-brand-mark">
+        <CounterCubMark size={20} />
+      </span>
+      <span>
+        Counter<span className="cc-brand-cub">Cub</span>
+      </span>
     </a>
   );
 }
@@ -545,24 +581,51 @@ function DashboardPreview() {
       </div>
 
       <div className="cc-window-bar">
-        <div className="cc-window-dots"><i /><i /><i /></div>
-        <div className="cc-window-address"><ShieldCheck size={12} /> yourstore.countercub.com</div>
+        <div className="cc-window-dots">
+          <i />
+          <i />
+          <i />
+        </div>
+        <div className="cc-window-address">
+          <ShieldCheck size={12} /> yourstore.countercub.com
+        </div>
         <div className="cc-window-right">
           <span className="cc-window-free-pill">FREE FOREVER · ₹0/mo</span>
-          <div className="cc-window-avatar" title="CounterCub"><CounterCubMark size={12} /></div>
+          <div className="cc-window-avatar" title="CounterCub">
+            <CounterCubMark size={12} />
+          </div>
         </div>
       </div>
 
       <div className="cc-dashboard">
         <aside className="cc-dash-sidebar">
-          <div className="cc-dash-brand"><span className="cc-mini-mark">C</span><span>CounterCub</span></div>
-          <div className="cc-dash-store"><Store size={12} /> <span className="cc-truncate">{mode.storeLabel}</span> <ChevronDown size={11} /></div>
-          <div className="cc-dash-nav-item cc-active"><Gauge size={13} /> Overview</div>
-          <div className="cc-dash-nav-item"><Receipt size={13} /> {activeMode === "b2b" ? "Dispatch" : activeMode === "b2c" ? "Today's Drops" : "POS Billing"}</div>
-          <div className="cc-dash-nav-item"><Package size={13} /> Inventory</div>
-          <div className="cc-dash-nav-item"><Users size={13} /> Staff &amp; GPS</div>
-          <div className="cc-dash-nav-item"><BarChart3 size={13} /> Reports</div>
-          <div className="cc-dash-sidebar-bottom"><span className="cc-status-dot" /> Offline PWA ready</div>
+          <div className="cc-dash-brand">
+            <span className="cc-mini-mark">C</span>
+            <span>CounterCub</span>
+          </div>
+          <div className="cc-dash-store">
+            <Store size={12} /> <span className="cc-truncate">{mode.storeLabel}</span>{" "}
+            <ChevronDown size={11} />
+          </div>
+          <div className="cc-dash-nav-item cc-active">
+            <Gauge size={13} /> Overview
+          </div>
+          <div className="cc-dash-nav-item">
+            <Receipt size={13} />{" "}
+            {activeMode === "b2b" ? "Dispatch" : activeMode === "b2c" ? "Today's Drops" : "POS Billing"}
+          </div>
+          <div className="cc-dash-nav-item">
+            <Package size={13} /> Inventory
+          </div>
+          <div className="cc-dash-nav-item">
+            <Users size={13} /> Staff &amp; GPS
+          </div>
+          <div className="cc-dash-nav-item">
+            <BarChart3 size={13} /> Reports
+          </div>
+          <div className="cc-dash-sidebar-bottom">
+            <span className="cc-status-dot" /> Offline PWA ready
+          </div>
         </aside>
         <main className="cc-dash-main">
           <div className="cc-dash-heading">
@@ -571,7 +634,9 @@ function DashboardPreview() {
               <h3>{mode.greetingTitle}</h3>
               <p>{mode.greetingSub}</p>
             </div>
-            <span className="cc-period">This month <ChevronDown size={12} /></span>
+            <span className="cc-period">
+              This month <ChevronDown size={12} />
+            </span>
           </div>
           <div className="cc-metric-grid">
             {mode.metrics.map((m) => (
@@ -584,19 +649,48 @@ function DashboardPreview() {
           </div>
           <div className="cc-dash-lower">
             <div className="cc-chart-card">
-              <div className="cc-card-heading"><div><b>{mode.chartTitle}</b><small>7-day trend</small></div><span>Weekly</span></div>
-              <div className="cc-chart-total">{mode.chartTotal} <small>sample data</small></div>
-              <div className="cc-chart-bars" aria-hidden="true">
-                {mode.bars.map((height, index) => <i key={index} style={{ height: `${height}%` }} />)}
+              <div className="cc-card-heading">
+                <div>
+                  <b>{mode.chartTitle}</b>
+                  <small>7-day trend</small>
+                </div>
+                <span>Weekly</span>
               </div>
-              <div className="cc-chart-days"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+              <div className="cc-chart-total">
+                {mode.chartTotal} <small>sample data</small>
+              </div>
+              <div className="cc-chart-bars" aria-hidden="true">
+                {mode.bars.map((height, index) => (
+                  <i key={index} style={{ height: `${height}%` }} />
+                ))}
+              </div>
+              <div className="cc-chart-days">
+                <span>Mon</span>
+                <span>Tue</span>
+                <span>Wed</span>
+                <span>Thu</span>
+                <span>Fri</span>
+                <span>Sat</span>
+                <span>Sun</span>
+              </div>
             </div>
             <div className="cc-activity-card">
-              <div className="cc-card-heading"><div><b>Recent activity</b><small>Real-time store feed</small></div><ArrowUpRight size={14} /></div>
+              <div className="cc-card-heading">
+                <div>
+                  <b>Recent activity</b>
+                  <small>Real-time store feed</small>
+                </div>
+                <ArrowUpRight size={14} />
+              </div>
               {mode.activities.map((act) => (
                 <div className="cc-activity-row" key={act.title}>
-                  <span className={`cc-activity-icon ${act.tone}`}><ActivityIcon kind={act.icon} /></span>
-                  <div><b>{act.title}</b><small>{act.subtitle}</small></div>
+                  <span className={`cc-activity-icon ${act.tone}`}>
+                    <ActivityIcon kind={act.icon} />
+                  </span>
+                  <div>
+                    <b>{act.title}</b>
+                    <small>{act.subtitle}</small>
+                  </div>
                   {act.rightLabel ? <strong>{act.rightLabel}</strong> : <Check size={14} />}
                 </div>
               ))}
@@ -605,29 +699,40 @@ function DashboardPreview() {
         </main>
       </div>
       <div className="cc-floating-notes">
-        <div className="cc-floating-note cc-floating-note-top"><span><CheckCircle2 size={15} /></span><div><b>POS + GST + WhatsApp</b><small>Bills &amp; payslips in 1 click</small></div></div>
-        <div className="cc-floating-note cc-floating-note-bottom"><span><Zap size={15} /></span><div><b>36+ Global Currencies</b><small>India ₹ · USD $ · AED · GBP · EUR</small></div></div>
+        <div className="cc-floating-note cc-floating-note-top">
+          <span>
+            <CheckCircle2 size={15} />
+          </span>
+          <div>
+            <b>POS + GST + WhatsApp</b>
+            <small>Bills &amp; payslips in 1 click</small>
+          </div>
+        </div>
+        <div className="cc-floating-note cc-floating-note-bottom">
+          <span>
+            <Zap size={15} />
+          </span>
+          <div>
+            <b>36+ Global Currencies</b>
+            <small>India ₹ · USD $ · AED · GBP · EUR</small>
+          </div>
+        </div>
       </div>
     </div>
   );
 }
 
-function PartnerSection({ partners }: { partners: Partner[] }) {
+function TrustStripSection({ partners }: { partners: Partner[] }) {
   const displayPartners = partners.length > 0 ? partners : DEFAULT_CLIENTS;
-  const baseSet =
-    displayPartners.length >= 4
-      ? displayPartners
-      : [...displayPartners, ...displayPartners, ...displayPartners];
-  const trackItems = [...baseSet, ...baseSet];
 
   return (
-    <section className="cc-partner-section" aria-labelledby="partners-title">
-      <div className="cc-section-label">TRUSTED BY REAL COUNTERS &amp; SUPPLIERS</div>
-      <h2 id="partners-title">From local counters to <span>global commerce.</span></h2>
-      <p className="cc-section-copy">Powering daily POS billing, recipe stock, staff payroll, and wholesale dispatch across growing stores.</p>
-      <div className="cc-partner-track-wrap">
-        <div className="cc-partner-track">
-          {trackItems.map((partner, index) => {
+    <section className="cc-trust-strip-section" aria-labelledby="partners-title">
+      <div className="cc-container">
+        <div className="cc-section-label" id="partners-title">
+          TRUSTED BY REAL COUNTERS &amp; WHOLESALERS
+        </div>
+        <div className="cc-partner-cards">
+          {displayPartners.map((partner) => {
             const initials = partner.name
               .split(" ")
               .filter(Boolean)
@@ -635,12 +740,15 @@ function PartnerSection({ partners }: { partners: Partner[] }) {
               .slice(0, 2)
               .join("")
               .toUpperCase();
-            const content = (
+
+            const inner = (
               <div className="cc-client-inner">
                 {partner.logoUrl ? (
                   <img src={partner.logoUrl} alt={`${partner.name} logo`} />
                 ) : (
-                  <span className="cc-client-badge" aria-hidden="true">{initials}</span>
+                  <span className="cc-client-badge" aria-hidden="true">
+                    {initials}
+                  </span>
                 )}
                 <div className="cc-client-meta">
                   <strong>{partner.name}</strong>
@@ -648,24 +756,42 @@ function PartnerSection({ partners }: { partners: Partner[] }) {
                 </div>
               </div>
             );
+
             return partner.websiteUrl ? (
-              <a className="cc-partner-logo" href={partner.websiteUrl} target="_blank" rel="noreferrer" key={`${partner.name}-${index}`}>
-                {content}
+              <a
+                className="cc-partner-logo"
+                href={partner.websiteUrl}
+                target="_blank"
+                rel="noreferrer"
+                key={partner.name}
+              >
+                {inner}
               </a>
             ) : (
-              <div className="cc-partner-logo" key={`${partner.name}-${index}`}>
-                {content}
+              <div className="cc-partner-logo" key={partner.name}>
+                {inner}
               </div>
             );
           })}
         </div>
-      </div>
-      <div className="cc-trust-strip" style={{ marginTop: 20 }}>
-        <span><Receipt size={14} /> GST &amp; Tax Invoices</span>
-        <span><MessageCircle size={14} /> WhatsApp Receipts &amp; Payslips</span>
-        <span><MapPin size={14} /> GPS Geofenced Attendance</span>
-        <span><CloudOff size={14} /> Offline-First PWA</span>
-        <span><Globe size={14} /> 36+ Currencies</span>
+
+        <div className="cc-trust-strip">
+          <span>
+            <CheckCircle2 size={14} /> Free Forever (₹0/mo)
+          </span>
+          <span>
+            <Receipt size={14} /> GST &amp; UPI Billing
+          </span>
+          <span>
+            <MessageCircle size={14} /> WhatsApp Receipts
+          </span>
+          <span>
+            <CloudOff size={14} /> Offline-First PWA
+          </span>
+          <span>
+            <Globe size={14} /> 36+ Currencies
+          </span>
+        </div>
       </div>
     </section>
   );
@@ -682,7 +808,7 @@ export function CounterCubLandingPage({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [storeSlug, setStoreSlug] = useState("");
   const [slugError, setSlugError] = useState("");
-  const [selectedIndustry, setSelectedIndustry] = useState(INDUSTRIES[0].id);
+  const [activeFeatureTab, setActiveFeatureTab] = useState<FeatureTabId>("pos");
   const [pricingCurrency, setPricingCurrency] = useState<PricingCurrencyCode>("INR");
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
   const [demoName, setDemoName] = useState("");
@@ -697,9 +823,7 @@ export function CounterCubLandingPage({
   const [demoError, setDemoError] = useState("");
   const [demoSubmitted, setDemoSubmitted] = useState(false);
 
-  const [clientPlatformUrl, setClientPlatformUrl] = useState(
-    "https://app.countercub.com/super-admin"
-  );
+  const [clientPlatformUrl, setClientPlatformUrl] = useState("https://app.countercub.com/super-admin");
   useEffect(() => {
     if (!platformUrl) {
       setClientPlatformUrl(getPlatformAdminUrl("/super-admin"));
@@ -709,7 +833,7 @@ export function CounterCubLandingPage({
   const resolvedPlatformUrl = platformUrl || clientPlatformUrl;
   const resolvedSignupUrl = signupUrl || "#book-demo";
   const faqItems = faqs && faqs.length > 0 ? faqs : DEFAULT_FAQS;
-  const activeIndustry = INDUSTRIES.find((i) => i.id === selectedIndustry) || INDUSTRIES[0];
+  const activeFeature = FEATURE_TABS.find((t) => t.id === activeFeatureTab) || FEATURE_TABS[0];
   const selectedDemoIndustryName =
     INDUSTRIES.find((i) => i.id === demoIndustry)?.name || INDUSTRIES[0].name;
 
@@ -730,7 +854,6 @@ export function CounterCubLandingPage({
       return;
     }
     setSlugError("");
-    // Navigates to the validated shop workspace login (<slug>.countercub.com/login in prod, <slug>.localhost:PORT/login in dev)
     window.location.assign(getTenantUrl(check.normalizedSlug, "/login"));
   };
 
@@ -739,7 +862,7 @@ export function CounterCubLandingPage({
   const scrollToWorkspaceLogin = () => {
     closeMobileMenu();
     const el = document.getElementById("workspace");
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
     window.setTimeout(() => {
       document.getElementById("cc-store-slug")?.focus({ preventScroll: true });
     }, 280);
@@ -821,845 +944,802 @@ export function CounterCubLandingPage({
   };
 
   return (
-      <div className="cc-site" id="top">
-
-        {!freeBannerDismissed && (
-          <div className="cc-free-ribbon" role="region" aria-label="Free Dashboard Forever offer">
-            <div className="cc-container cc-free-ribbon-inner">
-              <div className="cc-free-ribbon-copy">
-                <span className="cc-free-ribbon-badge">FREE FOREVER</span>
-                <span>
-                  <strong>Free POS &amp; B2B Billing Dashboard</strong> for up to 5 active products at ₹0/month · No credit card required
-                </span>
-              </div>
-              <div className="cc-free-ribbon-actions">
-                <button
-                  type="button"
-                  className="cc-free-ribbon-cta"
-                  onClick={() => scrollToDemoForm({ planName: "Free" })}
-                >
-                  Claim Free Dashboard <ArrowRight size={13} />
-                </button>
-                <button
-                  type="button"
-                  className="cc-free-ribbon-close"
-                  aria-label="Dismiss announcement"
-                  onClick={() => setFreeBannerDismissed(true)}
-                >
-                  <X size={14} />
-                </button>
-              </div>
+    <div className="cc-site" id="top">
+      {!freeBannerDismissed && (
+        <div className="cc-free-ribbon" role="region" aria-label="Free Dashboard Forever offer">
+          <div className="cc-container cc-free-ribbon-inner">
+            <div className="cc-free-ribbon-copy">
+              <span className="cc-free-ribbon-badge">FREE FOREVER</span>
+              <span>
+                <strong>POS &amp; B2B Billing Dashboard at ₹0/mo</strong> · Up to 5 products · No credit card
+              </span>
+            </div>
+            <div className="cc-free-ribbon-actions">
+              <button
+                type="button"
+                className="cc-free-ribbon-cta"
+                onClick={() => scrollToDemoForm({ planName: "Free" })}
+              >
+                Claim Free <ArrowRight size={13} />
+              </button>
+              <button
+                type="button"
+                className="cc-free-ribbon-close"
+                aria-label="Dismiss announcement"
+                onClick={() => setFreeBannerDismissed(true)}
+              >
+                <X size={14} />
+              </button>
             </div>
           </div>
-        )}
+        </div>
+      )}
 
-        <header className="cc-nav">
-          <div className="cc-container" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", height: "100%" }}>
-            <Logo />
-            <nav className="cc-nav-links" aria-label="Main navigation">
-              <a href="#industries">Industries</a>
-              <a href="#features">Features</a>
-              <a href="#modes">Modes</a>
-              <a href="#global">India &amp; Global</a>
-              <a href="#pricing">Pricing</a>
-              <a href="#faq">FAQ</a>
-            </nav>
-            <div className="cc-nav-actions">
-              <button type="button" className="cc-login" onClick={scrollToWorkspaceLogin}>Store login</button>
-              <button type="button" className="cc-primary-btn" onClick={() => scrollToDemoForm()}>Book free demo <ArrowRight size={15} /></button>
-            </div>
-            <button className="cc-menu-btn" aria-label={mobileMenuOpen ? "Close menu" : "Open menu"} aria-expanded={mobileMenuOpen} onClick={() => setMobileMenuOpen((open) => !open)}>
-              {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
+      <header className="cc-nav">
+        <div
+          className="cc-container"
+          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", height: "100%" }}
+        >
+          <Logo />
+          <nav className="cc-nav-links" aria-label="Main navigation">
+            <a href="#modes">Modes</a>
+            <a href="#features">Features</a>
+            <a href="#pricing">Pricing</a>
+            <a href="#faq">FAQ</a>
+          </nav>
+          <div className="cc-nav-actions">
+            <button type="button" className="cc-login" onClick={scrollToWorkspaceLogin}>
+              Store login
             </button>
-            {mobileMenuOpen && (
-              <>
-                <div className="cc-mobile-backdrop" onClick={closeMobileMenu} aria-hidden="true" />
-                <nav className="cc-mobile-menu" aria-label="Mobile navigation">
-                  <a href="#industries" onClick={closeMobileMenu}>Industries</a>
-                  <a href="#features" onClick={closeMobileMenu}>Features</a>
-                  <a href="#modes" onClick={closeMobileMenu}>Business modes</a>
-                  <a href="#global" onClick={closeMobileMenu}>India &amp; Global</a>
-                  <a href="#pricing" onClick={closeMobileMenu}>Pricing</a>
-                  <a href="#faq" onClick={closeMobileMenu}>FAQ</a>
-                  <button type="button" className="cc-mobile-link" onClick={scrollToWorkspaceLogin}>Store login</button>
-                  <button type="button" className="cc-primary-btn" onClick={() => scrollToDemoForm()}>Book free demo <ArrowRight size={15} /></button>
-                </nav>
-              </>
-            )}
+            <button
+              type="button"
+              className="cc-primary-btn"
+              onClick={() => scrollToDemoForm({ planName: "Free" })}
+            >
+              Start Free <ArrowRight size={15} />
+            </button>
           </div>
-        </header>
-
-        <main>
-          <section className="cc-hero">
-            <CubPawTrail className="cc-paw-trail-hero-top" />
-            <CubPawTrail className="cc-paw-trail-hero" />
-            <div className="cc-container">
-              <div className="cc-hero-grid">
-                <div>
-                  <div className="cc-eyebrow-row">
-                    <div className="cc-eyebrow">
-                      <CubPawIcon size={12} />
-                      Zero-Trust Multi-Tenant Retail &amp; Cafe Operating System
-                    </div>
-                    <span className="cc-free-pill">FREE DASHBOARD FOREVER · ₹0/MO</span>
-                  </div>
-                  <h1>
-                    Still running your business on
-                    <span className="cc-rotating-problem" key={problemIndex}>{ROTATING_PROBLEMS[problemIndex]}</span>
-                    <span className="cc-blue-line">Free POS &amp; B2B Billing Dashboard.</span>
-                  </h1>
-                  <p className="cc-hero-copy">
-                    <strong>CounterCub is a Free Forever POS and B2B billing dashboard</strong> for up to 5 active products (₹0/month, no credit card). Built for <strong>cafes, pharmacies, supermarkets, retail shops, B2B wholesale, and mobile-only B2C vendors</strong> — handle GST billing, WhatsApp UPI receipts, inventory, GPS staff payroll, and pending ledgers in India and 36+ currencies.
-                  </p>
-                  <div className="cc-hero-actions">
-                    <button type="button" className="cc-primary-btn" onClick={() => scrollToDemoForm({ planName: "Free" })}>
-                      Start Free Dashboard Forever <ArrowRight size={16} />
-                    </button>
-                    <a className="cc-secondary-btn" href="#features">Explore Live Features <ArrowUpRight size={15} /></a>
-                  </div>
-                  <div className="cc-trust-note">
-                    <CheckCircle2 size={14} />
-                    <span>
-                      Free dashboard forever for up to 5 products · No credit card · Works offline · Already have a store?{" "}
-                      <button type="button" className="cc-login" style={{ textDecoration: "underline" }} onClick={scrollToWorkspaceLogin}>
-                        Log in
-                      </button>
-                    </span>
-                  </div>
-                </div>
-                <div className="cc-hero-visual"><DashboardPreview /></div>
-              </div>
-            </div>
-          </section>
-
-          <PartnerSection partners={partners} />
-
-          <section className="cc-section" id="industries">
-            <CubPawTrail className="cc-paw-trail-section-tr" />
-            <div className="cc-container">
-              <div className="cc-section-heading">
-                <div className="cc-section-label">ALL TYPES OF BILLING &amp; OPERATIONS</div>
-                <h2>Built for every counter <span>and supply chain.</span></h2>
-                <p>Pick your business type to see how CounterCub powers your daily operations.</p>
-              </div>
-
-              <div className="cc-industry-grid">
-                {INDUSTRIES.map((industry) => {
-                  const Icon = industry.icon;
-                  const isActive = selectedIndustry === industry.id;
-                  return (
-                    <button
-                      key={industry.id}
-                      type="button"
-                      onClick={() => setSelectedIndustry(industry.id)}
-                      className={`cc-industry-card${isActive ? " cc-industry-active" : ""}`}
-                    >
-                      <div className="cc-industry-top">
-                        <span className="cc-industry-icon"><Icon size={18} /></span>
-                        <span className="cc-industry-badge">{industry.badge}</span>
-                      </div>
-                      <h3>{industry.name}</h3>
-                      <p>{industry.summary}</p>
-                      <div className="cc-industry-chips">
-                        {industry.bullets.map((bullet) => (
-                          <span key={bullet}><CheckCircle2 size={11} /> {bullet}</span>
-                        ))}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="cc-industry-spotlight">
-                <div>
-                  <b>Selected workflow: {activeIndustry.name}</b>
-                  <span>Includes POS billing, GST/tax invoicing, stock management, staff attendance &amp; payroll out of the box.</span>
-                </div>
+          <button
+            className="cc-menu-btn"
+            aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen((open) => !open)}
+          >
+            {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
+          </button>
+          {mobileMenuOpen && (
+            <>
+              <div className="cc-mobile-backdrop" onClick={closeMobileMenu} aria-hidden="true" />
+              <nav className="cc-mobile-menu" aria-label="Mobile navigation">
+                <a href="#modes" onClick={closeMobileMenu}>
+                  Modes
+                </a>
+                <a href="#features" onClick={closeMobileMenu}>
+                  Features
+                </a>
+                <a href="#pricing" onClick={closeMobileMenu}>
+                  Pricing
+                </a>
+                <a href="#faq" onClick={closeMobileMenu}>
+                  FAQ
+                </a>
+                <button type="button" className="cc-mobile-link" onClick={scrollToWorkspaceLogin}>
+                  Store login
+                </button>
                 <button
                   type="button"
                   className="cc-primary-btn"
-                  onClick={() => scrollToDemoForm({ industryId: activeIndustry.id })}
+                  onClick={() => scrollToDemoForm({ planName: "Free" })}
                 >
-                  Launch for {activeIndustry.badge} <ArrowRight size={14} />
+                  Start Free <ArrowRight size={15} />
                 </button>
+              </nav>
+            </>
+          )}
+        </div>
+      </header>
+
+      <main>
+        <section className="cc-hero">
+          <CubPawTrail className="cc-paw-trail-hero-top" />
+          <CubPawTrail className="cc-paw-trail-hero" />
+          <div className="cc-container">
+            <div className="cc-hero-grid">
+              <div>
+                <div className="cc-eyebrow-row">
+                  <span className="cc-free-pill">
+                    <CubPawIcon size={12} /> FREE FOREVER · ₹0/MO · NO CREDIT CARD
+                  </span>
+                </div>
+                <h1>
+                  Still using
+                  <span className="cc-rotating-problem" key={problemIndex}>
+                    {ROTATING_PROBLEMS[problemIndex]}
+                  </span>
+                  <span className="cc-blue-line">Free POS &amp; B2B Billing Dashboard.</span>
+                </h1>
+                <p className="cc-hero-copy">
+                  Start at <strong>₹0/month forever</strong> for up to 5 products. Run POS billing,
+                  GST invoices, WhatsApp receipts, inventory, GPS payroll &amp; B2C delivery — online
+                  or offline, in 36+ currencies.
+                </p>
+                <div className="cc-hero-actions">
+                  <button
+                    type="button"
+                    className="cc-primary-btn"
+                    onClick={() => scrollToDemoForm({ planName: "Free" })}
+                  >
+                    Claim Free Dashboard <ArrowRight size={16} />
+                  </button>
+                  <a className="cc-secondary-btn" href="#pricing">
+                    See Pricing <ArrowUpRight size={15} />
+                  </a>
+                </div>
+                <div className="cc-trust-note">
+                  <CheckCircle2 size={14} />
+                  <span>
+                    Free forever (₹0/mo) · Works offline · Already have a store?{" "}
+                    <button
+                      type="button"
+                      className="cc-login"
+                      style={{ textDecoration: "underline" }}
+                      onClick={scrollToWorkspaceLogin}
+                    >
+                      Log in
+                    </button>
+                  </span>
+                </div>
+              </div>
+              <div className="cc-hero-visual">
+                <DashboardPreview />
               </div>
             </div>
-          </section>
+          </div>
+        </section>
 
-          <section className="cc-section cc-section-soft" id="solutions">
-            <div className="cc-container">
-              <div className="cc-section-heading">
-                <div className="cc-section-label">FROM MANUAL TO MANAGEABLE</div>
-                <h2>Less juggling. <span>More control.</span></h2>
-                <p>When bills, stock, staff shifts, and wholesale accounts live in separate notebooks and spreadsheets, errors pile up. CounterCub connects them in one workspace.</p>
-              </div>
-              <div className="cc-transformation">
-                <div className="cc-way-card">
-                  <div className="cc-way-kicker">THE OLD WAY</div>
-                  <h3>Too many tools and manual errors.</h3>
-                  <div className="cc-way-list">
-                    <div className="cc-way-item"><span className="cc-way-icon"><FileText size={16} /></span>Paper bills, slow calculators &amp; billing errors</div>
-                    <div className="cc-way-item"><span className="cc-way-icon"><MessageCircle size={16} /></span>Lost WhatsApp orders &amp; untracked credit dues</div>
-                    <div className="cc-way-item"><span className="cc-way-icon"><FileSpreadsheet size={16} /></span>Disconnected Excel stock &amp; payroll sheets</div>
-                    <div className="cc-way-item"><span className="cc-way-icon"><Calculator size={16} /></span>Hours spent tallying daily cash &amp; UPI totals</div>
-                  </div>
-                </div>
-                <div className="cc-way-arrow"><ArrowRight size={20} /></div>
-                <div className="cc-way-card cc-way-new">
-                  <CubPawTrail className="cc-paw-trail-way" />
-                  <div className="cc-way-kicker"><CubPawIcon size={12} /> THE COUNTERCUB WAY</div>
-                  <h3>Every counter &amp; team in one place.</h3>
-                  <div className="cc-way-list">
-                    <div className="cc-way-item"><span className="cc-way-icon"><Receipt size={16} /></span>Instant POS, GST invoices &amp; WhatsApp receipts</div>
-                    <div className="cc-way-item"><span className="cc-way-icon"><Boxes size={16} /></span>Live SKU, recipe &amp; supplier stock updates</div>
-                    <div className="cc-way-item"><span className="cc-way-icon"><MapPin size={16} /></span>GPS-verified staff attendance &amp; auto payroll</div>
-                    <div className="cc-way-item"><span className="cc-way-icon"><BarChart3 size={16} /></span>Real-time profit, expenses &amp; B2B ledgers</div>
-                  </div>
-                </div>
-              </div>
+        <TrustStripSection partners={partners} />
+
+        <section className="cc-section" id="modes">
+          <div className="cc-container">
+            <div className="cc-section-heading">
+              <div className="cc-section-label">BUILT FOR EVERY BUSINESS</div>
+              <h2>
+                Three operating modes. <span>One CounterCub.</span>
+              </h2>
+              <p>
+                Run retail/cafe POS, B2B wholesale dispatch, or phone-first B2C delivery — standalone
+                or combined.
+              </p>
             </div>
-          </section>
+            <div className="cc-mode-grid">
+              <article className="cc-mode-card cc-mode-blue">
+                <CubPawTrail className="cc-paw-trail-way" />
+                <div className="cc-mode-top">
+                  <span className="cc-mode-number">MODE 01 · COUNTER POS</span>
+                  <span className="cc-mode-icon">
+                    <Store size={19} />
+                  </span>
+                </div>
+                <h3>Cafe, Pharmacy &amp; Retail POS</h3>
+                <p>
+                  3-tap billing, GST invoices, recipe/SKU stock, supplier POs, AI expense alerts &amp;
+                  GPS staff payroll.
+                </p>
+                <div className="cc-mode-tags">
+                  <span>Cafes &amp; QSR</span>
+                  <span>Pharmacies</span>
+                  <span>Supermarkets</span>
+                  <span>Retail GST</span>
+                </div>
+                <ModePosMiniPreview />
+                <button
+                  type="button"
+                  className="cc-mode-cta"
+                  onClick={() => scrollToDemoForm({ industryId: "cafes", planName: "Free" })}
+                >
+                  Start Free for Counter POS <ArrowRight size={13} />
+                </button>
+              </article>
 
-          <section className="cc-section" id="features">
-            <CubPawTrail className="cc-paw-trail-section-bl" />
-            <div className="cc-container">
-              <div className="cc-section-heading">
-                <div className="cc-section-label">ONE CONNECTED WORKSPACE</div>
-                <h2>Everything your store needs, <span>all together.</span></h2>
-                <p>POS billing, stock control, AI tools, GPS staff payroll, offline sync, and B2B wholesale in one platform.</p>
-              </div>
-              <div className="cc-feature-grid">
-                {FEATURES.map((feature) => {
-                  const Icon = feature.icon;
-                  return (
-                    <article className="cc-feature-card" key={feature.title}>
-                      <div className="cc-industry-top">
-                        <span className="cc-industry-icon"><Icon size={18} /></span>
-                        <span className="cc-industry-badge">{feature.tag}</span>
-                      </div>
-                      <h3>{feature.title}</h3>
-                      <p>{feature.description}</p>
-                      <div className="cc-industry-chips">
-                        {feature.chips.map((chip) => (
-                          <span key={chip}><CheckCircle2 size={11} /> {chip}</span>
-                        ))}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
+              <article className="cc-mode-card">
+                <div className="cc-mode-top">
+                  <span className="cc-mode-number">MODE 02 · WHOLESALE</span>
+                  <span className="cc-mode-icon">
+                    <Boxes size={19} />
+                  </span>
+                </div>
+                <h3>Baker &amp; B2B Wholesale</h3>
+                <p>
+                  Client route dispatches, helper logs, credit ledgers, combined PDF statements &amp;
+                  live 3D City view.
+                </p>
+                <div className="cc-mode-tags">
+                  <span>Bakeries</span>
+                  <span>Distributors</span>
+                  <span>PDF Ledgers</span>
+                  <span>3D City View</span>
+                </div>
+                <ModeCityMiniPreview />
+                <button
+                  type="button"
+                  className="cc-mode-cta"
+                  onClick={() => scrollToDemoForm({ industryId: "b2b", planName: "Free" })}
+                >
+                  Start Free for Wholesale <ArrowRight size={13} />
+                </button>
+              </article>
+
+              <article className="cc-mode-card cc-mode-b2c">
+                <div className="cc-mode-top">
+                  <span className="cc-mode-number">MODE 03 · MOBILE B2C</span>
+                  <span className="cc-mode-icon">
+                    <Smartphone size={19} />
+                  </span>
+                </div>
+                <h3>Water Cans, Tiffins &amp; Daily B2C</h3>
+                <p>
+                  100% smartphone-first — 1-tap apartment drops, empty can/dabba ledger &amp;
+                  WhatsApp UPI pending.
+                </p>
+                <div className="cc-mode-tags">
+                  <span>Water Cans</span>
+                  <span>Home Food</span>
+                  <span>Empty Cans</span>
+                  <span>Phone-First</span>
+                </div>
+                <ModeB2cMiniPreview />
+                <button
+                  type="button"
+                  className="cc-mode-cta"
+                  onClick={() => scrollToDemoForm({ industryId: "b2c", planName: "Free" })}
+                >
+                  Start Free for Mobile B2C <ArrowRight size={13} />
+                </button>
+              </article>
             </div>
-          </section>
+          </div>
+        </section>
 
-          <section className="cc-section cc-section-soft" id="workflows">
-            <div className="cc-container">
-              <div className="cc-section-heading">
-                <div className="cc-section-label">BUILT FOR DAILY WORK</div>
-                <h2>See how every workflow <span>comes together.</span></h2>
-                <p>Four connected pillars built directly into your store workspace.</p>
-              </div>
-
-              <div className="cc-product-showcase">
-                <div className="cc-showcase-visual">
-                  <div className="cc-showcase-window">
-                    <div className="cc-showcase-top"><span>Recent POS &amp; GST bills</span><span>+ New bill</span></div>
-                    <table className="cc-showcase-table">
-                      <thead><tr><th>INVOICE</th><th>TYPE</th><th>STATUS</th><th>AMOUNT</th></tr></thead>
-                      <tbody>
-                        <tr><td>#CC-1048</td><td>Cafe Counter (UPI)</td><td><span className="cc-showcase-pill">WhatsApp Sent</span></td><td>₹840</td></tr>
-                        <tr><td>#RX-2094</td><td>Pharmacy Tax Bill</td><td><span className="cc-showcase-pill">Paid</span></td><td>₹1,420</td></tr>
-                        <tr><td>#RT-5120</td><td>Retail GST Invoice</td><td><span className="cc-showcase-pill">Paid</span></td><td>₹3,250</td></tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-                <div className="cc-showcase-copy">
-                  <span className="cc-section-label">01 / ALL-IN-ONE POS &amp; GST/TAX BILLING</span>
-                  <h3>Speed through any counter queue.</h3>
-                  <p>Bill walk-in customers, hold pending orders, generate official GST/tax invoices with your store GSTIN and digital signature, accept UPI or multi-currency payments, and send digital bills on WhatsApp.</p>
-                  <div className="cc-check-list">
-                    <span><CheckCircle2 size={15} /> Cafe, pharmacy, supermarket &amp; retail counter POS</span>
-                    <span><CheckCircle2 size={15} /> Official GST &amp; tax invoice generator + PDF receipts</span>
-                    <span><CheckCircle2 size={15} /> 1-click WhatsApp digital bill sharing</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="cc-product-showcase cc-reverse">
-                <div className="cc-showcase-visual">
-                  <div className="cc-showcase-window">
-                    <div className="cc-showcase-top"><span>Stock &amp; AI Expense Advisor</span><span>360° Control</span></div>
-                    <table className="cc-showcase-table">
-                      <thead><tr><th>ITEM / SKU</th><th>STOCK</th><th>SIGNAL</th><th>ACTION</th></tr></thead>
-                      <tbody>
-                        <tr><td>Amoxicillin 500mg</td><td>18 boxes</td><td><span className="cc-showcase-pill">Healthy</span></td><td>In stock</td></tr>
-                        <tr><td>Full Cream Milk</td><td>8 L</td><td><span className="cc-showcase-pill" style={{ background: "#fff4e5", color: "#9a5b04" }}>Price +11%</span></td><td>Bulk lock</td></tr>
-                        <tr><td>Arabica Beans</td><td>24 kg</td><td><span className="cc-showcase-pill">Recipe Auto</span></td><td>Tracked</td></tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-                <div className="cc-showcase-copy">
-                  <span className="cc-section-label">02 / INVENTORY, SUPPLIER POs, RECIPES &amp; AI ADVISOR</span>
-                  <h3>Control stock and catch hidden cost spikes.</h3>
-                  <p>Manage retail SKUs, kitchen recipes, raw materials, supplier purchase orders, and wastage logs. Import hundreds of items from Excel/CSV using AI Smart Import (with 1-click rollback) and get AI savings recommendations.</p>
-                  <div className="cc-check-list">
-                    <span><CheckCircle2 size={15} /> Raw materials, recipes, purchase orders &amp; stock audits</span>
-                    <span><CheckCircle2 size={15} /> AI Expense Advisor detects supplier price inflation</span>
-                    <span><CheckCircle2 size={15} /> AI Smart Import maps Excel/CSV sheets with rollback</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="cc-product-showcase">
-                <div className="cc-showcase-visual">
-                  <div className="cc-showcase-window">
-                    <div className="cc-showcase-top"><span>Staff Geofence &amp; Payroll</span><span>GPS Verified</span></div>
-                    <table className="cc-showcase-table">
-                      <thead><tr><th>TEAM MEMBER</th><th>CHECK-IN</th><th>STATUS</th><th>PAYOUT</th></tr></thead>
-                      <tbody>
-                        <tr><td>Arjun K. (Cashier)</td><td>08:58 AM · 18m</td><td><span className="cc-showcase-pill">Inside Zone</span></td><td>₹18,500</td></tr>
-                        <tr><td>Priya S. (Pharmacist)</td><td>09:02 AM · 12m</td><td><span className="cc-showcase-pill">Inside Zone</span></td><td>₹26,000</td></tr>
-                        <tr><td>Karthik R. (Baker)</td><td>05:30 AM · 9m</td><td><span className="cc-showcase-pill">Settled</span></td><td>WhatsApp PDF</td></tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-                <div className="cc-showcase-copy">
-                  <span className="cc-section-label">03 / GPS GEOFENCED ATTENDANCE, EMPLOYEE HUB &amp; PAYROLL</span>
-                  <h3>Verified shifts and stress-free salary days.</h3>
-                  <p>Ensure staff punch in from your actual store location using GPS geofencing. Attendance flows straight into timesheets, deductions, the Employee Hub career timeline, and WhatsApp PDF payslips.</p>
-                  <div className="cc-check-list">
-                    <span><CheckCircle2 size={15} /> Store GPS radius check-in verification</span>
-                    <span><CheckCircle2 size={15} /> Automated salary, advance &amp; deduction settlement</span>
-                    <span><CheckCircle2 size={15} /> Employee Hub + WhatsApp PDF payslip sharing</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="cc-product-showcase cc-reverse">
-                <div className="cc-showcase-visual">
-                  <div className="cc-showcase-window">
-                    <div className="cc-showcase-top"><span>B2B Dispatch &amp; Ledgers</span><span>3D City Live</span></div>
-                    <table className="cc-showcase-table">
-                      <thead><tr><th>WHOLESALE CLIENT</th><th>DISPATCH</th><th>LEDGER</th><th>BALANCE</th></tr></thead>
-                      <tbody>
-                        <tr><td>Green Basket Mart</td><td>42 trays</td><td><span className="cc-showcase-pill">Slip Sent</span></td><td>₹12,400</td></tr>
-                        <tr><td>City Medical Hub</td><td>18 boxes</td><td><span className="cc-showcase-pill">PDF Ready</span></td><td>₹24,800</td></tr>
-                        <tr><td>Metro Cafe Chain</td><td>65 loaves</td><td><span className="cc-showcase-pill">Paid</span></td><td>₹0</td></tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-                <div className="cc-showcase-copy">
-                  <span className="cc-section-label">04 / B2B WHOLESALE DISPATCH, LEDGERS &amp; 3D CITY</span>
-                  <h3>Scale wholesale accounts without spreadsheet chaos.</h3>
-                  <p>Coordinate daily route dispatches, helper logs, client credit balances, broadcasts, combined PDF statements, and WhatsApp dispatch slips — plus explore every client live inside the 3D Business City dashboard.</p>
-                  <div className="cc-check-list">
-                    <span><CheckCircle2 size={15} /> Client dispatch schedules, payments &amp; broadcasts</span>
-                    <span><CheckCircle2 size={15} /> Combined PDF ledgers &amp; monthly client statements</span>
-                    <span><CheckCircle2 size={15} /> Interactive Three.js 3D Business City command view</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="cc-product-showcase">
-                <div className="cc-showcase-visual">
-                  <div className="cc-showcase-window">
-                    <div className="cc-showcase-top"><span>B2C Mobile Route &amp; Empty Cans</span><span>100% Phone-First</span></div>
-                    <table className="cc-showcase-table">
-                      <thead><tr><th>HOUSEHOLD</th><th>DROP / CANS</th><th>STATUS</th><th>PENDING</th></tr></thead>
-                      <tbody>
-                        <tr><td>Flat B-402 · Priya S.</td><td>2 × 20L · 1 Back</td><td><span className="cc-showcase-pill">WhatsApp Sent</span></td><td>₹160</td></tr>
-                        <tr><td>Flat A-108 · Karthik</td><td>1 × Lunch Tiffin</td><td><span className="cc-showcase-pill">Adv Wallet</span></td><td>₹0</td></tr>
-                        <tr><td>Flat C-205 · Meena</td><td>2 × 20L · 2 Back</td><td><span className="cc-showcase-pill">Paid UPI</span></td><td>₹0</td></tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-                <div className="cc-showcase-copy">
-                  <span className="cc-section-label">05 / B2C MOBILE HOME DELIVERY, EMPTY JARS &amp; PENDING</span>
-                  <h3>Run your entire daily delivery business from a phone.</h3>
-                  <p>Built specifically for small vendors without a laptop — water can suppliers, home chefs/tiffin services, and milk delivery. Complete apartment drops in 1 tap, track empty cans/dabbas per flat, manage advance wallets or monthly pending dues, and send UPI bills on WhatsApp.</p>
-                  <div className="cc-check-list">
-                    <span><CheckCircle2 size={15} /> 1-tap morning route checklist grouped by apartment/area</span>
-                    <span><CheckCircle2 size={15} /> Automatic empty water can / steel tiffin return ledger</span>
-                    <span><CheckCircle2 size={15} /> Prepaid advance wallet, monthly pending &amp; 1-tap UPI WhatsApp</span>
-                  </div>
-                </div>
-              </div>
+        <section className="cc-section cc-section-soft" id="features">
+          <div className="cc-container">
+            <div className="cc-section-heading">
+              <div className="cc-section-label">EVERYTHING IN ONE WORKSPACE</div>
+              <h2>
+                Built for speed. <span>Zero spreadsheet chaos.</span>
+              </h2>
+              <p>Explore the five core workflows included in your CounterCub dashboard.</p>
             </div>
-          </section>
 
-          <section className="cc-section" id="modes">
-            <div className="cc-container">
-              <div className="cc-section-heading">
-                <div className="cc-section-label">FLEXIBLE FOR YOUR BUSINESS</div>
-                <h2>Three operating modes. <span>One CounterCub.</span></h2>
-                <p>Run counter retail/cafe POS, B2B wholesale dispatch, or smartphone-first B2C home delivery — standalone or combined inside the same store.</p>
-              </div>
-              <div className="cc-mode-grid">
-                <article className="cc-mode-card cc-mode-blue">
-                  <CubPawTrail className="cc-paw-trail-way" />
-                  <div className="cc-mode-top">
-                    <span className="cc-mode-number">MODE 01</span>
-                    <span className="cc-mode-icon"><Store size={19} /></span>
-                  </div>
-                  <h3>Cafe, Pharmacy &amp; Retail POS</h3>
-                  <p>Built for walk-in billing counters — manage fast POS checkout, GST invoices, recipe/SKU stock, supplier POs, AI expense audits, and GPS-verified team payroll.</p>
-                  <div className="cc-mode-tags">
-                    <span>POS Billing</span>
-                    <span>GST Invoices</span>
-                    <span>Inventory &amp; Recipes</span>
-                    <span>GPS Payroll</span>
-                  </div>
-                </article>
-                <article className="cc-mode-card">
-                  <div className="cc-mode-top">
-                    <span className="cc-mode-number">MODE 02</span>
-                    <span className="cc-mode-icon"><Boxes size={19} /></span>
-                  </div>
-                  <h3>Baker &amp; B2B Wholesale</h3>
-                  <p>Built for B2B suppliers and distributors — coordinate client deliveries, helpers, credit ledgers, payment collections, broadcasts, and live 3D City monitoring.</p>
-                  <div className="cc-mode-tags">
-                    <span>Dispatch</span>
-                    <span>Customer Ledgers</span>
-                    <span>PDF Statements</span>
-                    <span>3D City View</span>
-                  </div>
-                  <div className="cc-city-preview" aria-label="Decorative preview of the 3D business city dashboard">
-                    <div className="cc-city-glow" />
-                    <i className="cc-city-building" />
-                    <i className="cc-city-building" />
-                    <i className="cc-city-building" />
-                    <i className="cc-city-building" />
-                    <i className="cc-city-building" />
-                  </div>
-                  <div style={{ fontSize: "9px", color: "#2563eb", fontWeight: 700, marginTop: 8 }}>Explore the interactive 3D business city</div>
-                </article>
-                <article className="cc-mode-card cc-mode-b2c">
-                  <div className="cc-mode-top">
-                    <span className="cc-mode-number">MODE 03 · NEW</span>
-                    <span className="cc-mode-icon"><Smartphone size={19} /></span>
-                  </div>
-                  <h3>B2C Home Delivery &amp; Micro-Vendors</h3>
-                  <p>100% smartphone-first mode for water can suppliers, home food/tiffin services &amp; daily essentials — no laptop required. Mark drops in 1 tap and track empty cans &amp; pending dues.</p>
-                  <div className="cc-mode-tags">
-                    <span>100% Mobile-First</span>
-                    <span>Empty Can / Tiffin Tracker</span>
-                    <span>Daily Route Checklist</span>
-                    <span>Pending &amp; UPI WhatsApp</span>
-                  </div>
-                  <div className="cc-b2c-phone-preview" aria-label="Preview of the mobile-first B2C delivery screen">
-                    <div className="cc-b2c-phone-frame">
-                      <div className="cc-b2c-phone-bar"><span>Tower B · Today</span><b>38/42 Done</b></div>
-                      <div className="cc-b2c-phone-row">
-                        <div><strong>Flat B-402 · Priya</strong><small>2 × 20L Water Can · 1 Empty Back</small></div>
-                        <span className="cc-b2c-phone-btn">✓ Delivered</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div style={{ fontSize: "9px", color: "#2563eb", fontWeight: 700, marginTop: 8 }}>Designed for one-handed phone use on delivery rounds</div>
-                </article>
-              </div>
+            <div className="cc-feature-tabs" role="tablist" aria-label="CounterCub feature workflows">
+              {FEATURE_TABS.map((tab) => {
+                const isActive = activeFeatureTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setActiveFeatureTab(tab.id)}
+                    className={`cc-feature-tab${isActive ? " cc-feature-tab-active" : ""}`}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="cc-feature-tab-pill"
+                        className="cc-feature-tab-pill"
+                        transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                      />
+                    )}
+                    <span className="cc-feature-tab-label">{tab.label}</span>
+                  </button>
+                );
+              })}
             </div>
-          </section>
 
-          <section className="cc-section cc-section-soft" id="global">
-            <CubPawTrail className="cc-paw-trail-section-tr" />
-            <div className="cc-container">
-              <div className="cc-section-heading">
-                <div className="cc-section-label">INDIA-FIRST &amp; GLOBAL-READY</div>
-                <h2>Built in India. <span>Ready for 36+ currencies worldwide.</span></h2>
-                <p>Whether your counter runs in Chennai, Mumbai, Bengaluru, Dubai, London, Singapore, or New York, CounterCub adapts to your local currency and timezone.</p>
+            <div className="cc-product-showcase cc-showcase-card" role="tabpanel">
+              <div className="cc-showcase-visual cc-showcase-stage-col">
+                <LandingFeatureScenes activeTab={activeFeatureTab} />
               </div>
-
-              <div className="cc-global-grid">
-                <article className="cc-global-card">
-                  <span className="cc-section-label">FOR INDIAN BUSINESSES (EN-IN)</span>
-                  <h3>GST, UPI &amp; WhatsApp workflows built right in</h3>
-                  <p>Designed around real Indian retail, pharmacy, cafe, and wholesale operations — from GSTIN tax headers and UPI ID billing to instant WhatsApp bills and staff payslips in Indian Rupees (₹).</p>
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={activeFeature.id}
+                  className="cc-showcase-copy"
+                  initial={{ opacity: 0, x: 10 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -8 }}
+                  transition={{ duration: 0.22, ease: "easeOut" }}
+                >
+                  <span className="cc-section-label">{activeFeature.eyebrow}</span>
+                  <h3>{activeFeature.title}</h3>
+                  <p>{activeFeature.summary}</p>
                   <div className="cc-check-list">
-                    <span><CheckCircle2 size={15} /> Store GSTIN &amp; authorized signature on invoices</span>
-                    <span><CheckCircle2 size={15} /> Native UPI ID checkout &amp; ₹ INR formatting</span>
-                    <span><CheckCircle2 size={15} /> WhatsApp bill, dispatch slip &amp; salary PDF sharing</span>
-                  </div>
-                </article>
-
-                <article className="cc-global-card">
-                  <span className="cc-section-label">FOR INTERNATIONAL STORES (36+ CURRENCIES)</span>
-                  <h3>Multi-currency &amp; timezone support across 6 continents</h3>
-                  <p>Configure your store currency and timezone from day one. Supporting businesses across the UAE &amp; GCC, UK, Europe, North America, Southeast Asia, Australia, and beyond.</p>
-                  <div className="cc-currency-chips">
-                    {FEATURED_GLOBAL_CURRENCIES.map((cur) => (
-                      <span className="cc-currency-chip" key={cur.code}>
-                        <b>{cur.symbol}</b> {cur.code} · {cur.country}
+                    {activeFeature.bullets.map((bullet) => (
+                      <span key={bullet}>
+                        <CheckCircle2 size={15} /> {bullet}
                       </span>
                     ))}
                   </div>
+                  <div style={{ marginTop: 18 }}>
+                    <button
+                      type="button"
+                      className="cc-primary-btn"
+                      onClick={() => scrollToDemoForm({ planName: "Free" })}
+                    >
+                      Try It Free Forever <ArrowRight size={14} />
+                    </button>
+                  </div>
+                </motion.div>
+              </AnimatePresence>
+            </div>
+
+            <div className="cc-infra-strip">
+              <article className="cc-infra-card">
+                <span className="cc-industry-icon">
+                  <CloudOff size={18} />
+                </span>
+                <div>
+                  <h3>Offline-First PWA</h3>
+                  <p>Keep billing during internet drops with IndexedDB; auto-syncs when online.</p>
+                </div>
+              </article>
+              <article className="cc-infra-card">
+                <span className="cc-industry-icon">
+                  <Globe size={18} />
+                </span>
+                <div>
+                  <h3>India GST + 36+ Currencies</h3>
+                  <p>GSTIN, UPI &amp; ₹ INR built in, plus {FEATURED_GLOBAL_CODES} &amp; more.</p>
+                </div>
+              </article>
+              <article className="cc-infra-card">
+                <span className="cc-industry-icon">
+                  <ShieldCheck size={18} />
+                </span>
+                <div>
+                  <h3>Dedicated Store Subdomain</h3>
+                  <p>
+                    Zero-Trust Multi-Tenant Retail &amp; Cafe Operating System — isolated{" "}
+                    <code>&lt;store&gt;.countercub.com</code> workspace.
+                  </p>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <section className="cc-section" id="pricing">
+          <CubPawTrail className="cc-paw-trail-section-tl" />
+          <div className="cc-container">
+            <div className="cc-section-heading">
+              <div className="cc-section-label">SIMPLE, TRANSPARENT PLANS</div>
+              <h2>
+                Start free forever. <span>Upgrade only when you grow.</span>
+              </h2>
+              <p>
+                No credit card required for the Free plan. Preview prices in Indian Rupees or global
+                currencies.
+              </p>
+            </div>
+
+            <div
+              className="cc-currency-switcher"
+              role="group"
+              aria-label="Preview plan pricing currency"
+            >
+              {PRICING_CURRENCIES.map((cur) => (
+                <button
+                  key={cur.code}
+                  type="button"
+                  onClick={() => setPricingCurrency(cur.code)}
+                  className={`cc-currency-btn${pricingCurrency === cur.code ? " cc-currency-btn-active" : ""}`}
+                >
+                  {cur.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="cc-pricing-grid">
+              {PLANS.map((plan) => (
+                <article
+                  className={`cc-price-card${plan.featured ? " cc-price-featured" : ""}${plan.inrPrice === 0 ? " cc-price-free" : ""}`}
+                  key={plan.name}
+                >
+                  {plan.featured && <div className="cc-price-popular">POPULAR CHOICE</div>}
+                  {plan.inrPrice === 0 && (
+                    <div className="cc-price-free-badge">FREE FOREVER · ₹0</div>
+                  )}
+                  <h3>{plan.name}</h3>
+                  <div className="cc-price-description">{plan.description}</div>
+                  <div className="cc-price-amount">
+                    {formatPlanPrice(plan.inrPrice, pricingCurrency)}
+                    <small> / month</small>
+                  </div>
+                  <div className="cc-price-period">
+                    {plan.inrPrice === 0
+                      ? "Free forever · No credit card · No expiry"
+                      : pricingCurrency === "INR"
+                        ? "Billed monthly (INR)"
+                        : `Approx. (official billing ₹${plan.inrPrice}/mo)`}
+                  </div>
+                  <div className="cc-price-features">
+                    {plan.features.map((feature) => (
+                      <span key={feature}>
+                        <Check size={13} />
+                        {feature}
+                      </span>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => scrollToDemoForm({ planName: plan.name })}
+                    className={
+                      plan.inrPrice === 0
+                        ? "cc-free-btn"
+                        : plan.featured
+                          ? "cc-primary-btn"
+                          : "cc-secondary-btn"
+                    }
+                  >
+                    {plan.cta} <ArrowRight size={13} />
+                  </button>
                 </article>
-              </div>
+              ))}
             </div>
-          </section>
+          </div>
+        </section>
 
-          <section className="cc-section">
-            <div className="cc-container">
-              <div className="cc-offline-band">
-                <CubPawTrail className="cc-paw-trail-offline" variant="light" />
-                <div>
-                  <h2>Business doesn’t stop when the internet does.</h2>
-                  <p>CounterCub runs as an offline-first Progressive Web App (PWA) with an IndexedDB local store and sync engine — keeping supported counter billing running during connectivity drops and syncing automatically when back online.</p>
+        <section className="cc-section cc-section-soft" id="book-demo">
+          <CubPawTrail className="cc-paw-trail-demo" />
+          <div className="cc-container">
+            <div className="cc-demo-grid">
+              <div className="cc-demo-copy">
+                <div className="cc-section-label">CLAIM FREE DASHBOARD &amp; STORE SETUP</div>
+                <h2>
+                  Claim your Free Dashboard <span>in 2 minutes.</span>
+                </h2>
+                <p>
+                  Get your dedicated store workspace set up on the Free Forever plan (₹0/mo) — or
+                  request a live walkthrough for your team.
+                </p>
+                <div className="cc-check-list">
+                  <span>
+                    <CheckCircle2 size={15} /> Dedicated &lt;yourstore&gt;.countercub.com workspace
+                  </span>
+                  <span>
+                    <CheckCircle2 size={15} /> Assisted Excel/CSV catalog import with AI Smart Import
+                  </span>
+                  <span>
+                    <CheckCircle2 size={15} /> Free Forever (up to 5 products) · No card needed
+                  </span>
                 </div>
-                <div className="cc-offline-icon"><CloudOff size={29} /></div>
-              </div>
-            </div>
-          </section>
+                <div className="cc-demo-contact">
+                  <Mail size={16} style={{ color: "#2563eb" }} />
+                  <span>
+                    Direct inbox: <strong>support@countercub.com</strong>
+                  </span>
+                </div>
 
-          <section className="cc-section cc-section-soft" id="workspace">
-            <div className="cc-container">
-              <div className="cc-workspace">
-                <div>
-                  <div className="cc-section-label">YOUR BUSINESS. YOUR WORKSPACE.</div>
-                  <h2>A dedicated digital address for every store.</h2>
-                  <p>Each business gets its own isolated CounterCub subdomain, role-based admin and staff logins, and zero-trust tenant data isolation.</p>
-                  <div className="cc-check-list">
-                    <span><CheckCircle2 size={15} /> Dedicated workspace URL (&lt;store&gt;.countercub.com)</span>
-                    <span><CheckCircle2 size={15} /> Role-based admin, staff &amp; B2B helper access</span>
-                    <span><CheckCircle2 size={15} /> Audit logs &amp; strict multi-tenant isolation</span>
+                <form
+                  id="workspace"
+                  className="cc-inline-workspace"
+                  onSubmit={openStoreWorkspace}
+                >
+                  <label className="cc-url-label" htmlFor="cc-store-slug">
+                    Already have a CounterCub store? Log in directly:
+                  </label>
+                  <div className="cc-inline-workspace-row">
+                    <div className="cc-url-field">
+                      <input
+                        id="cc-store-slug"
+                        autoComplete="off"
+                        value={storeSlug}
+                        onChange={(event) => {
+                          setStoreSlug(event.target.value);
+                          setSlugError("");
+                        }}
+                        placeholder="yourstore"
+                      />
+                      <span className="cc-url-suffix">.countercub.com</span>
+                    </div>
+                    <button type="submit" className="cc-secondary-btn cc-inline-login-btn">
+                      Open <ArrowRight size={14} />
+                    </button>
                   </div>
-                </div>
-                <form className="cc-url-demo" onSubmit={openStoreWorkspace}>
-                  <label className="cc-url-label" htmlFor="cc-store-slug">Already have a CounterCub store?</label>
-                  <div className="cc-url-field">
-                    <input
-                      id="cc-store-slug"
-                      autoComplete="off"
-                      value={storeSlug}
-                      onChange={(event) => { setStoreSlug(event.target.value); setSlugError(""); }}
-                      placeholder="Enter your store name"
-                    />
-                    <span className="cc-url-suffix">.countercub.com</span>
-                  </div>
-                  {slugError && <div className="cc-url-error" role="alert">{slugError}</div>}
-                  <button type="submit" className="cc-primary-btn cc-url-submit">Open my workspace <ArrowRight size={15} /></button>
+                  {slugError && (
+                    <div className="cc-url-error" role="alert">
+                      {slugError}
+                    </div>
+                  )}
                   <div className="cc-url-hint">Example: yourstore.countercub.com/login</div>
                 </form>
               </div>
-            </div>
-          </section>
 
-          <section className="cc-section" id="pricing">
-            <CubPawTrail className="cc-paw-trail-section-tl" />
-            <div className="cc-container">
-              <div className="cc-section-heading">
-                <div className="cc-section-label">SIMPLE, TRANSPARENT PLANS</div>
-                <h2>Start free. <span>Scale as your counters grow.</span></h2>
-                <p>Clear monthly pricing based on your active products and team seats. Preview plans in Indian Rupees or global currencies.</p>
-              </div>
-
-              <div className="cc-currency-switcher" role="group" aria-label="Preview plan pricing currency">
-                {PRICING_CURRENCIES.map((cur) => (
-                  <button
-                    key={cur.code}
-                    type="button"
-                    onClick={() => setPricingCurrency(cur.code)}
-                    className={`cc-currency-btn${pricingCurrency === cur.code ? " cc-currency-btn-active" : ""}`}
-                  >
-                    {cur.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="cc-pricing-grid">
-                {PLANS.map((plan) => (
-                  <article className={`cc-price-card${plan.featured ? " cc-price-featured" : ""}${plan.inrPrice === 0 ? " cc-price-free" : ""}`} key={plan.name}>
-                    {plan.featured && <div className="cc-price-popular">POPULAR CHOICE</div>}
-                    {plan.inrPrice === 0 && <div className="cc-price-free-badge">FREE FOREVER · ₹0</div>}
-                    <h3>{plan.name}</h3>
-                    <div className="cc-price-description">{plan.description}</div>
-                    <div className="cc-price-amount">
-                      {formatPlanPrice(plan.inrPrice, pricingCurrency)}
-                      <small> / month</small>
+              <div className="cc-demo-card">
+                {demoSubmitted ? (
+                  <div className="cc-demo-success" role="status">
+                    <div className="cc-demo-success-head">
+                      <CheckCircle2 size={21} />
+                      <span>Request sent to our team!</span>
                     </div>
-                    <div className="cc-price-period">
-                      {plan.inrPrice === 0
-                        ? "Free forever · No credit card · No expiry"
-                        : pricingCurrency === "INR"
-                          ? "Billed monthly (INR)"
-                          : `Approx. (official billing ₹${plan.inrPrice}/mo)`}
+                    <p style={{ margin: 0, fontSize: 12.5, color: "#475467", lineHeight: 1.65 }}>
+                      Thank you, <strong>{demoName}</strong>. Your request has been sent to{" "}
+                      <strong>support@countercub.com</strong> — our onboarding team will reach out
+                      shortly.
+                    </p>
+                    <div className="cc-demo-summary">
+                      <span>
+                        <strong>Store:</strong> {demoStoreName}
+                        {demoCity.trim() ? ` (${demoCity.trim()})` : ""}
+                      </span>
+                      <span>
+                        <strong>Phone / WhatsApp:</strong> {demoPhone}
+                      </span>
+                      {demoEmail.trim() && (
+                        <span>
+                          <strong>Email:</strong> {demoEmail.trim()}
+                        </span>
+                      )}
+                      <span>
+                        <strong>Business Type:</strong> {selectedDemoIndustryName}
+                      </span>
+                      <span>
+                        <strong>Selected Plan:</strong> {demoPlan} ({pricingCurrency})
+                      </span>
                     </div>
-                    <div className="cc-price-features">
-                      {plan.features.map((feature) => (
-                        <span key={feature}><Check size={13} />{feature}</span>
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => scrollToDemoForm({ planName: plan.name })}
-                      className={plan.featured ? "cc-primary-btn" : "cc-secondary-btn"}
-                    >
-                      {plan.cta} <ArrowRight size={13} />
-                    </button>
-                  </article>
-                ))}
-              </div>
-              <p style={{ textAlign: "center", color: "#667085", fontSize: "11px", marginTop: 18 }}>
-                Official CounterCub plan limits (Free, Basic, Pro, Business) are billed in INR; international currency values are approximate guides.
-              </p>
-            </div>
-          </section>
-
-          <section className="cc-section cc-section-soft" id="book-demo">
-            <CubPawTrail className="cc-paw-trail-demo" />
-            <div className="cc-container">
-              <div className="cc-demo-grid">
-                <div className="cc-demo-copy">
-                  <div className="cc-section-label">CLAIM FREE DASHBOARD &amp; STORE SETUP</div>
-                  <h2>Claim your Free Dashboard Forever <span>or book a live demo.</span></h2>
-                  <p>Tell us about your cafe, pharmacy, supermarket, retail store, or wholesale business. Our team will walk you through POS billing, GST invoices, inventory import, and set up your dedicated store workspace.</p>
-                  <div className="cc-check-list">
-                    <span><CheckCircle2 size={15} /> Dedicated &lt;yourstore&gt;.countercub.com workspace</span>
-                    <span><CheckCircle2 size={15} /> Assisted Excel/CSV catalog import with AI Smart Import</span>
-                    <span><CheckCircle2 size={15} /> Live POS, WhatsApp bills &amp; GPS payroll walkthrough</span>
-                  </div>
-                  <div className="cc-demo-contact">
-                    <MessageCircle size={16} style={{ color: "#2563eb" }} />
-                    <span>Direct team inbox: <strong>support@countercub.com</strong></span>
-                  </div>
-                </div>
-
-                <div className="cc-demo-card">
-                  {demoSubmitted ? (
-                    <div className="cc-demo-success" role="status">
-                      <div className="cc-demo-success-head">
-                        <CheckCircle2 size={21} />
-                        <span>Demo request sent to our team!</span>
-                      </div>
-                      <p style={{ margin: 0, fontSize: 12.5, color: "#475467", lineHeight: 1.65 }}>
-                        Thank you, <strong>{demoName}</strong>. Your demo request has been sent to{" "}
-                        <strong>support@countercub.com</strong> — our onboarding team will reach out shortly.
-                      </p>
-                      <div className="cc-demo-summary">
-                        <span><strong>Store:</strong> {demoStoreName}{demoCity.trim() ? ` (${demoCity.trim()})` : ""}</span>
-                        <span><strong>Phone / WhatsApp:</strong> {demoPhone}</span>
-                        {demoEmail.trim() && <span><strong>Email:</strong> {demoEmail.trim()}</span>}
-                        <span><strong>Business Type:</strong> {selectedDemoIndustryName}</span>
-                        <span><strong>Selected Plan:</strong> {demoPlan} ({pricingCurrency})</span>
-                      </div>
-                      <div className="cc-demo-success-actions">
-                        <button
-                          type="button"
-                          className="cc-primary-btn"
-                          onClick={() => setDemoSubmitted(false)}
-                        >
-                          Submit another request
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <form id="cc-demo-form" onSubmit={handleDemoSubmit} noValidate>
-                      <div className="cc-demo-honeypot" aria-hidden="true">
-                        <label htmlFor="cc-demo-website">Website</label>
-                        <input
-                          id="cc-demo-website"
-                          name="website"
-                          type="text"
-                          tabIndex={-1}
-                          autoComplete="off"
-                          value={demoHoneypot}
-                          onChange={(e) => setDemoHoneypot(e.target.value)}
-                        />
-                      </div>
-                      <div className="cc-demo-fields">
-                        <div className="cc-demo-field">
-                          <label htmlFor="cc-demo-name">Full Name *</label>
-                          <input
-                            id="cc-demo-name"
-                            type="text"
-                            required
-                            maxLength={100}
-                            value={demoName}
-                            onChange={(e) => { setDemoName(e.target.value); setDemoError(""); }}
-                            placeholder="e.g., Arjun Kumar"
-                          />
-                        </div>
-                        <div className="cc-demo-field">
-                          <label htmlFor="cc-demo-phone">Phone / WhatsApp *</label>
-                          <input
-                            id="cc-demo-phone"
-                            type="tel"
-                            required
-                            maxLength={30}
-                            value={demoPhone}
-                            onChange={(e) => { setDemoPhone(e.target.value); setDemoError(""); }}
-                            placeholder="e.g., +91 98765 43210"
-                          />
-                        </div>
-                        <div className="cc-demo-field">
-                          <label htmlFor="cc-demo-store">Business / Store Name *</label>
-                          <input
-                            id="cc-demo-store"
-                            type="text"
-                            required
-                            maxLength={120}
-                            value={demoStoreName}
-                            onChange={(e) => { setDemoStoreName(e.target.value); setDemoError(""); }}
-                            placeholder="e.g., CarePlus Pharmacy"
-                          />
-                        </div>
-                        <div className="cc-demo-field">
-                          <label htmlFor="cc-demo-city">City / Country *</label>
-                          <input
-                            id="cc-demo-city"
-                            type="text"
-                            required
-                            maxLength={100}
-                            value={demoCity}
-                            onChange={(e) => { setDemoCity(e.target.value); setDemoError(""); }}
-                            placeholder="e.g., Chennai, India / Dubai, UAE"
-                          />
-                        </div>
-                        <div className="cc-demo-field cc-demo-field-full">
-                          <label htmlFor="cc-demo-email">Contact Email *</label>
-                          <input
-                            id="cc-demo-email"
-                            type="email"
-                            required
-                            maxLength={120}
-                            value={demoEmail}
-                            onChange={(e) => { setDemoEmail(e.target.value); setDemoError(""); }}
-                            placeholder="e.g., owner@yourstore.com"
-                          />
-                        </div>
-                        <div className="cc-demo-field">
-                          <label htmlFor="cc-demo-industry">Business Type</label>
-                          <select
-                            id="cc-demo-industry"
-                            value={demoIndustry}
-                            onChange={(e) => setDemoIndustry(e.target.value)}
-                          >
-                            {INDUSTRIES.map((ind) => (
-                              <option key={ind.id} value={ind.id}>{ind.name}</option>
-                            ))}
-                          </select>
-                        </div>
-                        <div className="cc-demo-field">
-                          <label htmlFor="cc-demo-plan">Interested Plan</label>
-                          <select
-                            id="cc-demo-plan"
-                            value={demoPlan}
-                            onChange={(e) => setDemoPlan(e.target.value)}
-                          >
-                            {PLANS.map((plan) => (
-                              <option key={plan.name} value={plan.name}>
-                                {plan.name} ({formatPlanPrice(plan.inrPrice, pricingCurrency)}/mo)
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-                      {demoError && <div className="cc-url-error" role="alert" style={{ marginTop: 10 }}>{demoError}</div>}
-                      <button
-                        type="submit"
-                        className="cc-primary-btn"
-                        disabled={demoSubmitting}
-                        style={{ width: "100%", marginTop: 14 }}
-                      >
-                        {demoSubmitting
-                          ? "Sending request..."
-                          : demoPlan === "Free"
-                            ? "Claim My Free Dashboard"
-                            : "Book My Free Demo"}{" "}
-                        {!demoSubmitting && <ArrowRight size={15} />}
-                      </button>
-                    </form>
-                  )}
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section className="cc-section" id="faq">
-            <div className="cc-container">
-              <div className="cc-section-heading">
-                <div className="cc-section-label">FREQUENTLY ASKED QUESTIONS</div>
-                <h2>Answers for <span>cafes, pharmacies, retail &amp; B2B teams.</span></h2>
-                <p>Everything you need to know about billing, GST invoices, offline mode, GPS attendance, and global currencies.</p>
-              </div>
-
-              <div className="cc-faq-list">
-                {faqItems.map((item, idx) => {
-                  const isOpen = openFaqIndex === idx;
-                  return (
-                    <div className={`cc-faq-item${isOpen ? " cc-faq-open" : ""}`} key={item.question}>
+                    <div className="cc-demo-success-actions">
                       <button
                         type="button"
-                        className="cc-faq-q"
-                        aria-expanded={isOpen}
-                        onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
+                        className="cc-primary-btn"
+                        onClick={() => setDemoSubmitted(false)}
                       >
-                        <span>{item.question}</span>
-                        <ChevronDown size={17} />
+                        Submit another request
                       </button>
-                      {isOpen && <div className="cc-faq-a">{item.answer}</div>}
                     </div>
-                  );
-                })}
+                  </div>
+                ) : (
+                  <form id="cc-demo-form" onSubmit={handleDemoSubmit} noValidate>
+                    <div className="cc-demo-honeypot" aria-hidden="true">
+                      <label htmlFor="cc-demo-website">Website</label>
+                      <input
+                        id="cc-demo-website"
+                        name="website"
+                        type="text"
+                        tabIndex={-1}
+                        autoComplete="off"
+                        value={demoHoneypot}
+                        onChange={(e) => setDemoHoneypot(e.target.value)}
+                      />
+                    </div>
+                    <div className="cc-demo-fields">
+                      <div className="cc-demo-field">
+                        <label htmlFor="cc-demo-name">Full Name *</label>
+                        <input
+                          id="cc-demo-name"
+                          type="text"
+                          required
+                          maxLength={100}
+                          value={demoName}
+                          onChange={(e) => {
+                            setDemoName(e.target.value);
+                            setDemoError("");
+                          }}
+                          placeholder="e.g., Arjun Kumar"
+                        />
+                      </div>
+                      <div className="cc-demo-field">
+                        <label htmlFor="cc-demo-phone">Phone / WhatsApp *</label>
+                        <input
+                          id="cc-demo-phone"
+                          type="tel"
+                          required
+                          maxLength={30}
+                          value={demoPhone}
+                          onChange={(e) => {
+                            setDemoPhone(e.target.value);
+                            setDemoError("");
+                          }}
+                          placeholder="e.g., +91 98765 43210"
+                        />
+                      </div>
+                      <div className="cc-demo-field">
+                        <label htmlFor="cc-demo-store">Business / Store Name *</label>
+                        <input
+                          id="cc-demo-store"
+                          type="text"
+                          required
+                          maxLength={120}
+                          value={demoStoreName}
+                          onChange={(e) => {
+                            setDemoStoreName(e.target.value);
+                            setDemoError("");
+                          }}
+                          placeholder="e.g., CarePlus Pharmacy"
+                        />
+                      </div>
+                      <div className="cc-demo-field">
+                        <label htmlFor="cc-demo-city">City / Country *</label>
+                        <input
+                          id="cc-demo-city"
+                          type="text"
+                          required
+                          maxLength={100}
+                          value={demoCity}
+                          onChange={(e) => {
+                            setDemoCity(e.target.value);
+                            setDemoError("");
+                          }}
+                          placeholder="e.g., Chennai, India"
+                        />
+                      </div>
+                      <div className="cc-demo-field cc-demo-field-full">
+                        <label htmlFor="cc-demo-email">Contact Email *</label>
+                        <input
+                          id="cc-demo-email"
+                          type="email"
+                          required
+                          maxLength={120}
+                          value={demoEmail}
+                          onChange={(e) => {
+                            setDemoEmail(e.target.value);
+                            setDemoError("");
+                          }}
+                          placeholder="e.g., owner@yourstore.com"
+                        />
+                      </div>
+                      <div className="cc-demo-field">
+                        <label htmlFor="cc-demo-industry">Business Type</label>
+                        <select
+                          id="cc-demo-industry"
+                          value={demoIndustry}
+                          onChange={(e) => setDemoIndustry(e.target.value)}
+                        >
+                          {INDUSTRIES.map((ind) => (
+                            <option key={ind.id} value={ind.id}>
+                              {ind.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="cc-demo-field">
+                        <label htmlFor="cc-demo-plan">Selected Plan</label>
+                        <select
+                          id="cc-demo-plan"
+                          value={demoPlan}
+                          onChange={(e) => setDemoPlan(e.target.value)}
+                        >
+                          {PLANS.map((plan) => (
+                            <option key={plan.name} value={plan.name}>
+                              {plan.name} ({formatPlanPrice(plan.inrPrice, pricingCurrency)}/mo)
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    {demoError && (
+                      <div className="cc-url-error" role="alert" style={{ marginTop: 10 }}>
+                        {demoError}
+                      </div>
+                    )}
+                    <button
+                      type="submit"
+                      className="cc-primary-btn"
+                      disabled={demoSubmitting}
+                      style={{ width: "100%", marginTop: 14 }}
+                    >
+                      {demoSubmitting
+                        ? "Sending request..."
+                        : demoPlan === "Free"
+                          ? "Claim My Free Dashboard"
+                          : `Book Free Demo (${demoPlan})`}{" "}
+                      {!demoSubmitting && <ArrowRight size={15} />}
+                    </button>
+                  </form>
+                )}
               </div>
-            </div>
-          </section>
-
-          <section className="cc-section cc-section-soft">
-            <div className="cc-container">
-              <div className="cc-final-cta">
-                <CubPawTrail className="cc-paw-trail-cta" variant="light" />
-                <CubPawTrail className="cc-paw-trail-cta-right" variant="light" />
-                <h2>One operating system for your cafe, pharmacy, retail shop &amp; B2B supply.</h2>
-                <p>Start on the free plan today. Bill faster, control inventory, verify staff shifts, and grow across India or worldwide.</p>
-                <button type="button" onClick={() => scrollToDemoForm()} className="cc-primary-btn">
-                  <Sparkles size={15} /> Book your free demo <ArrowRight size={16} />
-                </button>
-              </div>
-            </div>
-          </section>
-        </main>
-
-        <footer className="cc-footer">
-          <div className="cc-container">
-            <div className="cc-footer-top">
-              <div className="cc-footer-brand">
-                <Logo />
-                <p>Multi-tenant POS billing, GST invoicing, inventory intelligence, GPS staff payroll, and B2B wholesale operating system for India and global businesses.</p>
-              </div>
-              <div className="cc-footer-col">
-                <b>Solutions</b>
-                <a href="#industries">Cafe &amp; Pharmacy POS</a>
-                <a href="#features">Inventory &amp; AI Tools</a>
-                <a href="#modes">POS, B2B &amp; B2C Modes</a>
-                <a href="#global">India &amp; Global (36+ Currencies)</a>
-              </div>
-              <div className="cc-footer-col">
-                <b>Platform</b>
-                <a href="#pricing">Pricing</a>
-                <a href="#faq">FAQ</a>
-                <a href="#workspace">Store Workspace Login</a>
-                <a href={resolvedPlatformUrl}>Platform Admin Login</a>
-              </div>
-              <div className="cc-footer-col">
-                <b>Support</b>
-                <a href="#book-demo" onClick={(e) => { e.preventDefault(); scrollToDemoForm(); }}>support@countercub.com</a>
-                <a href={resolvedSignupUrl} onClick={(e) => { if (!signupUrl) { e.preventDefault(); scrollToDemoForm(); } }}>Book a free demo</a>
-                <a href="#top">Back to top</a>
-              </div>
-            </div>
-            <div className="cc-footer-bottom">
-              <span>© {new Date().getFullYear()} CounterCub. All rights reserved.</span>
-              <span>Cafe POS · Pharmacy Billing · Retail GST · B2B Wholesale · B2C Mobile Delivery OS</span>
             </div>
           </div>
-        </footer>
-      </div>
-      );
+        </section>
+
+        <section className="cc-section" id="faq">
+          <div className="cc-container">
+            <div className="cc-section-heading">
+              <div className="cc-section-label">FREQUENTLY ASKED QUESTIONS</div>
+              <h2>
+                Quick answers. <span>Zero guesswork.</span>
+              </h2>
+            </div>
+
+            <div className="cc-faq-list">
+              {faqItems.map((item, idx) => {
+                const isOpen = openFaqIndex === idx;
+                return (
+                  <div className={`cc-faq-item${isOpen ? " cc-faq-open" : ""}`} key={item.question}>
+                    <button
+                      type="button"
+                      className="cc-faq-q"
+                      aria-expanded={isOpen}
+                      onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
+                    >
+                      <span>{item.question}</span>
+                      <ChevronDown size={17} />
+                    </button>
+                    {isOpen && <div className="cc-faq-a">{item.answer}</div>}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer className="cc-footer">
+        <div className="cc-container">
+          <div className="cc-footer-top">
+            <div className="cc-footer-brand">
+              <Logo />
+              <p>
+                Free-Forever POS billing, GST invoicing, inventory intelligence, GPS payroll &amp;
+                B2B/B2C delivery OS for India and global businesses.
+              </p>
+            </div>
+            <div className="cc-footer-col">
+              <b>Product</b>
+              <a href="#modes">POS, B2B &amp; B2C Modes</a>
+              <a href="#features">Features &amp; Offline PWA</a>
+              <a href="#pricing">Free Forever &amp; Plans</a>
+            </div>
+            <div className="cc-footer-col">
+              <b>Platform</b>
+              <a href="#faq">FAQ</a>
+              <a href="#workspace" onClick={(e) => { e.preventDefault(); scrollToWorkspaceLogin(); }}>
+                Store Workspace Login
+              </a>
+              <a href={resolvedPlatformUrl}>Platform Admin Login</a>
+            </div>
+            <div className="cc-footer-col">
+              <b>Support</b>
+              <a
+                href="#book-demo"
+                onClick={(e) => {
+                  e.preventDefault();
+                  scrollToDemoForm({ planName: "Free" });
+                }}
+              >
+                support@countercub.com
+              </a>
+              <a
+                href={resolvedSignupUrl}
+                onClick={(e) => {
+                  if (!signupUrl) {
+                    e.preventDefault();
+                    scrollToDemoForm({ planName: "Free" });
+                  }
+                }}
+              >
+                Claim Free Dashboard
+              </a>
+              <a href="#top">Back to top</a>
+            </div>
+          </div>
+          <div className="cc-footer-bottom">
+            <span>© {new Date().getFullYear()} CounterCub. All rights reserved.</span>
+            <span>Free POS · GST Billing · B2B Wholesale · B2C Mobile Delivery</span>
+          </div>
+        </div>
+      </footer>
+      <a
+        href="https://wa.me/918148321017?text=Hi%20CounterCub%2C%20I%27d%20like%20to%20know%20more%20about%20the%20Free%20Forever%20POS%20%26%20B2B%20Billing%20Dashboard."
+        target="_blank"
+        rel="noopener noreferrer"
+        className="cc-whatsapp-float"
+        aria-label="Chat with CounterCub on WhatsApp (+91 8148321017)"
+        title="Chat on WhatsApp (+91 8148321017)"
+      >
+        <svg viewBox="0 0 32 32" width="24" height="24" fill="currentColor" aria-hidden="true">
+          <path d="M16.04 3C8.86 3 3.04 8.82 3.04 16c0 2.52.72 4.98 2.08 7.1L3 29l6.08-1.99A12.92 12.92 0 0 0 16.04 29C23.22 29 29.04 23.18 29.04 16S23.22 3 16.04 3zm0 23.62c-2.16 0-4.27-.62-6.1-1.78l-.44-.27-3.61 1.18 1.19-3.52-.29-.46A10.55 10.55 0 0 1 5.42 16c0-5.85 4.76-10.62 10.62-10.62S26.66 10.15 26.66 16s-4.76 10.62-10.62 10.62zm5.82-7.95c-.32-.16-1.88-.93-2.17-1.03-.29-.11-.5-.16-.72.16-.21.32-.82 1.03-1.01 1.24-.19.21-.37.24-.69.08-.32-.16-1.34-.49-2.55-1.58-.94-.84-1.58-1.88-1.76-2.2-.19-.32-.02-.49.14-.65.14-.14.32-.37.48-.56.16-.19.21-.32.32-.53.11-.21.05-.4-.03-.56-.08-.16-.72-1.73-.98-2.37-.26-.62-.52-.54-.72-.55h-.61c-.21 0-.56.08-.85.4-.29.32-1.12 1.09-1.12 2.66s1.14 3.09 1.3 3.3c.16.21 2.25 3.44 5.45 4.82.76.33 1.36.53 1.82.68.76.24 1.46.21 2.01.13.61-.09 1.88-.77 2.15-1.51.27-.74.27-1.38.19-1.51-.08-.13-.29-.21-.61-.37z" />
+        </svg>
+      </a>
+    </div>
+  );
 }
 
-      export default CounterCubLandingPage;
+export default CounterCubLandingPage;
