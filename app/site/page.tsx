@@ -6,11 +6,19 @@ const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || "https://www.countercub.com"
 export const metadata: Metadata = {
   title: {
     absolute:
-      "CounterCub — POS Billing, B2B Wholesale & Mobile B2C Delivery Software (Water Cans, Home Food & Retail)",
+      "CounterCub — Free POS & B2B Billing Dashboard (Free Forever)",
   },
   description:
-    "All-in-one cloud & offline POS billing, GST invoicing, inventory, GPS staff payroll, B2B wholesale dispatch, and mobile-first B2C delivery software for water can suppliers, home food/tiffin services, cafes, pharmacies, supermarkets, and retail shops across India and 36+ global currencies.",
+    "Get a Free POS & B2B Billing Dashboard — Free Forever (₹0/mo for up to 5 products). Fast billing, GST invoices, inventory, WhatsApp receipts & B2C delivery.",
   keywords: [
+    "free POS",
+    "free POS software",
+    "free POS dashboard",
+    "B2B billing dashboard",
+    "free B2B billing software",
+    "free dashboard forever",
+    "free billing software India",
+    "free POS software for small shop",
     "POS billing software India",
     "cafe POS software India",
     "pharmacy billing software India",
@@ -39,6 +47,9 @@ export const metadata: Metadata = {
       "x-default": BASE_URL,
     },
   },
+  verification: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
+    ? { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION }
+    : undefined,
   robots: {
     index: true,
     follow: true,
@@ -57,29 +68,34 @@ export const metadata: Metadata = {
     url: BASE_URL,
     siteName: "CounterCub",
     title:
-      "CounterCub — POS Billing Software for Cafes, Pharmacies, Retail, Bakeries & B2B Wholesale",
+      "CounterCub — Free POS & B2B Billing Dashboard (Free Forever)",
     description:
-      "Fast POS billing, GST/tax invoices, WhatsApp receipts, inventory & recipe tracking, GPS geofenced staff attendance, automated payroll, and B2B wholesale dispatch across India and 36+ currencies.",
+      "Start with a Free POS & B2B Billing Dashboard forever (₹0/mo for up to 5 products). GST/tax invoices, WhatsApp receipts, inventory, GPS staff payroll & B2C delivery.",
     images: [
       {
-        url: "/icon-512x512.png",
-        width: 512,
-        height: 512,
-        alt: "CounterCub — POS Billing, Inventory, Payroll & B2B Wholesale OS",
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "CounterCub — Free POS & B2B Billing Dashboard (Free Forever)",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
     title:
-      "CounterCub — POS Billing for Cafes, Pharmacies, Retail & B2B Wholesale",
+      "CounterCub — Free POS & B2B Billing Dashboard (Free Forever)",
     description:
-      "Cloud & offline-ready POS billing, GST invoicing, WhatsApp bills, inventory, GPS staff payroll, and B2B dispatch in India and 36+ currencies.",
-    images: ["/icon-512x512.png"],
+      "Free Forever POS & B2B Billing Dashboard (₹0/mo for up to 5 products). Offline-ready billing, GST invoices, WhatsApp receipts, inventory & GPS payroll.",
+    images: ["/og-image.png"],
   },
 };
 
 const SITE_FAQS: LandingFaqItem[] = [
+  {
+    question: "Is CounterCub POS & B2B Billing Dashboard really free forever?",
+    answer:
+      "Yes. CounterCub offers a Free Dashboard Forever plan at ₹0/month with up to 5 active products, 1 store admin account, POS & PDF billing, and offline PWA support — no credit card required and no expiry. You can upgrade anytime as your catalog or team grows.",
+  },
   {
     question: "Which businesses can use CounterCub POS, B2B & B2C software?",
     answer:
@@ -128,25 +144,44 @@ const JSON_LD_GRAPH = {
       name: "CounterCub",
       url: BASE_URL,
       email: "support@countercub.com",
+      logo: {
+        "@type": "ImageObject",
+        url: `${BASE_URL}/countercub-logo.png`,
+        width: 512,
+        height: 512,
+      },
+      image: `${BASE_URL}/countercub-logo.png`,
+      contactPoint: {
+        "@type": "ContactPoint",
+        contactType: "customer support",
+        email: "support@countercub.com",
+      },
       description:
-        "Zero-Trust Multi-Tenant POS Billing, Inventory, Staff Attendance, Payroll, and B2B Wholesale Operating System.",
+        "Zero-Trust Multi-Tenant Free POS, B2B Billing Dashboard, Inventory, Staff Attendance, and Payroll Operating System.",
     },
     {
       "@type": "WebSite",
       "@id": `${BASE_URL}/#website`,
       url: BASE_URL,
       name: "CounterCub",
+      description:
+        "Free POS & B2B Billing Dashboard (Free Forever for up to 5 active products) for cafes, pharmacies, supermarkets, retail shops, wholesale distributors, and B2C delivery.",
       publisher: { "@id": `${BASE_URL}/#organization` },
       inLanguage: ["en-IN", "en-US", "en-GB", "en-AE", "en-SG"],
     },
     {
       "@type": "SoftwareApplication",
       "@id": `${BASE_URL}/#software`,
-      name: "CounterCub",
+      name: "CounterCub — Free POS & B2B Billing Dashboard",
       applicationCategory: "BusinessApplication",
-      applicationSubCategory: "Point of Sale, Billing, Inventory, Payroll & B2B ERP",
+      applicationSubCategory: "Free POS, B2B Billing Dashboard, Inventory, Payroll & Delivery ERP",
       operatingSystem: "Web, PWA, Windows, macOS, Android, iOS",
       url: BASE_URL,
+      image: `${BASE_URL}/og-image.png`,
+      screenshot: `${BASE_URL}/og-image.png`,
+      isAccessibleForFree: true,
+      description:
+        "Free Forever POS & B2B Billing Dashboard (₹0/month for up to 5 active products). Includes counter POS, GST invoices, WhatsApp receipts, inventory & recipes, GPS staff payroll, and mobile B2C delivery.",
       publisher: { "@id": `${BASE_URL}/#organization` },
       areaServed: [
         "IN",

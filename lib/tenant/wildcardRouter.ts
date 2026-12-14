@@ -74,6 +74,9 @@ function buildSecurityResponseHeaders(
   if (hostKind) {
     headers["x-verified-host-kind"] = hostKind;
   }
+  if (hostKind === "platform_admin" || hostKind === "tenant_workspace") {
+    headers["X-Robots-Tag"] = "noindex, nofollow";
+  }
   if (canonicalHost) {
     headers["x-verified-canonical-host"] = canonicalHost;
   }

@@ -1,7 +1,7 @@
 {
-  "name": "CounterCub — Retail & Cafe POS",
+  "name": "CounterCub — Free POS & B2B Billing Dashboard",
   "short_name": "CounterCub",
-  "description": "Offline-First Point of Sale, Multi-Tenant Inventory & Business Operations Platform",
+  "description": "Free Forever POS, B2B Billing Dashboard, Offline-First Inventory & Business Operations Platform",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0F172A",

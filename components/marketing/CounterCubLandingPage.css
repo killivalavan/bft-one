@@ -2910,3 +2910,145 @@ html {
         transition-duration: .01ms !important;
     }
 }
+
+/* Free Dashboard Forever Promotion Styles */
+.cc-free-ribbon {
+    background: linear-gradient(90deg, #0f172a 0%, #172554 100%);
+    color: #f8fafc;
+    border-bottom: 1px solid rgba(96, 165, 250, 0.28);
+    font-size: 12px;
+    padding: 8px 0;
+}
+
+.cc-free-ribbon-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.cc-free-ribbon-copy {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    flex-wrap: wrap;
+    line-height: 1.4;
+}
+
+.cc-free-ribbon-badge {
+    display: inline-flex;
+    align-items: center;
+    background: #10b981;
+    color: #052e16;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    padding: 3px 8px;
+    border-radius: 99px;
+    white-space: nowrap;
+}
+
+.cc-free-ribbon-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
+}
+
+.cc-free-ribbon-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: #2563eb;
+    color: #fff;
+    border: 1px solid rgba(147, 197, 253, 0.45);
+    border-radius: 99px;
+    padding: 5px 12px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s ease;
+}
+
+.cc-free-ribbon-cta:hover {
+    background: #1d4ed8;
+}
+
+.cc-free-ribbon-close {
+    display: grid;
+    place-items: center;
+    background: transparent;
+    border: 0;
+    color: #94a3b8;
+    cursor: pointer;
+    padding: 4px;
+    border-radius: 6px;
+}
+
+.cc-free-ribbon-close:hover {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.cc-eyebrow-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.cc-free-pill {
+    display: inline-flex;
+    align-items: center;
+    background: #ecfdf5;
+    color: #047857;
+    border: 1px solid #a7f3d0;
+    border-radius: 99px;
+    padding: 5px 10px;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+}
+
+.cc-window-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.cc-window-free-pill {
+    display: inline-flex;
+    align-items: center;
+    background: #ecfdf5;
+    color: #047857;
+    border: 1px solid #a7f3d0;
+    border-radius: 99px;
+    padding: 2px 8px;
+    font-size: 8.5px;
+    font-weight: 800;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+}
+
+.cc-price-card.cc-price-free {
+    border: 1.5px solid #34d399;
+    background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 34%);
+}
+
+.cc-price-free-badge {
+    position: absolute;
+    top: -11px;
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    background: #059669;
+    color: #fff;
+    border-radius: 99px;
+    padding: 5px 10px;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+}

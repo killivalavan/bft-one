@@ -359,9 +359,9 @@ const PLANS = [
   {
     name: "Free",
     inrPrice: 0,
-    description: "A simple place to test and start billing.",
-    features: ["Up to 5 active products", "1 store admin account", "POS & PDF billing", "Standard support"],
-    cta: "Start for free",
+    description: "Free Forever — start POS & B2B billing with zero monthly cost.",
+    features: ["Up to 5 active products", "1 store admin account", "POS & PDF billing", "Offline-ready PWA"],
+    cta: "Claim Free Dashboard",
     featured: false,
   },
   {
@@ -547,7 +547,10 @@ function DashboardPreview() {
       <div className="cc-window-bar">
         <div className="cc-window-dots"><i /><i /><i /></div>
         <div className="cc-window-address"><ShieldCheck size={12} /> yourstore.countercub.com</div>
-        <div className="cc-window-avatar">CC</div>
+        <div className="cc-window-right">
+          <span className="cc-window-free-pill">FREE FOREVER · ₹0/mo</span>
+          <div className="cc-window-avatar" title="CounterCub"><CounterCubMark size={12} /></div>
+        </div>
       </div>
 
       <div className="cc-dashboard">
@@ -675,6 +678,7 @@ export function CounterCubLandingPage({
   faqs,
 }: CounterCubLandingPageProps) {
   const [problemIndex, setProblemIndex] = useState(0);
+  const [freeBannerDismissed, setFreeBannerDismissed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [storeSlug, setStoreSlug] = useState("");
   const [slugError, setSlugError] = useState("");
@@ -819,6 +823,36 @@ export function CounterCubLandingPage({
   return (
       <div className="cc-site" id="top">
 
+        {!freeBannerDismissed && (
+          <div className="cc-free-ribbon" role="region" aria-label="Free Dashboard Forever offer">
+            <div className="cc-container cc-free-ribbon-inner">
+              <div className="cc-free-ribbon-copy">
+                <span className="cc-free-ribbon-badge">FREE FOREVER</span>
+                <span>
+                  <strong>Free POS &amp; B2B Billing Dashboard</strong> for up to 5 active products at ₹0/month · No credit card required
+                </span>
+              </div>
+              <div className="cc-free-ribbon-actions">
+                <button
+                  type="button"
+                  className="cc-free-ribbon-cta"
+                  onClick={() => scrollToDemoForm({ planName: "Free" })}
+                >
+                  Claim Free Dashboard <ArrowRight size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="cc-free-ribbon-close"
+                  aria-label="Dismiss announcement"
+                  onClick={() => setFreeBannerDismissed(true)}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <header className="cc-nav">
           <div className="cc-container" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", height: "100%" }}>
             <Logo />
@@ -862,28 +896,31 @@ export function CounterCubLandingPage({
             <div className="cc-container">
               <div className="cc-hero-grid">
                 <div>
-                  <div className="cc-eyebrow">
-                    <CubPawIcon size={12} />
-                    Zero-Trust Multi-Tenant Retail &amp; Cafe Operating System
+                  <div className="cc-eyebrow-row">
+                    <div className="cc-eyebrow">
+                      <CubPawIcon size={12} />
+                      Zero-Trust Multi-Tenant Retail &amp; Cafe Operating System
+                    </div>
+                    <span className="cc-free-pill">FREE DASHBOARD FOREVER · ₹0/MO</span>
                   </div>
                   <h1>
                     Still running your business on
                     <span className="cc-rotating-problem" key={problemIndex}>{ROTATING_PROBLEMS[problemIndex]}</span>
-                    <span className="cc-blue-line">One POS for every counter.</span>
+                    <span className="cc-blue-line">Free POS &amp; B2B Billing Dashboard.</span>
                   </h1>
                   <p className="cc-hero-copy">
-                    Built for <strong>cafes, pharmacies, supermarkets, retail shops, B2B wholesale, and mobile-only B2C vendors</strong> (water can suppliers, home food/tiffin &amp; daily delivery). Handle GST billing, WhatsApp UPI receipts, empty jar tracking, GPS staff payroll, and pending ledgers in India and 36+ currencies.
+                    <strong>CounterCub is a Free Forever POS and B2B billing dashboard</strong> for up to 5 active products (₹0/month, no credit card). Built for <strong>cafes, pharmacies, supermarkets, retail shops, B2B wholesale, and mobile-only B2C vendors</strong> — handle GST billing, WhatsApp UPI receipts, inventory, GPS staff payroll, and pending ledgers in India and 36+ currencies.
                   </p>
                   <div className="cc-hero-actions">
                     <button type="button" className="cc-primary-btn" onClick={() => scrollToDemoForm({ planName: "Free" })}>
-                      Book a free demo <ArrowRight size={16} />
+                      Start Free Dashboard Forever <ArrowRight size={16} />
                     </button>
-                    <a className="cc-secondary-btn" href="#industries">Explore billing types <ArrowUpRight size={15} /></a>
+                    <a className="cc-secondary-btn" href="#features">Explore Live Features <ArrowUpRight size={15} /></a>
                   </div>
                   <div className="cc-trust-note">
                     <CheckCircle2 size={14} />
                     <span>
-                      Free plan available · Works offline · Already have a store?{" "}
+                      Free dashboard forever for up to 5 products · No credit card · Works offline · Already have a store?{" "}
                       <button type="button" className="cc-login" style={{ textDecoration: "underline" }} onClick={scrollToWorkspaceLogin}>
                         Log in
                       </button>
@@ -1335,8 +1372,9 @@ export function CounterCubLandingPage({
 
               <div className="cc-pricing-grid">
                 {PLANS.map((plan) => (
-                  <article className={`cc-price-card${plan.featured ? " cc-price-featured" : ""}`} key={plan.name}>
+                  <article className={`cc-price-card${plan.featured ? " cc-price-featured" : ""}${plan.inrPrice === 0 ? " cc-price-free" : ""}`} key={plan.name}>
                     {plan.featured && <div className="cc-price-popular">POPULAR CHOICE</div>}
+                    {plan.inrPrice === 0 && <div className="cc-price-free-badge">FREE FOREVER · ₹0</div>}
                     <h3>{plan.name}</h3>
                     <div className="cc-price-description">{plan.description}</div>
                     <div className="cc-price-amount">
@@ -1344,7 +1382,11 @@ export function CounterCubLandingPage({
                       <small> / month</small>
                     </div>
                     <div className="cc-price-period">
-                      {pricingCurrency === "INR" ? "Billed monthly (INR)" : `Approx. (official billing ₹${plan.inrPrice}/mo)`}
+                      {plan.inrPrice === 0
+                        ? "Free forever · No credit card · No expiry"
+                        : pricingCurrency === "INR"
+                          ? "Billed monthly (INR)"
+                          : `Approx. (official billing ₹${plan.inrPrice}/mo)`}
                     </div>
                     <div className="cc-price-features">
                       {plan.features.map((feature) => (
@@ -1372,8 +1414,8 @@ export function CounterCubLandingPage({
             <div className="cc-container">
               <div className="cc-demo-grid">
                 <div className="cc-demo-copy">
-                  <div className="cc-section-label">BOOK A FREE DEMO &amp; STORE SETUP</div>
-                  <h2>See CounterCub tailored to your counter <span>in 15 minutes.</span></h2>
+                  <div className="cc-section-label">CLAIM FREE DASHBOARD &amp; STORE SETUP</div>
+                  <h2>Claim your Free Dashboard Forever <span>or book a live demo.</span></h2>
                   <p>Tell us about your cafe, pharmacy, supermarket, retail store, or wholesale business. Our team will walk you through POS billing, GST invoices, inventory import, and set up your dedicated store workspace.</p>
                   <div className="cc-check-list">
                     <span><CheckCircle2 size={15} /> Dedicated &lt;yourstore&gt;.countercub.com workspace</span>
@@ -1523,7 +1565,12 @@ export function CounterCubLandingPage({
                         disabled={demoSubmitting}
                         style={{ width: "100%", marginTop: 14 }}
                       >
-                        {demoSubmitting ? "Sending demo request..." : "Book My Free Demo"} {!demoSubmitting && <ArrowRight size={15} />}
+                        {demoSubmitting
+                          ? "Sending request..."
+                          : demoPlan === "Free"
+                            ? "Claim My Free Dashboard"
+                            : "Book My Free Demo"}{" "}
+                        {!demoSubmitting && <ArrowRight size={15} />}
                       </button>
                     </form>
                   )}
