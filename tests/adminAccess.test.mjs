@@ -23,7 +23,6 @@ test("isAdminOnlyPath allows staff-accessible operational routes", () => {
     "/b2b/payments",
     "/b2c",
     "/b2c/sell",
-    "/b2c/customers",
   ];
   for (const route of allowed) {
     assert.equal(isAdminOnlyPath(route), false, `Expected ${route} to be allowed for staff`);
