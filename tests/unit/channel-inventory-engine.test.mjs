@@ -485,4 +485,69 @@ test("Channel Inventory Engine & B2C Profit Toggle Isolation", async (t) => {
       ""
     );
   });
+
+  await t.test("supports pos channel recipe & ready_stock deduction with non-blocking clamping", () => {
+    const posMaterials = [
+      {
+        id: "mat-pos-milk",
+        channel: "pos",
+        name: "Fresh Milk",
+        kind: "ingredient",
+        unit: "L",
+        cost_per_unit: 60,
+        current_stock: 1,
+        low_stock_level: 0.5,
+        is_active: true,
+      },
+      {
+        id: "mat-pos-cup",
+        channel: "pos",
+        name: "250ml Paper Cup",
+        kind: "packaging",
+        unit: "pcs",
+        cost_per_unit: 2,
+        current_stock: 20,
+        low_stock_level: 5,
+        is_active: true,
+      },
+    ];
+    const posRecipes = [
+      {
+        id: "rec-pos-chai",
+        channel: "pos",
+        product_id: "11111111-1111-1111-1111-111111111111",
+        tracking_mode: "recipe",
+        batch_yield: 1,
+        ingredients: [
+          { material_id: "mat-pos-milk", qty: 200, unit: "ml" },
+          { material_id: "mat-pos-cup", qty: 1, unit: "pcs" },
+        ],
+      },
+    ];
+    const metrics = resolveProductInventoryMetrics({
+      inventoryEnabled: true,
+      product: {
+        id: "11111111-1111-1111-1111-111111111111",
+        name: "Masala Chai",
+        making_cost: 10,
+        unit: "Cup",
+      },
+      materials: posMaterials,
+      recipes: posRecipes,
+    });
+    assert.equal(metrics.trackingMode, "recipe");
+    assert.equal(metrics.effectiveCost, 14); // 0.2L * 60 = 12 + 1 * 2 = 14
+    assert.equal(metrics.availableUnits, 5); // 1L / 200ml = 5
+
+    const { updatedMaterials } = computeSaleStockDeductions({
+      materials: posMaterials,
+      recipes: posRecipes,
+      products: [{ id: "11111111-1111-1111-1111-111111111111", name: "Masala Chai", unit: "Cup" }],
+      items: [{ product_id: "11111111-1111-1111-1111-111111111111", qty: 6 }],
+    });
+    const milkAfter = updatedMaterials.find((m) => m.id === "mat-pos-milk");
+    const cupAfter = updatedMaterials.find((m) => m.id === "mat-pos-cup");
+    assert.equal(milkAfter?.current_stock, 0); // clamped at 0, non-blocking
+    assert.equal(cupAfter?.current_stock, 14);
+  });
 });

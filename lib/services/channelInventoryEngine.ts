@@ -1,4 +1,4 @@
-export type InventoryChannel = "b2b" | "b2c";
+export type InventoryChannel = "b2b" | "b2c" | "pos";
 export type MaterialKind = "ingredient" | "packaging" | "ready_item";
 export type ProductTrackingMode = "none" | "recipe" | "ready_stock";
 export type StockStatus = "untracked" | "ok" | "low" | "out";

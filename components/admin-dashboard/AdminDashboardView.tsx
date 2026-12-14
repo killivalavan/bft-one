@@ -36,6 +36,9 @@ import { LiveOrdersActivityTable } from "./LiveOrdersActivityTable";
 import { AdminOrderRecord } from "./OrderReceiptModal";
 import { DashboardGrid, DashboardItem } from "@/components/home/DashboardGrid";
 import { useToast } from "@/components/ui/Toast";
+import { useChannelInventory } from "@/lib/hooks/useChannelInventory";
+import { usePosCatalog } from "@/lib/hooks/usePosCatalog";
+import { ChannelStockAlertsCard } from "@/components/inventory/ChannelInventoryPanels";
 
 interface StockAlertItem {
   id: string;
@@ -60,8 +63,14 @@ interface AdminDashboardViewProps {
 export function AdminDashboardView({ baseItems, onSwitchToBakerMode }: AdminDashboardViewProps) {
   const { user } = useUser();
   const { flags } = useProfile();
-  const { business } = useTenant();
+  const { business, isModuleEnabled } = useTenant();
   const { toast } = useToast();
+  const isPosInventoryOn = isModuleEnabled ? isModuleEnabled("pos_inventory_enabled") : false;
+  const { data: posInvData } = useChannelInventory(
+    isPosInventoryOn ? business?.id : undefined,
+    "pos"
+  );
+  const { data: posCatalog } = usePosCatalog(isPosInventoryOn ? business?.id : undefined);
 
   // View Mode State: Command Feed vs Tiles Grid
   const [isTilesGridMode, setIsTilesGridMode] = useState<boolean>(false);
@@ -580,6 +589,26 @@ export function AdminDashboardView({ baseItems, onSwitchToBakerMode }: AdminDash
                 </div>
               </div>
             </div>
+
+            {/* 3.5 CAFE POS INVENTORY & INGREDIENT ALERTS (ONLY WHEN INVENTORY IS ON) */}
+            {business?.id && isPosInventoryOn && (
+              <ChannelStockAlertsCard
+                bizId={business.id}
+                channel="pos"
+                isInventoryOn={isPosInventoryOn}
+                materials={posInvData?.materials || []}
+                recipes={posInvData?.recipes || []}
+                products={(posCatalog?.products || []).map((p) => ({
+                  id: p.id,
+                  name: p.name,
+                  unit: p.unit_label || "Pcs",
+                  making_cost: p.making_cost ?? 0,
+                  is_active: p.active !== false,
+                }))}
+                currencySymbol={business.currency_symbol || "₹"}
+                manageHref="/products?tab=materials&filter=low"
+              />
+            )}
 
             {/* 4. PETPOOJA LIVE ORDERS ACTIVITY STREAM TABLE */}
             <LiveOrdersActivityTable

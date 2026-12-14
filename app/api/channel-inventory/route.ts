@@ -22,6 +22,7 @@ import {
 export const dynamic = "force-dynamic";
 
 function parseChannel(raw: string | null | undefined): InventoryChannel {
+  if (raw === "pos") return "pos";
   return raw === "b2c" ? "b2c" : "b2b";
 }
 
@@ -69,7 +70,7 @@ export async function POST(req: Request) {
 
     const { user, supa } = auth;
     const businessId = user.businessId;
-    const snapshot = await loadChannelInventorySnapshot(supa, businessId, channel);
+    const snapshot = await loadChannelInventorySnapshot(supa, businessId, channel, true);
     const fallbackKey = getChannelInventoryFallbackKey(channel);
     const flagKey = getChannelInventoryFlagKey(channel);
 
@@ -93,19 +94,31 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, channel, enabled: nextEnabled });
     }
 
-    // Helper for JSONB fallback writes
+    // Helper for JSONB fallback writes (prefers admin-only business_private_store)
     const saveFallbackSection = async (patch: Record<string, any>) => {
       const prevSection = snapshot.enabledModules[fallbackKey] || {};
+      const nextBlob = {
+        ...prevSection,
+        ...patch,
+        updatedAt: new Date().toISOString(),
+      };
+      const { error: privateErr } = await supa.from("business_private_store").upsert(
+        {
+          business_id: businessId,
+          key: fallbackKey,
+          data: nextBlob,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "business_id,key" }
+      );
+      if (!privateErr) return;
+
       const { error } = await supa
         .from("businesses")
         .update({
           enabled_modules: {
             ...snapshot.enabledModules,
-            [fallbackKey]: {
-              ...prevSection,
-              ...patch,
-              updatedAt: new Date().toISOString(),
-            },
+            [fallbackKey]: nextBlob,
           },
         })
         .eq("id", businessId);

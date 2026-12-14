@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
+import { supabaseAdmin } from "@/lib/supabaseServer";
+import { applyChannelInventorySaleDeduction } from "@/lib/services/serverChannelInventory";
 
 export const dynamic = "force-dynamic";
 
@@ -68,6 +70,13 @@ export async function POST(req: Request) {
     });
 
     if (!rpcErr) {
+      await applyChannelInventorySaleDeduction({
+        supa: supabaseAdmin(),
+        businessId: callerBusinessId,
+        channel: "pos",
+        items: items.map((it) => ({ product_id: it.product_id, qty: it.qty })),
+        idempotencyKey,
+      });
       return NextResponse.json(rpcResult || { ok: true });
     }
 
@@ -222,6 +231,14 @@ export async function POST(req: Request) {
     } catch (recipeErr) {
       console.error("Recipe auto-deduction error:", recipeErr);
     }
+
+    await applyChannelInventorySaleDeduction({
+      supa: supabaseAdmin(),
+      businessId: callerBusinessId,
+      channel: "pos",
+      items: items.map((it) => ({ product_id: it.product_id, qty: it.qty })),
+      idempotencyKey,
+    });
 
     return NextResponse.json({ ok: true, updated: updates.length, notified: notifs.length });
   } catch (e: unknown) {

@@ -107,6 +107,7 @@ export function AdminSidebar({
   const isB2CModuleEnabled = isModuleEnabled ? isModuleEnabled("b2c_mode") : false;
   const isB2BInventoryOn = isModuleEnabled ? isModuleEnabled("b2b_inventory_enabled") : false;
   const isB2CInventoryOn = isModuleEnabled ? isModuleEnabled("b2c_inventory_enabled") : false;
+  const isPosInventoryOn = isModuleEnabled ? isModuleEnabled("pos_inventory_enabled") : false;
   const isBillingEnabled = isModuleEnabled ? isModuleEnabled("billing") : true;
   const isTimesheetEnabled = isModuleEnabled ? isModuleEnabled("timesheet") : false;
   const { unreadCount } = useUnreadNotificationsCount();
@@ -118,6 +119,10 @@ export function AdminSidebar({
     isB2CInventoryOn ? business?.id : undefined,
     "b2c"
   );
+  const { data: posInvData } = useChannelInventory(
+    isPosInventoryOn ? business?.id : undefined,
+    "pos"
+  );
   const b2bStockAlertCount = isB2BInventoryOn
     ? (b2bInvData?.materials || []).filter(
         (m) => m.is_active !== false && (m.current_stock <= 0 || m.current_stock <= m.low_stock_level)
@@ -125,6 +130,11 @@ export function AdminSidebar({
     : 0;
   const b2cStockAlertCount = isB2CInventoryOn
     ? (b2cInvData?.materials || []).filter(
+        (m) => m.is_active !== false && (m.current_stock <= 0 || m.current_stock <= m.low_stock_level)
+      ).length
+    : 0;
+  const posStockAlertCount = isPosInventoryOn
+    ? (posInvData?.materials || []).filter(
         (m) => m.is_active !== false && (m.current_stock <= 0 || m.current_stock <= m.low_stock_level)
       ).length
     : 0;
@@ -360,13 +370,30 @@ export function AdminSidebar({
     },
     {
       id: "inventory",
-      label: "Inventory & BOM",
-      href: "/inventory",
-      icon: Boxes,
+      label: isPosInventoryOn ? "Menu & Inventory" : "Menu & Pricing",
+      href: "/products",
+      icon: Package,
       category: "OPERATIONS",
       adminOnly: true,
-      badge: "BOM",
-      colorScheme: "purple",
+      ...(posStockAlertCount > 0
+        ? {
+            alertBadge: {
+              count: posStockAlertCount,
+              href: "/products?tab=materials&filter=low",
+              title: `${posStockAlertCount} low or out-of-stock item${posStockAlertCount === 1 ? "" : "s"} — view alerts`,
+            },
+          }
+        : {}),
+      colorScheme: "blue",
+    },
+    {
+      id: "pos-customers",
+      label: "Customers & Loyalty",
+      href: "/customers",
+      icon: Users,
+      category: "OPERATIONS",
+      adminOnly: true,
+      colorScheme: "blue",
     },
     {
       id: "notifications",

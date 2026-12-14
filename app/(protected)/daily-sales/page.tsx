@@ -51,6 +51,8 @@ type OrderRow = {
   customer_name?: string | null;
   customer_phone?: string | null;
   table_number?: string | null;
+  token_number?: number | null;
+  order_number?: string | null;
   created_at: string;
   order_items?: OrderItem[];
 };
@@ -144,19 +146,7 @@ export default function DailySalesPage() {
       let ordersQuery = supabaseClient
         .from("orders")
         .select(`
-          id,
-          user_id,
-          business_id,
-          total_cents,
-          subtotal_cents,
-          tax_cents,
-          discount_cents,
-          status,
-          payment_mode,
-          customer_name,
-          customer_phone,
-          table_number,
-          created_at,
+          *,
           order_items (
             id,
             order_id,
@@ -1402,18 +1392,25 @@ export default function DailySalesPage() {
                         </div>
                         <div>
                           <div className="flex items-center gap-2 flex-wrap">
+                            {order.token_number && (
+                              <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white text-[10.5px] font-black">
+                                Token #{String(order.token_number).padStart(2, "0")}
+                              </span>
+                            )}
                             <span className="font-mono font-bold text-slate-900 text-xs sm:text-sm">
-                              #{order.id.slice(0, 8).toUpperCase()}
+                              #{order.order_number || order.id.slice(0, 8).toUpperCase()}
                             </span>
                             <span className="text-xs text-slate-500 flex items-center gap-1">
                               <Clock className="w-3 h-3 text-slate-400" />
                               {timeStr}
                             </span>
-                            {order.customer_name && order.customer_name !== "Walk-in Guest" && (
-                              <span className="text-xs font-medium text-blue-700 px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200">
-                                {order.customer_name}
-                              </span>
-                            )}
+                            {order.customer_name &&
+                              order.customer_name !== "Walk-in Guest" &&
+                              order.customer_name !== "Walk-in Customer" && (
+                                <span className="text-xs font-medium text-blue-700 px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200">
+                                  {order.customer_name}
+                                </span>
+                              )}
                           </div>
                           <p className="text-xs text-slate-500 line-clamp-1 mt-0.5">
                             {itemsPreview || `${itemsCount} item(s)`}
@@ -1469,7 +1466,11 @@ export default function DailySalesPage() {
               <div className="flex items-center gap-2">
                 <Receipt className="w-5 h-5 text-[#2563EB]" />
                 <h3 className="font-bold text-slate-900 text-sm">
-                  Bill Receipt (#{selectedBillForModal.id.slice(0, 8).toUpperCase()})
+                  Bill Receipt (
+                  {selectedBillForModal.token_number
+                    ? `Token #${String(selectedBillForModal.token_number).padStart(2, "0")} • `
+                    : ""}
+                  #{selectedBillForModal.order_number || selectedBillForModal.id.slice(0, 8).toUpperCase()})
                 </h3>
               </div>
               <button

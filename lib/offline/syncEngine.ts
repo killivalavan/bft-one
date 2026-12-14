@@ -229,6 +229,7 @@ const TABLE_PRIORITY: Record<string, number> = {
   b2c_deliveries: 52,
   order_items: 55,
   b2c_payments: 56,
+  pos_customer_loyalty: 58,
   stock_ledger: 60,
   product_stocks: 65,
   daily_expenses: 70,
@@ -469,26 +470,43 @@ async function executeCloudMutation(
           .upsert(payload, { onConflict: "id" });
 
         if (error) {
-          // If error is due to optional columns not yet added to live DB (e.g. customer_name, payment_mode), fallback to core columns
+          // If error is due to optional columns not yet added to live DB (e.g. discount_cents, token_number, order_number),
+          // first retry without those optional columns so customer_name/customer_phone/payment_mode are preserved
           if (
             error.code === "PGRST204" ||
             error.message?.includes("column") ||
             error.message?.includes("schema cache")
           ) {
-            console.warn("[SyncEngine] Retrying orders upsert with core schema:", error.message);
-            const corePayload: any = {
-              id: payload.id,
-              total_cents: payload.total_cents ?? 0,
-              status: payload.status || "completed",
-              business_id: activeTenantId,
-            };
-            if (payload.user_id) corePayload.user_id = payload.user_id;
-            if (payload.created_at) corePayload.created_at = payload.created_at;
-
-            const { error: coreErr } = await supabaseClient
+            console.warn("[SyncEngine] Retrying orders upsert without optional columns:", error.message);
+            const {
+              discount_cents: _omitDiscount,
+              token_number: _omitToken,
+              order_number: _omitOrderNum,
+              ...withoutOptional
+            } = payload;
+            void _omitDiscount;
+            void _omitToken;
+            void _omitOrderNum;
+            const { error: retryErr } = await supabaseClient
               .from("orders")
-              .upsert(corePayload, { onConflict: "id" });
-            if (coreErr) throw coreErr;
+              .upsert(withoutOptional, { onConflict: "id" });
+
+            if (retryErr) {
+              console.warn("[SyncEngine] Retrying orders upsert with core schema:", retryErr.message);
+              const corePayload: any = {
+                id: payload.id,
+                total_cents: payload.total_cents ?? 0,
+                status: payload.status || "completed",
+                business_id: activeTenantId,
+              };
+              if (payload.user_id) corePayload.user_id = payload.user_id;
+              if (payload.created_at) corePayload.created_at = payload.created_at;
+
+              const { error: coreErr } = await supabaseClient
+                .from("orders")
+                .upsert(corePayload, { onConflict: "id" });
+              if (coreErr) throw coreErr;
+            }
           } else {
             throw error;
           }
@@ -539,6 +557,21 @@ async function executeCloudMutation(
       if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
         throw new Error(errJson.error || "Stock adjust sync failed");
+      }
+      break;
+    }
+
+    case "pos_customer_loyalty": {
+      const { getAuthHeaders } = await import("@/lib/auth/clientAuth");
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/pos/customers/lookup", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ ...payload, business_id: activeTenantId }),
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.error || "Customer loyalty sync failed");
       }
       break;
     }

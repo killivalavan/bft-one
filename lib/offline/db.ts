@@ -53,6 +53,8 @@ export interface LocalOrder {
   customer_name?: string | null;
   customer_phone?: string | null;
   table_number?: string | null;
+  token_number?: number | null;
+  order_number?: string | null;
   status: string;
   notes?: string | null;
   created_at: string;

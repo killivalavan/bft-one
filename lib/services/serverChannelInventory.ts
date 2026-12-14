@@ -12,13 +12,16 @@ import {
 import {
   CHANNEL_MATERIAL_PUBLIC_COLUMNS,
   mergeAdminMaterialCosts,
+  readPrivateStoreKey,
 } from "../auth/serverCostSheet.ts";
 
 export function getChannelInventoryFlagKey(channel: InventoryChannel) {
+  if (channel === "pos") return "pos_inventory_enabled";
   return channel === "b2b" ? "b2b_inventory_enabled" : "b2c_inventory_enabled";
 }
 
 export function getChannelInventoryFallbackKey(channel: InventoryChannel) {
+  if (channel === "pos") return "_pos_inventory";
   return channel === "b2b" ? "_b2b_inventory" : "_b2c_inventory";
 }
 
@@ -86,7 +89,10 @@ export async function loadChannelInventorySnapshot(
     };
   }
 
-  const fallback = enabledModules[fallbackKey] || {};
+  const fallback =
+    (isAdmin
+      ? await readPrivateStoreKey<any>(supa, businessId, fallbackKey, enabledModules[fallbackKey])
+      : enabledModules[fallbackKey]) || {};
   const materials = Array.isArray(fallback.materials)
     ? fallback.materials
         .map((m: any) => normalizeChannelMaterial(m, channel))
@@ -116,6 +122,23 @@ export async function loadChannelProductsForInventory(
   channel: InventoryChannel,
   enabledModules: Record<string, any>
 ): Promise<ProductLookupInput[]> {
+  if (channel === "pos") {
+    const { data: posData, error: posErr } = await supa
+      .from("products")
+      .select("id, name, unit_label")
+      .eq("business_id", businessId);
+
+    if (!posErr && Array.isArray(posData) && posData.length > 0) {
+      return posData.map((p: any) => ({
+        id: String(p.id),
+        name: String(p.name || ""),
+        making_cost: 0,
+        unit: String(p.unit_label || "Pcs"),
+      }));
+    }
+    return [];
+  }
+
   let query = supa
     .from("b2b_products")
     .select("id, name, unit")
@@ -189,28 +212,49 @@ export async function persistUpdatedMaterials(params: {
   }
 
   const fallbackKey = getChannelInventoryFallbackKey(channel);
-  const existing = snapshot.enabledModules[fallbackKey] || {};
+  const existing =
+    (await readPrivateStoreKey<any>(
+      supa,
+      businessId,
+      fallbackKey,
+      snapshot.enabledModules[fallbackKey]
+    )) || {};
   const updatedMap = new Map(updatedMaterials.map((m) => [m.id, m]));
   const rawList: any[] = Array.isArray(existing.materials) ? existing.materials : [];
   const merged = rawList.map((m: any) => updatedMap.get(m.id) || m);
+  const nextBlob = {
+    ...existing,
+    materials: merged,
+    updatedAt: new Date().toISOString(),
+  };
 
-  await supa
-    .from("businesses")
-    .update({
-      enabled_modules: {
-        ...snapshot.enabledModules,
-        [fallbackKey]: {
-          ...existing,
-          materials: merged,
-          updatedAt: new Date().toISOString(),
+  const { error: privateErr } = await supa.from("business_private_store").upsert(
+    {
+      business_id: businessId,
+      key: fallbackKey,
+      data: nextBlob,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "business_id,key" }
+  );
+
+  if (privateErr) {
+    await supa
+      .from("businesses")
+      .update({
+        enabled_modules: {
+          ...snapshot.enabledModules,
+          [fallbackKey]: nextBlob,
         },
-      },
-    })
-    .eq("id", businessId);
+      })
+      .eq("id", businessId);
+  }
 }
 
+const recentDeductionKeys = new Map<string, number>();
+
 /**
- * Automatically deducts ready stock or recipe ingredients on B2B dispatch / B2C sale
+ * Automatically deducts ready stock or recipe ingredients on B2B dispatch / B2C / POS sale
  * ONLY when the channel's inventory toggle is ON. Never throws or blocks the sale.
  */
 export async function applyChannelInventorySaleDeduction(params: {
@@ -218,12 +262,28 @@ export async function applyChannelInventorySaleDeduction(params: {
   businessId: string;
   channel: InventoryChannel;
   items: SaleLineInput[];
+  idempotencyKey?: string | null;
 }): Promise<void> {
-  const { supa, businessId, channel, items } = params;
+  const { supa, businessId, channel, items, idempotencyKey } = params;
   if (!businessId || !Array.isArray(items) || items.length === 0) return;
 
+  if (idempotencyKey) {
+    const cacheKey = `${businessId}:${channel}:${idempotencyKey}`;
+    const now = Date.now();
+    if (recentDeductionKeys.size > 500) {
+      for (const [k, ts] of recentDeductionKeys.entries()) {
+        if (now - ts > 10 * 60 * 1000) recentDeductionKeys.delete(k);
+      }
+    }
+    const prevTs = recentDeductionKeys.get(cacheKey);
+    if (prevTs && now - prevTs < 10 * 60 * 1000) {
+      return;
+    }
+    recentDeductionKeys.set(cacheKey, now);
+  }
+
   try {
-    const snapshot = await loadChannelInventorySnapshot(supa, businessId, channel);
+    const snapshot = await loadChannelInventorySnapshot(supa, businessId, channel, true);
     if (!snapshot.enabled) return;
 
     const products = await loadChannelProductsForInventory(

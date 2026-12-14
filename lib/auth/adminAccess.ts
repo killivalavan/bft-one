@@ -3,6 +3,8 @@ export const ADMIN_ONLY_ROUTE_PREFIXES = [
   "/admin",
   "/smart-import",
   "/daily-sales",
+  "/products",
+  "/customers",
   "/inventory",
   "/invoices",
   // B2B

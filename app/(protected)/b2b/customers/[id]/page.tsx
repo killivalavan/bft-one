@@ -44,7 +44,9 @@ import {
   Clock,
   Send,
   CreditCard,
+  Star,
 } from "lucide-react";
+import { CustomerHistoryAndLoyaltyModal } from "@/components/customers/CustomerHistoryAndLoyaltyModal";
 
 export default function ClientLedgerDedicatedPage() {
   const params = useParams();
@@ -70,6 +72,7 @@ export default function ClientLedgerDedicatedPage() {
 
   // Viewing individual slip details popup
   const [viewingSlipDetails, setViewingSlipDetails] = useState<any | null>(null);
+  const [showLoyaltyModal, setShowLoyaltyModal] = useState(false);
 
   // Load Data
   useEffect(() => {
@@ -534,10 +537,18 @@ export default function ClientLedgerDedicatedPage() {
               </div>
             </div>
 
-            <div className="hidden sm:flex items-center gap-2 text-xs font-semibold text-slate-500 shrink-0">
-              <span className="bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
-                Total Orders: <strong className="text-slate-900">{clientInvoices.length} slips</strong>
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 shrink-0">
+              <span className="hidden sm:inline-flex bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
+                Total Orders: <strong className="text-slate-900 ml-1">{clientInvoices.length} slips</strong>
               </span>
+              <button
+                type="button"
+                onClick={() => setShowLoyaltyModal(true)}
+                className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#2563EB] border border-blue-200 font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Star size={13} className="fill-[#2563EB]" />
+                <span>Points &amp; Timeline</span>
+              </button>
             </div>
           </div>
         )}
@@ -1056,6 +1067,21 @@ export default function ClientLedgerDedicatedPage() {
             </button>
           </div>
         </div>
+      )}
+
+      {showLoyaltyModal && client && (
+        <CustomerHistoryAndLoyaltyModal
+          bizId={bizId}
+          channel="b2b"
+          target={{
+            id: client.id,
+            name: formatCafeName(client.name),
+            phone: client.phone || "",
+          }}
+          currencySymbol={business?.currency_symbol || "₹"}
+          businessName={business?.name || "CounterCub Supply"}
+          onClose={() => setShowLoyaltyModal(false)}
+        />
       )}
     </div>
   );

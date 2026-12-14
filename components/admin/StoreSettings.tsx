@@ -1,6 +1,9 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { supabaseClient } from "@/lib/supabaseClient";
 import { useTenant, isValidCustomLogo, isValidCustomSig } from "@/lib/context/TenantContext";
 import { getAuthHeaders } from "@/lib/auth/clientAuth";
@@ -12,22 +15,35 @@ import {
   Phone, MapPin, Receipt, RefreshCw,
   FileSignature, Building2, Crop,
   Navigation, Crosshair, ExternalLink, ShieldCheck, LocateFixed,
-  ClipboardPaste, Check, Loader2, CreditCard, CalendarCheck2, Copy
+  ClipboardPaste, Check, Loader2, CreditCard, CalendarCheck2, Copy,
+  Star, Sparkles, ArrowRight, Info
 } from "lucide-react";
 import { saveShopGeofence, parseCoordinatesInput, metersBetween } from "@/lib/geofence";
 import { useProfile } from "@/lib/hooks/useProfile";
 import { formatCafeName } from "@/lib/utils/bakerUtils";
 import { cn } from "@/lib/utils/cn";
 import { getBusinessStoreId } from "@/lib/utils/storeIdGenerator";
+import {
+  computeEarnedPoints,
+  normalizeLoyaltyConfig,
+  type LoyaltyConfig,
+} from "@/lib/services/customerLoyaltyEngine";
 
 export function StoreSettings() {
   const { business, refreshBusiness, isModuleEnabled } = useTenant();
   const { toast } = useToast();
   const { flags } = useProfile();
+  const pathname = usePathname();
+  const queryClient = useQueryClient();
+  const sym = business?.currency_symbol || "₹";
+  const isB2bRoute = Boolean(pathname?.startsWith("/b2b"));
   const isSuperAdmin = !!flags?.isSuperAdmin;
   const { storeId: storeReferenceId, employeePrefix } = getBusinessStoreId(business);
   const isTimesheetInitial = isModuleEnabled("timesheet");
   const [timesheetEnabled, setTimesheetEnabled] = useState<boolean>(isTimesheetInitial);
+  const [loyaltyConfig, setLoyaltyConfig] = useState<LoyaltyConfig>(() =>
+    normalizeLoyaltyConfig((business as any)?.enabled_modules?.loyalty_config)
+  );
 
   const [name, setName] = useState(formatCafeName(business?.name || ""));
   const [logoUrl, setLogoUrl] = useState(() => {
@@ -164,6 +180,9 @@ export function StoreSettings() {
       setGeofenceRadius(Number(bRadius) || 150);
       setGeofenceEnabled(bEnabled !== false);
       setTimesheetEnabled(isModuleEnabled("timesheet"));
+      setLoyaltyConfig(
+        normalizeLoyaltyConfig((business as any).enabled_modules?.loyalty_config)
+      );
     }
   }, [business?.id, business?.logo_url, (business as any)?.signature_url, (business as any)?.upi_id, (business as any)?.enabled_modules]);
 
@@ -406,6 +425,37 @@ export function StoreSettings() {
     }
   }
 
+  async function handleToggleLoyalty(enabled: boolean) {
+    const nextCfg = { ...loyaltyConfig, enabled };
+    setLoyaltyConfig(nextCfg);
+    if (!business?.id) return;
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/business/profile", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          businessId: business.id,
+          loyalty_config: nextCfg,
+        }),
+      });
+      if (res.ok) {
+        await refreshBusiness();
+        queryClient.invalidateQueries({ queryKey: ["customer-directory"] });
+        queryClient.invalidateQueries({ queryKey: ["pos-customer-lookup"] });
+        toast({
+          title: enabled ? "Loyalty Points Enabled" : "Loyalty Points Paused",
+          description: enabled
+            ? `Customers earn 1 pt per ${sym}${nextCfg.rupees_per_point} spent.`
+            : "Customers will not earn or redeem points until re-enabled.",
+          variant: "success",
+        });
+      }
+    } catch (e) {
+      console.warn("Toggle loyalty error:", e);
+    }
+  }
+
   async function handleToggleTimesheet(enabled: boolean) {
     setTimesheetEnabled(enabled);
     if (!business?.id) return;
@@ -604,6 +654,7 @@ export function StoreSettings() {
         gstin: gstin.trim(),
         upi_id: upiId.trim(),
         timesheet_enabled: Boolean(timesheetEnabled),
+        loyalty_config: normalizeLoyaltyConfig(loyaltyConfig),
         geofence_lat: numLat,
         geofence_lng: numLng,
         geofence_radius_meters: numRadius,
@@ -656,6 +707,8 @@ export function StoreSettings() {
           console.warn("Backend API profile update warning:", errData);
         } else {
           await refreshBusiness();
+          queryClient.invalidateQueries({ queryKey: ["customer-directory"] });
+          queryClient.invalidateQueries({ queryKey: ["pos-customer-lookup"] });
         }
       } catch (apiErr) {
         console.warn("Backend API sync warning:", apiErr);
@@ -1389,6 +1442,297 @@ export function StoreSettings() {
                     </div>
                   </label>
                 </div>
+              </>
+            )}
+          </div>
+        </section>
+
+        {/* Card 4: Customer Loyalty & Points Program */}
+        <section className="bg-white rounded-2xl border border-[#E2E8F0] shadow-2xs overflow-hidden">
+          <div className="px-4 py-3.5 sm:px-5 border-b border-slate-100 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1 flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[#2563EB] flex items-center justify-center shrink-0">
+                <Star className="w-4 h-4" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm font-extrabold text-[#0F172A] truncate">
+                  Customer Loyalty &amp; Points Program
+                </h2>
+                <p className="text-xs text-[#64748B] truncate">
+                  Reward repeat customers automatically &amp; allow point discounts at checkout
+                </p>
+              </div>
+            </div>
+
+            <div className="shrink-0 flex items-center gap-2">
+              <span
+                className={cn(
+                  "text-[10.5px] font-bold px-2 py-0.5 rounded-md border",
+                  loyaltyConfig.enabled
+                    ? "bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]"
+                    : "bg-slate-100 text-[#64748B] border-[#E2E8F0]"
+                )}
+              >
+                {loyaltyConfig.enabled ? "Active" : "Off"}
+              </span>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  aria-label="Enable Customer Loyalty Program"
+                  checked={loyaltyConfig.enabled}
+                  onChange={(e) => handleToggleLoyalty(e.target.checked)}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#2563EB]" />
+              </label>
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-5 space-y-4">
+            {!loyaltyConfig.enabled ? (
+              <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-center space-y-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-[#2563EB] mx-auto flex items-center justify-center">
+                  <Star className="w-4 h-4" aria-hidden="true" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-xs font-extrabold text-[#0F172A]">
+                    Customer Loyalty Points are paused
+                  </p>
+                  <p className="text-[11px] text-[#64748B] max-w-md mx-auto">
+                    Turn on Loyalty Points to reward customers with points on every bill and let them redeem discounts at POS checkout.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleToggleLoyalty(true)}
+                  className="h-9 px-4 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer inline-flex items-center gap-1.5 transition"
+                >
+                  <Star className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Turn On Loyalty Points</span>
+                </button>
+              </div>
+            ) : (
+              <>
+                {/* Auto-Earn Toggle */}
+                <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] cursor-pointer">
+                  <div className="min-w-0">
+                    <span className="text-xs font-extrabold text-[#0F172A] block">
+                      Auto-Earn Points on POS Bills
+                    </span>
+                    <span className="text-[11px] text-[#64748B] block mt-0.5">
+                      Automatically credit points when a bill includes a valid 10-digit WhatsApp / mobile number.
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={loyaltyConfig.auto_earn}
+                    onChange={(e) =>
+                      setLoyaltyConfig({ ...loyaltyConfig, auto_earn: e.target.checked })
+                    }
+                    className="mt-0.5 w-4 h-4 accent-[#2563EB] cursor-pointer shrink-0"
+                  />
+                </label>
+
+                {/* Editable Rules Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="loyalty-rupees-per-point"
+                      className="text-xs font-bold text-[#0F172A] block"
+                    >
+                      Spend ({sym}) per 1 Point
+                    </label>
+                    <Input
+                      id="loyalty-rupees-per-point"
+                      type="number"
+                      min={1}
+                      max={10000}
+                      value={loyaltyConfig.rupees_per_point}
+                      onChange={(e) =>
+                        setLoyaltyConfig({
+                          ...loyaltyConfig,
+                          rupees_per_point: Math.max(1, Number(e.target.value) || 10),
+                        })
+                      }
+                      className="font-black"
+                    />
+                    <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                      {[10, 20, 50, 100].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() =>
+                            setLoyaltyConfig({ ...loyaltyConfig, rupees_per_point: preset })
+                          }
+                          className={cn(
+                            "px-2 py-0.5 rounded-md text-[10.5px] font-bold border transition cursor-pointer",
+                            loyaltyConfig.rupees_per_point === preset
+                              ? "bg-[#2563EB] text-white border-[#2563EB]"
+                              : "bg-white text-[#64748B] border-[#E2E8F0] hover:bg-slate-50"
+                          )}
+                        >
+                          {sym}
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="loyalty-rupee-value"
+                      className="text-xs font-bold text-[#0F172A] block"
+                    >
+                      1 Point Value ({sym})
+                    </label>
+                    <Input
+                      id="loyalty-rupee-value"
+                      type="number"
+                      min={0.1}
+                      max={1000}
+                      step="0.5"
+                      value={loyaltyConfig.rupee_value_per_point}
+                      onChange={(e) =>
+                        setLoyaltyConfig({
+                          ...loyaltyConfig,
+                          rupee_value_per_point: Math.max(0.1, Number(e.target.value) || 1),
+                        })
+                      }
+                      className="font-black"
+                    />
+                    <p className="text-[11px] text-[#64748B]">
+                      Discount value per point redeemed at checkout.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="loyalty-min-redeem"
+                      className="text-xs font-bold text-[#0F172A] block"
+                    >
+                      Min Points to Redeem
+                    </label>
+                    <Input
+                      id="loyalty-min-redeem"
+                      type="number"
+                      min={0}
+                      step={1}
+                      value={loyaltyConfig.min_redeem_points}
+                      onChange={(e) =>
+                        setLoyaltyConfig({
+                          ...loyaltyConfig,
+                          min_redeem_points: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                        })
+                      }
+                      className="font-black"
+                    />
+                    <p className="text-[11px] text-[#64748B]">
+                      Minimum balance required before redeeming.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Live "How Points Work" Client Explainer Box */}
+                {(() => {
+                  const sampleBill = 250;
+                  const samplePts = computeEarnedPoints(sampleBill, {
+                    ...loyaltyConfig,
+                    auto_earn: true,
+                  });
+                  const sampleValue =
+                    Math.round(samplePts * loyaltyConfig.rupee_value_per_point * 100) / 100;
+                  const rewardPct =
+                    Math.round((sampleValue / sampleBill) * 1000) / 10;
+                  const minValue =
+                    Math.round(
+                      loyaltyConfig.min_redeem_points * loyaltyConfig.rupee_value_per_point * 100
+                    ) / 100;
+
+                  return (
+                    <div className="p-3.5 sm:p-4 rounded-xl bg-[#EFF6FF]/60 border border-[#BFDBFE] space-y-3">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2">
+                          <Sparkles className="w-4 h-4 text-[#2563EB] shrink-0" aria-hidden="true" />
+                          <span className="text-xs font-extrabold text-[#0F172A]">
+                            How Points Work (Live Preview)
+                          </span>
+                        </div>
+                        <Link
+                          href={isB2bRoute ? "/b2b/customers" : "/customers"}
+                          className="text-[11px] font-extrabold text-[#2563EB] hover:underline inline-flex items-center gap-1"
+                        >
+                          <span>Manage Customers &amp; Balances</span>
+                          <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                        </Link>
+                      </div>
+
+                      <div className="p-2.5 rounded-lg bg-white border border-[#BFDBFE]/80 text-xs text-[#0F172A] space-y-1">
+                        <p className="font-semibold">
+                          Sample Bill ({sym}
+                          {sampleBill} paid):{" "}
+                          {loyaltyConfig.auto_earn ? (
+                            <>
+                              Customer earns{" "}
+                              <strong className="text-[#2563EB]">{samplePts} pts</strong> (worth{" "}
+                              <strong>
+                                {sym}
+                                {sampleValue}
+                              </strong>{" "}
+                              discount,{" "}
+                              <span className="text-[#1D4ED8] font-bold">
+                                {rewardPct}% reward back
+                              </span>
+                              ).
+                            </>
+                          ) : (
+                            <span className="text-amber-700 font-bold">
+                              Auto-earn is OFF (points can still be given manually in Customers).
+                            </span>
+                          )}
+                        </p>
+                        <p className="text-[11px] text-[#64748B]">
+                          Redemption unlocks at{" "}
+                          <strong className="text-[#0F172A]">
+                            {loyaltyConfig.min_redeem_points} pts
+                          </strong>{" "}
+                          ({sym}
+                          {minValue} minimum discount).
+                        </p>
+                      </div>
+
+                      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-[11px] text-[#475569]">
+                        <li className="flex items-start gap-1.5">
+                          <Info className="w-3.5 h-3.5 text-[#2563EB] shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>
+                            <strong>Whole-Point Formula:</strong> Calculated on net paid total (after GST &amp; discounts):{" "}
+                            <code className="text-[10.5px] bg-white px-1 py-0.2 rounded border border-slate-200">
+                              floor(Net Bill ÷ {loyaltyConfig.rupees_per_point})
+                            </code>
+                            .
+                          </span>
+                        </li>
+                        <li className="flex items-start gap-1.5">
+                          <Info className="w-3.5 h-3.5 text-[#2563EB] shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>
+                            <strong>Safe Redemption Cap:</strong> Discounts can never exceed the customer&apos;s balance or make a bill negative.
+                          </span>
+                        </li>
+                        <li className="flex items-start gap-1.5">
+                          <Info className="w-3.5 h-3.5 text-[#2563EB] shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>
+                            <strong>10-Digit Mobile Identity:</strong> Points follow the customer&apos;s verified 10-digit WhatsApp number across visits.
+                          </span>
+                        </li>
+                        <li className="flex items-start gap-1.5">
+                          <Info className="w-3.5 h-3.5 text-[#2563EB] shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>
+                            <strong>Duplicate-Safe Ledger:</strong> Each bill&apos;s earn/redeem entry is locked by order ID so offline retries never double-credit.
+                          </span>
+                        </li>
+                      </ul>
+                    </div>
+                  );
+                })()}
               </>
             )}
           </div>

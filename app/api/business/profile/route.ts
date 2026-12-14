@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
+import { normalizeLoyaltyConfig } from "@/lib/services/customerLoyaltyEngine";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +48,7 @@ export async function POST(request: Request) {
       gstin,
       upi_id,
       timesheet_enabled,
+      loyalty_config,
       geofence_lat,
       geofence_lng,
       geofence_radius_meters,
@@ -63,7 +65,7 @@ export async function POST(request: Request) {
     }
 
     // Prepare update payloads - ONLY use columns that exist in public.businesses table
-    const updatePayload: any = {
+    const updatePayload: Record<string, unknown> = {
       updated_at: new Date().toISOString(),
     };
 
@@ -91,15 +93,15 @@ export async function POST(request: Request) {
       updatePayload.gstin = typeof gstin === "string" ? gstin.trim().slice(0, 32) : "";
     }
 
-    if (upi_id !== undefined || timesheet_enabled !== undefined) {
+    if (upi_id !== undefined || timesheet_enabled !== undefined || loyalty_config !== undefined) {
       const { data: currentBiz } = await supa
         .from("businesses")
         .select("enabled_modules")
         .eq("id", targetBizId)
         .maybeSingle();
 
-      const nextModules: Record<string, any> = {
-        ...(currentBiz?.enabled_modules || {}),
+      const nextModules: Record<string, unknown> = {
+        ...((currentBiz?.enabled_modules as Record<string, unknown> | null) || {}),
       };
 
       if (upi_id !== undefined) {
@@ -107,6 +109,9 @@ export async function POST(request: Request) {
       }
       if (timesheet_enabled !== undefined) {
         nextModules.timesheet = Boolean(timesheet_enabled);
+      }
+      if (loyalty_config !== undefined) {
+        nextModules.loyalty_config = normalizeLoyaltyConfig(loyalty_config);
       }
 
       updatePayload.enabled_modules = nextModules;
@@ -129,17 +134,19 @@ export async function POST(request: Request) {
     if (geofence_enabled !== undefined) updatePayload.geofence_enabled = !!geofence_enabled;
 
     // Try updating with validated columns
-    let { data: updatedBiz, error: updateErr } = await supa
+    const { data: initialBiz, error: updateErr } = await supa
       .from("businesses")
       .update(updatePayload)
       .eq("id", targetBizId)
       .select("*")
       .maybeSingle();
 
+    let updatedBiz = initialBiz;
+
     if (updateErr) {
       console.warn("Business profile update failed, falling back to minimal payload:", updateErr.message);
       // Fallback: minimal logo and geofence
-      const minimalPayload: any = {
+      const minimalPayload: Record<string, unknown> = {
         updated_at: new Date().toISOString(),
       };
       if (logo_url !== undefined) minimalPayload.logo_url = logo_url || "/dummy-logo.svg";
@@ -181,10 +188,11 @@ export async function POST(request: Request) {
         details: { name, logo_url: logo_url ? "updated" : "none", signature_url: signature_url ? "updated" : "none" },
         ...clientMeta,
       });
-    } catch (_) { }
+    } catch { }
 
     return NextResponse.json({ ok: true, business: updatedBiz });
-  } catch (e: any) {
-    return NextResponse.json({ error: e?.message || "Internal server error" }, { status: 500 });
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : "Internal server error";
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

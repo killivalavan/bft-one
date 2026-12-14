@@ -34,7 +34,12 @@ import {
   FileDown,
   X,
   Loader2,
+  Star,
 } from "lucide-react";
+import {
+  CustomerHistoryAndLoyaltyModal,
+  type CustomerModalTarget,
+} from "@/components/customers/CustomerHistoryAndLoyaltyModal";
 
 type FilterTab = "all" | "dues" | "cans" | "daily" | "paused";
 
@@ -91,6 +96,7 @@ export default function B2CCustomersPage() {
 
   // Collect Payment / Advance Top-Up Sheet
   const [paymentTarget, setPaymentTarget] = useState<B2CCustomer | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<CustomerModalTarget | null>(null);
   const [payType, setPayType] = useState<"khata_collection" | "wallet_topup">("khata_collection");
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState("UPI");
@@ -559,11 +565,26 @@ export default function B2CCustomersPage() {
                     <div className="flex items-center gap-1 min-w-0">
                       <button
                         type="button"
+                        onClick={() =>
+                          setHistoryTarget({
+                            id: c.id,
+                            name: c.name,
+                            phone: c.phone || "",
+                          })
+                        }
+                        className="h-8 px-2.5 rounded-lg text-[11px] font-bold text-[#2563EB] hover:bg-blue-50 inline-flex items-center gap-1 whitespace-nowrap transition cursor-pointer"
+                      >
+                        <Star size={12} className="fill-[#2563EB] shrink-0" aria-hidden="true" />
+                        <span>History &amp; Pts</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => handleDownloadPassbook(c)}
                         className="h-8 px-2.5 rounded-lg text-[11px] font-bold text-[#64748B] hover:text-[#0F172A] hover:bg-slate-100 active:bg-slate-100 inline-flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer"
                       >
                         <FileDown size={13} className="text-[#2563EB] shrink-0" aria-hidden="true" />
-                        <span>PDF Passbook</span>
+                        <span>PDF</span>
                       </button>
 
                       <button
@@ -928,6 +949,17 @@ export default function B2CCustomersPage() {
               </button>
             </form>
           </div>
+        )}
+
+        {historyTarget && (
+          <CustomerHistoryAndLoyaltyModal
+            bizId={bizId}
+            channel="b2c"
+            target={historyTarget}
+            currencySymbol={sym}
+            businessName={business?.name || "CounterCub Delivery"}
+            onClose={() => setHistoryTarget(null)}
+          />
         )}
       </div>
     );
