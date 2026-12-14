@@ -35,6 +35,7 @@ interface RawPosOrder {
   discount_cents?: number | null;
   payment_mode?: string | null;
   status?: string | null;
+  customer_id?: string | null;
   customer_name?: string | null;
   customer_phone?: string | null;
   table_number?: string | null;
@@ -221,6 +222,7 @@ export async function GET(req: Request) {
         }
 
         const filtered = ((orderRows || []) as unknown as RawPosOrder[]).filter((o) => {
+          if (matchedCustomer && o.customer_id && o.customer_id === matchedCustomer.id) return true;
           if (ledgerByOrder.has(o.id)) return true;
           const op = normalizeCustomerPhone(o.customer_phone);
           if (targetPhone && op) return op === targetPhone;
@@ -329,7 +331,9 @@ export async function GET(req: Request) {
       }
 
       ordersForAgg = ((orderRows || []) as unknown as RawPosOrder[]).map((o) => {
-        const linkedCust = customerByOrderId.get(o.id);
+        const linkedCust =
+          (o.customer_id ? customerById.get(o.customer_id) : undefined) ||
+          customerByOrderId.get(o.id);
         return {
           id: o.id,
           customer_name: o.customer_name || linkedCust?.name || null,
@@ -462,6 +466,27 @@ export async function POST(req: Request) {
         .maybeSingle();
 
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+      // Optional: backfill past name-only walk-in orders when enrolling a phone number
+      const backfillName =
+        typeof body.backfill_name === "string" ? body.backfill_name.trim() : "";
+      if (data && backfillName && channel === "pos") {
+        const { error: bfErr } = await supa
+          .from("orders")
+          .update({ customer_id: data.id, customer_phone: normPhone })
+          .eq("business_id", businessId)
+          .is("customer_phone", null)
+          .ilike("customer_name", backfillName);
+        if (bfErr && (bfErr.code === "PGRST204" || bfErr.message?.includes("customer_id"))) {
+          await supa
+            .from("orders")
+            .update({ customer_phone: normPhone })
+            .eq("business_id", businessId)
+            .is("customer_phone", null)
+            .ilike("customer_name", backfillName);
+        }
+      }
+
       return NextResponse.json({ ok: true, customer: data });
     }
 

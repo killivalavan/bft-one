@@ -3,6 +3,9 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { supabaseClient } from "@/lib/supabaseClient";
 import { useTenant } from "@/lib/context/TenantContext";
+import { useProfile } from "@/lib/hooks/useProfile";
+import { getAuthHeaders } from "@/lib/auth/clientAuth";
+import { isOrderCancelled } from "@/lib/services/posOrderIntegrity";
 import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/utils/cn";
 import { sanitizeCsvCell } from "@/lib/utils/csv";
@@ -48,6 +51,10 @@ type OrderRow = {
   discount_cents?: number | null;
   status: string;
   payment_mode?: string | null;
+  payment_split?: { cash_cents?: number; upi_cents?: number } | null;
+  order_type?: string | null;
+  notes?: string | null;
+  cancel_reason?: string | null;
   customer_name?: string | null;
   customer_phone?: string | null;
   table_number?: string | null;
@@ -102,6 +109,9 @@ type ManualDailySales = {
 export default function DailySalesPage() {
   const { toast } = useToast();
   const { business } = useTenant();
+  const { flags } = useProfile();
+  const isAdmin = Boolean(flags?.isAdmin || flags?.isSuperAdmin);
+  const [voidingBill, setVoidingBill] = useState(false);
 
   // Date State
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
@@ -272,7 +282,7 @@ export default function DailySalesPage() {
   
   // 1. Executive Totals
   const validOrders = useMemo(() => {
-    return orders.filter(o => o.status !== "cancelled");
+    return orders.filter((o) => !isOrderCancelled(o.status));
   }, [orders]);
 
   const totalRevenueCents = useMemo(() => {
@@ -292,7 +302,10 @@ export default function DailySalesPage() {
     validOrders.forEach(o => {
       const mode = (o.payment_mode || "cash").toLowerCase();
       const amount = o.total_cents || 0;
-      if (mode.includes("upi") || mode.includes("gpay") || mode.includes("phonepe") || mode.includes("paytm") || mode.includes("qr")) {
+      if (mode === "split" && o.payment_split) {
+        cashCents += Math.max(0, Number(o.payment_split.cash_cents) || 0);
+        upiCents += Math.max(0, Number(o.payment_split.upi_cents) || 0);
+      } else if (mode.includes("upi") || mode.includes("gpay") || mode.includes("phonepe") || mode.includes("paytm") || mode.includes("qr")) {
         upiCents += amount;
       } else if (mode.includes("card") || mode.includes("pos")) {
         cardCents += amount;
@@ -1404,6 +1417,11 @@ export default function DailySalesPage() {
                               <Clock className="w-3 h-3 text-slate-400" />
                               {timeStr}
                             </span>
+                            {isOrderCancelled(order.status) && (
+                              <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 text-[10px] font-black">
+                                VOIDED
+                              </span>
+                            )}
                             {order.customer_name &&
                               order.customer_name !== "Walk-in Guest" &&
                               order.customer_name !== "Walk-in Customer" && (
@@ -1519,6 +1537,20 @@ export default function DailySalesPage() {
                   <span>Payment Mode:</span>
                   <span className="font-bold text-[#2563EB] uppercase">{selectedBillForModal.payment_mode || "CASH"}</span>
                 </div>
+                {selectedBillForModal.payment_split && (
+                  <div className="flex justify-between text-slate-500 text-[11px]">
+                    <span>Split Breakdown:</span>
+                    <span>
+                      Cash ₹{((selectedBillForModal.payment_split.cash_cents || 0) / 100).toFixed(2)} + UPI ₹{((selectedBillForModal.payment_split.upi_cents || 0) / 100).toFixed(2)}
+                    </span>
+                  </div>
+                )}
+                {selectedBillForModal.discount_cents ? (
+                  <div className="flex justify-between text-emerald-700 font-bold">
+                    <span>Discount:</span>
+                    <span>-₹{(selectedBillForModal.discount_cents / 100).toFixed(2)}</span>
+                  </div>
+                ) : null}
                 {selectedBillForModal.tax_cents ? (
                   <div className="flex justify-between text-slate-600">
                     <span>Tax:</span>
@@ -1529,12 +1561,65 @@ export default function DailySalesPage() {
                   <span>Total Paid:</span>
                   <span className="text-[#2563EB] text-base">₹{(selectedBillForModal.total_cents / 100).toFixed(2)}</span>
                 </div>
+                {selectedBillForModal.notes && (
+                  <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                    Note: {selectedBillForModal.notes}
+                  </div>
+                )}
+                {isOrderCancelled(selectedBillForModal.status) && (
+                  <div className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 font-semibold">
+                    VOIDED{selectedBillForModal.cancel_reason ? `: ${selectedBillForModal.cancel_reason}` : ""}
+                  </div>
+                )}
               </div>
 
             </div>
 
             {/* Modal Footer */}
             <div className="p-4 bg-slate-50 border-t border-slate-200 flex gap-2">
+              {isAdmin && !isOrderCancelled(selectedBillForModal.status) && (
+                <button
+                  type="button"
+                  disabled={voidingBill}
+                  onClick={async () => {
+                    if (!window.confirm("Void this bill? Stock and customer points will be reversed.")) return;
+                    setVoidingBill(true);
+                    try {
+                      const headers = await getAuthHeaders();
+                      const res = await fetch("/api/orders/cancel", {
+                        method: "POST",
+                        headers,
+                        body: JSON.stringify({
+                          order_id: selectedBillForModal.id,
+                          reason: "Voided from Daily Sales",
+                        }),
+                      });
+                      const json = await res.json().catch(() => ({}));
+                      if (!res.ok) throw new Error(json.error || "Void failed");
+                      setOrders((prev) =>
+                        prev.map((o) =>
+                          o.id === selectedBillForModal.id
+                            ? { ...o, status: "cancelled", cancel_reason: "Voided from Daily Sales" }
+                            : o
+                        )
+                      );
+                      setSelectedBillForModal(null);
+                      toast({ title: "Bill Voided & Reversed", variant: "success" });
+                    } catch (err: unknown) {
+                      toast({
+                        title: "Void Failed",
+                        description: err instanceof Error ? err.message : "Could not void bill",
+                        variant: "error",
+                      });
+                    } finally {
+                      setVoidingBill(false);
+                    }
+                  }}
+                  className="py-2.5 px-3 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-700 font-semibold text-xs transition disabled:opacity-50"
+                >
+                  {voidingBill ? "Voiding..." : "Void Bill"}
+                </button>
+              )}
               <button
                 onClick={() => {
                   window.print();

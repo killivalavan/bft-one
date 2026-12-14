@@ -50,6 +50,9 @@ export interface LocalOrder {
   tax_cents?: number;
   discount_cents?: number;
   payment_mode: string;
+  payment_split?: { cash_cents: number; upi_cents: number } | null;
+  order_type?: "takeaway" | "dine_in";
+  manual_discount_cents?: number;
   customer_name?: string | null;
   customer_phone?: string | null;
   table_number?: string | null;

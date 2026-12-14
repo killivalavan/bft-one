@@ -1534,7 +1534,7 @@ export function StoreSettings() {
                 </label>
 
                 {/* Editable Rules Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                   <div className="space-y-1.5">
                     <label
                       htmlFor="loyalty-rupees-per-point"
@@ -1628,6 +1628,36 @@ export function StoreSettings() {
                     />
                     <p className="text-[11px] text-[#64748B]">
                       Minimum balance required before redeeming.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="loyalty-max-staff-discount"
+                      className="text-xs font-bold text-[#0F172A] block"
+                    >
+                      Staff Max Discount (%)
+                    </label>
+                    <Input
+                      id="loyalty-max-staff-discount"
+                      type="number"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={loyaltyConfig.max_staff_discount_pct ?? 10}
+                      onChange={(e) =>
+                        setLoyaltyConfig({
+                          ...loyaltyConfig,
+                          max_staff_discount_pct: Math.min(
+                            100,
+                            Math.max(0, Math.floor(Number(e.target.value) || 0))
+                          ),
+                        })
+                      }
+                      className="font-black"
+                    />
+                    <p className="text-[11px] text-[#64748B]">
+                      Max manual % discount non-admin cashiers can apply.
                     </p>
                   </div>
                 </div>

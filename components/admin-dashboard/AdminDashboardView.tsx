@@ -33,6 +33,7 @@ import {
   Truck
 } from "lucide-react";
 import { LiveOrdersActivityTable } from "./LiveOrdersActivityTable";
+import { isOrderCancelled } from "@/lib/services/posOrderIntegrity";
 import { AdminOrderRecord } from "./OrderReceiptModal";
 import { DashboardGrid, DashboardItem } from "@/components/home/DashboardGrid";
 import { useToast } from "@/components/ui/Toast";
@@ -251,6 +252,7 @@ export function AdminDashboardView({ baseItems, onSwitchToBakerMode }: AdminDash
     let completedCount = 0;
 
     orders.forEach((o) => {
+      if (isOrderCancelled(o.status)) return;
       const cents = o.total_cents || 0;
       todayGrossCents += cents;
       if (o.payment_mode === "cash") {
@@ -258,9 +260,7 @@ export function AdminDashboardView({ baseItems, onSwitchToBakerMode }: AdminDash
       } else {
         upiCents += cents;
       }
-      if (o.status !== "CANCELLED") {
-        completedCount++;
-      }
+      completedCount++;
     });
 
     const avgBillCents = completedCount > 0 ? Math.round(todayGrossCents / completedCount) : 0;
@@ -296,7 +296,7 @@ export function AdminDashboardView({ baseItems, onSwitchToBakerMode }: AdminDash
     const map = new Map<string, { units: number; revenueCents: number }>();
 
     orders.forEach((order) => {
-      if (order.status === "CANCELLED") return;
+      if (isOrderCancelled(order.status)) return;
       (order.order_items || []).forEach((item) => {
         const key = item.name || "Special Item";
         const current = map.get(key) || { units: 0, revenueCents: 0 };

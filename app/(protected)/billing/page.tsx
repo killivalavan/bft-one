@@ -3,7 +3,14 @@
 import { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCart, totalCents, CartItem } from "@/store/cart";
+import {
+  useCart,
+  totalCents,
+  loadHeldBillsFromStorage,
+  saveHeldBillsToStorage,
+  type CartItem,
+  type HeldBill,
+} from "@/store/cart";
 import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/utils/cn";
 import { useTenant } from "@/lib/context/TenantContext";
@@ -27,6 +34,11 @@ import {
   formatTokenNumber,
   syncLocalOrderCounterFloor,
 } from "@/lib/services/posOrderSequence";
+import {
+  DEFAULT_MAX_STAFF_DISCOUNT_PCT,
+  isOrderCancelled,
+  validatePaymentSplit,
+} from "@/lib/services/posOrderIntegrity";
 import {
   Search,
   X,
@@ -60,6 +72,12 @@ import {
   Package,
   SlidersHorizontal,
   Star,
+  PauseCircle,
+  PlayCircle,
+  History,
+  Percent,
+  Ban,
+  ChefHat,
 } from "lucide-react";
 import { getBusinessStoreId } from "@/lib/utils/storeIdGenerator";
 import { BoldFilledLock } from "@/components/ui/BoldFilledLock";
@@ -100,10 +118,15 @@ type CompletedOrder = {
   subtotalCents: number;
   taxCents: number;
   discountCents?: number;
+  manualDiscountCents?: number;
+  loyaltyDiscountCents?: number;
   totalCents: number;
   pointsEarned?: number;
   pointsRedeemed?: number;
   paymentMode: string;
+  paymentSplit?: { cash_cents: number; upi_cents: number } | null;
+  orderType?: "takeaway" | "dine_in";
+  notes?: string;
   customerName: string;
   customerPhone?: string;
   tableNumber?: string;
@@ -148,6 +171,7 @@ function RetailBillingView() {
   const decrement = useCart((s) => s.decrement);
   const removeItem = useCart((s) => s.removeItem);
   const clear = useCart((s) => s.clear);
+  const loadItems = useCart((s) => s.loadItems);
 
   // Checkout controls
   const [showCustomerStrip, setShowCustomerStrip] = useState(false);
@@ -155,18 +179,35 @@ function RetailBillingView() {
   const [customerPhone, setCustomerPhone] = useState("");
   const [selectedCustomer, setSelectedCustomer] = useState<PosCustomerLookupMatch | null>(null);
   const [redeemPointsEnabled, setRedeemPointsEnabled] = useState(false);
+  const [orderType, setOrderType] = useState<"takeaway" | "dine_in">("takeaway");
   const [tableNumber, setTableNumber] = useState("");
-  const [paymentMode, setPaymentMode] = useState<"upi" | "cash" | "card">("upi");
+  const [kitchenNote, setKitchenNote] = useState("");
+  const [paymentMode, setPaymentMode] = useState<"upi" | "cash" | "card" | "split">("upi");
+  const [splitCashInput, setSplitCashInput] = useState<string>("");
   const [cashTendered, setCashTendered] = useState<string>("");
   const [applyGst, setApplyGst] = useState(false);
+  const [showDiscountBox, setShowDiscountBox] = useState(false);
+  const [discountMode, setDiscountMode] = useState<"flat" | "pct">("flat");
+  const [discountInput, setDiscountInput] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
+
+  // Hold / Park & Recent Bills state
+  const [heldBills, setHeldBills] = useState<HeldBill[]>([]);
+  const [showHeldPopover, setShowHeldPopover] = useState(false);
+  const [showRecentDrawer, setShowRecentDrawer] = useState(false);
+  const [recentOrders, setRecentOrders] = useState<LocalOrder[]>([]);
+  const [recentLoading, setRecentLoading] = useState(false);
+  const [voidTarget, setVoidTarget] = useState<LocalOrder | null>(null);
+  const [voidReason, setVoidReason] = useState("");
+  const [isVoiding, setIsVoiding] = useState(false);
 
   // Modals & sheets
   const [showQrModal, setShowQrModal] = useState(false);
   const [upiQrDataUrl, setUpiQrDataUrl] = useState("");
   const [showMobileCartSheet, setShowMobileCartSheet] = useState(false);
   const [completedOrder, setCompletedOrder] = useState<CompletedOrder | null>(null);
+  const [printMode, setPrintMode] = useState<"receipt" | "kot">("receipt");
   const [modalPhone, setModalPhone] = useState("");
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
   const [invoiceModalData, setInvoiceModalData] = useState<CompletedOrder | null>(null);
@@ -325,8 +366,36 @@ function RetailBillingView() {
   const appliedRedeem = redeemPointsEnabled
     ? maxRedeemPreview
     : { pointsUsed: 0, discountCents: 0 };
-  const discountCents = appliedRedeem.discountCents;
+  const loyaltyDiscountCents = appliedRedeem.discountCents;
+  const maxStaffDiscountPct =
+    loyaltyConfig.max_staff_discount_pct ?? DEFAULT_MAX_STAFF_DISCOUNT_PCT;
+
+  const rawAfterLoyalty = Math.max(0, rawSubtotalCents + taxCents - loyaltyDiscountCents);
+  const requestedManualDiscountCents = useMemo(() => {
+    const val = parseFloat(discountInput || "0") || 0;
+    if (val <= 0) return 0;
+    if (discountMode === "pct") {
+      return Math.round((rawSubtotalCents * Math.min(100, val)) / 100);
+    }
+    return Math.round(val * 100);
+  }, [discountInput, discountMode, rawSubtotalCents]);
+
+  const maxAllowedStaffCents = Math.round((rawSubtotalCents * maxStaffDiscountPct) / 100);
+  const manualDiscountExceededCap =
+    !isAdmin && requestedManualDiscountCents > maxAllowedStaffCents && rawSubtotalCents > 0;
+  const manualDiscountCents = Math.min(
+    requestedManualDiscountCents,
+    isAdmin ? rawAfterLoyalty : Math.min(rawAfterLoyalty, maxAllowedStaffCents)
+  );
+  const discountCents = loyaltyDiscountCents + manualDiscountCents;
   const finalTotalCents = Math.max(0, rawSubtotalCents + taxCents - discountCents);
+
+  const splitCashCents = Math.min(
+    finalTotalCents,
+    Math.max(0, Math.round((parseFloat(splitCashInput || "0") || 0) * 100))
+  );
+  const splitUpiCents = Math.max(0, finalTotalCents - splitCashCents);
+
   const phoneValidation = useMemo(
     () => validateIndianMobile(customerPhone, { required: false }),
     [customerPhone]
@@ -338,6 +407,192 @@ function RetailBillingView() {
   const estimatedPointsEarned = phoneValidation.valid && phoneValidation.normalized
     ? computeEarnedPoints(finalTotalCents / 100, loyaltyConfig)
     : 0;
+
+  // Load held bills when store changes
+  useEffect(() => {
+    if (!bizId || bizId === "default") return;
+    setHeldBills(loadHeldBillsFromStorage(bizId));
+  }, [bizId]);
+
+  const holdCurrentBill = useCallback(() => {
+    if (cartList.length === 0) return;
+    const label =
+      customerName.trim() ||
+      (tableNumber.trim() ? `Table #${tableNumber.trim()}` : "") ||
+      `${cartCount} item${cartCount === 1 ? "" : "s"}`;
+    const newHeld: HeldBill = {
+      id: crypto.randomUUID(),
+      label,
+      items: { ...items },
+      customerName,
+      customerPhone,
+      tableNumber,
+      orderType,
+      kitchenNote,
+      heldAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    };
+    const next = [newHeld, ...heldBills].slice(0, 10);
+    setHeldBills(next);
+    saveHeldBillsToStorage(bizId, next);
+    clear();
+    setCustomerName("");
+    setCustomerPhone("");
+    setSelectedCustomer(null);
+    setRedeemPointsEnabled(false);
+    setTableNumber("");
+    setKitchenNote("");
+    setDiscountInput("");
+    setShowDiscountBox(false);
+    setShowMobileCartSheet(false);
+    toast({
+      title: "Bill Parked",
+      description: `Saved "${label}" to Held Bills (${next.length}).`,
+      variant: "info",
+    });
+  }, [
+    bizId,
+    cartCount,
+    cartList.length,
+    clear,
+    customerName,
+    customerPhone,
+    heldBills,
+    items,
+    kitchenNote,
+    orderType,
+    tableNumber,
+    toast,
+  ]);
+
+  const resumeHeldBill = useCallback(
+    (held: HeldBill) => {
+      loadItems(held.items);
+      setCustomerName(held.customerName);
+      setCustomerPhone(held.customerPhone);
+      setTableNumber(held.tableNumber);
+      setOrderType(held.orderType);
+      setKitchenNote(held.kitchenNote);
+      const remaining = heldBills.filter((b) => b.id !== held.id);
+      setHeldBills(remaining);
+      saveHeldBillsToStorage(bizId, remaining);
+      setShowHeldPopover(false);
+      toast({ title: `Resumed "${held.label}"`, variant: "info" });
+    },
+    [bizId, heldBills, loadItems, toast]
+  );
+
+  const deleteHeldBill = useCallback(
+    (id: string) => {
+      const remaining = heldBills.filter((b) => b.id !== id);
+      setHeldBills(remaining);
+      saveHeldBillsToStorage(bizId, remaining);
+    },
+    [bizId, heldBills]
+  );
+
+  const openRecentBillsDrawer = useCallback(async () => {
+    setShowRecentDrawer(true);
+    if (!bizId || bizId === "default") return;
+    setRecentLoading(true);
+    try {
+      const localList = await getItemsByTenant<LocalOrder>(STORES.orders, bizId);
+      const sorted = [...localList]
+        .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""))
+        .slice(0, 20);
+      setRecentOrders(sorted);
+    } catch {
+      setRecentOrders([]);
+    } finally {
+      setRecentLoading(false);
+    }
+  }, [bizId]);
+
+  const handleReprintRecent = useCallback(
+    async (ord: LocalOrder) => {
+      try {
+        const allItems = await getItemsByTenant<LocalOrderItem>(STORES.order_items, bizId);
+        const ordItems = allItems.filter((it) => it.order_id === ord.id);
+        const prodMap = new Map(products.map((p) => [p.id, p]));
+        const cartItems: CartItem[] = ordItems.map((it) => {
+          const p = prodMap.get(it.product_id);
+          return {
+            product_id: it.product_id,
+            name: p?.name || "Menu Item",
+            price_cents: it.price_cents,
+            qty: it.qty,
+            unit_label: p?.unit_label || "Pcs",
+          };
+        });
+        const receiptData: CompletedOrder = {
+          orderId: ord.order_number || `ORD-${ord.id.slice(0, 8).toUpperCase()}`,
+          tokenNumber: ord.token_number ?? undefined,
+          items: cartItems,
+          subtotalCents: ord.subtotal_cents ?? ord.total_cents,
+          taxCents: ord.tax_cents ?? 0,
+          discountCents: ord.discount_cents ?? 0,
+          manualDiscountCents: ord.manual_discount_cents ?? 0,
+          totalCents: ord.total_cents,
+          paymentMode: (ord.payment_mode || "cash").toUpperCase(),
+          paymentSplit: ord.payment_split ?? null,
+          orderType: ord.order_type || "takeaway",
+          notes: ord.notes || undefined,
+          customerName: ord.customer_name || "Walk-in Customer",
+          customerPhone: ord.customer_phone || "",
+          tableNumber: ord.table_number || "",
+          date: new Date(ord.created_at).toLocaleString(),
+        };
+        setPrintMode("receipt");
+        setCompletedOrder(receiptData);
+        setModalPhone(ord.customer_phone || "");
+        setShowRecentDrawer(false);
+      } catch {
+        toast({ title: "Could not load bill items", variant: "error" });
+      }
+    },
+    [bizId, products, toast]
+  );
+
+  const handleVoidRecentOrder = useCallback(async () => {
+    if (!voidTarget) return;
+    setIsVoiding(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/orders/cancel", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          order_id: voidTarget.id,
+          reason: voidReason.trim() || "Voided at POS",
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        throw new Error(json.error || "Failed to void bill");
+      }
+      const updatedOrder: LocalOrder = { ...voidTarget, status: "cancelled" };
+      await putItem<LocalOrder>(STORES.orders, updatedOrder);
+      setRecentOrders((prev) =>
+        prev.map((o) => (o.id === voidTarget.id ? updatedOrder : o))
+      );
+      queryClient.invalidateQueries({ queryKey: ["customer-directory", bizId] });
+      queryClient.invalidateQueries({ queryKey: ["channel-inventory", bizId, "pos"] });
+      toast({
+        title: "Bill Voided & Reversed",
+        description: "Revenue, stock, and customer points updated.",
+        variant: "success",
+      });
+      setVoidTarget(null);
+      setVoidReason("");
+    } catch (err: unknown) {
+      toast({
+        title: "Void Failed",
+        description: err instanceof Error ? err.message : "Could not void bill",
+        variant: "error",
+      });
+    } finally {
+      setIsVoiding(false);
+    }
+  }, [bizId, queryClient, toast, voidReason, voidTarget]);
 
   // Cash tendered & change
   const cashNumCents = Math.round((parseFloat(cashTendered || "0") || 0) * 100);
@@ -402,6 +657,22 @@ function RetailBillingView() {
       return;
     }
 
+    if (paymentMode === "split") {
+      const splitCheck = validatePaymentSplit({
+        totalCents: finalTotalCents,
+        cashCents: splitCashCents,
+        upiCents: splitUpiCents,
+      });
+      if (!splitCheck.valid) {
+        toast({
+          title: "Invalid Split Payment",
+          description: splitCheck.error,
+          variant: "error",
+        });
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     try {
       const localUserId = await getLocalUserId();
@@ -417,57 +688,118 @@ function RetailBillingView() {
       }
 
       const orderRecordId = crypto.randomUUID();
-      let allocated = allocateLocalOfflineOrderNumbers(activeBizId);
+      const createdAtIso = new Date().toISOString();
+      const cleanCustomerName = customerName.trim() || "Walk-in Customer";
+      const normalizedPhone = phoneValidation.normalized || null;
+      const paymentSplitPayload =
+        paymentMode === "split"
+          ? { cash_cents: splitCashCents, upi_cents: splitUpiCents }
+          : null;
+
+      let displayOrderId = "";
+      let tokenNumber = 0;
+      let verifiedSubtotalCents = rawSubtotalCents;
+      let verifiedTaxCents = taxCents;
+      let verifiedDiscountCents = discountCents;
+      let verifiedManualDiscountCents = manualDiscountCents;
+      let verifiedTotalCents = finalTotalCents;
+      let verifiedPointsEarned = estimatedPointsEarned;
+      let verifiedPointsRedeemed = appliedRedeem.pointsUsed;
+      let completedOnline = false;
+
+      const completeRequestBody = {
+        order_id: orderRecordId,
+        business_id: activeBizId,
+        items: cartList.map((i) => ({ product_id: i.product_id, qty: i.qty })),
+        apply_gst: applyGst,
+        redeem_points: redeemPointsEnabled,
+        manual_discount_cents: manualDiscountCents,
+        payment_mode: paymentMode,
+        payment_split: paymentSplitPayload,
+        order_type: orderType,
+        table_number: tableNumber.trim() || null,
+        notes: kitchenNote.trim() || null,
+        customer_id: selectedCustomer?.id || null,
+        customer_name: cleanCustomerName,
+        customer_phone: normalizedPhone,
+        created_at: createdAtIso,
+      };
+
       if (typeof navigator === "undefined" || navigator.onLine) {
         try {
           const headers = await getAuthHeaders();
-          const seqRes = await fetch("/api/pos/orders/next-number", {
+          const res = await fetch("/api/pos/orders/complete", {
             method: "POST",
             headers,
-            body: JSON.stringify({ business_id: activeBizId }),
+            body: JSON.stringify(completeRequestBody),
           });
-          if (seqRes.ok) {
-            const seqJson = (await seqRes.json()) as {
+          if (res.ok) {
+            const json = (await res.json()) as {
               token_number?: number;
               order_number?: string;
-              date_key?: string;
+              subtotal_cents?: number;
+              tax_cents?: number;
+              discount_cents?: number;
+              manual_discount_cents?: number;
+              total_cents?: number;
+              points_earned?: number;
+              points_redeemed?: number;
             };
-            if (seqJson.token_number && seqJson.order_number) {
-              allocated = {
-                token_number: seqJson.token_number,
-                order_number: seqJson.order_number,
-                date_key: seqJson.date_key || allocated.date_key,
-                is_offline: false,
-              };
-              syncLocalOrderCounterFloor(activeBizId, allocated.date_key, allocated.token_number);
+            tokenNumber = Number(json.token_number) || 1;
+            displayOrderId = json.order_number || "";
+            if (typeof json.subtotal_cents === "number") verifiedSubtotalCents = json.subtotal_cents;
+            if (typeof json.tax_cents === "number") verifiedTaxCents = json.tax_cents;
+            if (typeof json.discount_cents === "number") verifiedDiscountCents = json.discount_cents;
+            if (typeof json.manual_discount_cents === "number") verifiedManualDiscountCents = json.manual_discount_cents;
+            if (typeof json.total_cents === "number") verifiedTotalCents = json.total_cents;
+            if (typeof json.points_earned === "number") verifiedPointsEarned = json.points_earned;
+            if (typeof json.points_redeemed === "number") verifiedPointsRedeemed = json.points_redeemed;
+            syncLocalOrderCounterFloor(activeBizId, createdAtIso.slice(0, 10), tokenNumber);
+            completedOnline = true;
+          } else {
+            const errJson = (await res.json().catch(() => ({}))) as { error?: string };
+            if (res.status >= 400 && res.status < 500 && errJson.error) {
+              toast({
+                title: "Order Validation Error",
+                description: errJson.error,
+                variant: "error",
+              });
+              setIsSubmitting(false);
+              return;
             }
           }
         } catch {
-          // Keep offline fallback allocation so billing never stalls
+          completedOnline = false;
         }
       }
 
-      const displayOrderId = allocated.order_number;
-      const cleanCustomerName = customerName.trim() || "Walk-in Customer";
-      const normalizedPhone = phoneValidation.normalized || null;
+      if (!completedOnline) {
+        const offlineAllocated = allocateLocalOfflineOrderNumbers(activeBizId);
+        tokenNumber = offlineAllocated.token_number;
+        displayOrderId = offlineAllocated.order_number;
+      }
 
       const orderPayload: LocalOrder = {
         id: orderRecordId,
         user_id: localUserId,
-        total_cents: finalTotalCents,
-        subtotal_cents: rawSubtotalCents,
-        tax_cents: taxCents,
-        discount_cents: discountCents,
+        total_cents: verifiedTotalCents,
+        subtotal_cents: verifiedSubtotalCents,
+        tax_cents: verifiedTaxCents,
+        discount_cents: verifiedDiscountCents,
+        manual_discount_cents: verifiedManualDiscountCents,
         status: "completed",
         business_id: activeBizId,
         payment_mode: (paymentMode || "cash").toLowerCase(),
+        payment_split: paymentSplitPayload,
+        order_type: orderType,
+        notes: kitchenNote.trim() || null,
         customer_name: cleanCustomerName,
         customer_phone: normalizedPhone,
         table_number: tableNumber.trim() || null,
-        token_number: allocated.token_number,
+        token_number: tokenNumber,
         order_number: displayOrderId,
-        created_at: new Date().toISOString(),
-        is_offline: typeof navigator !== "undefined" ? !navigator.onLine : false,
+        created_at: createdAtIso,
+        is_offline: !completedOnline,
       };
 
       const rows: LocalOrderItem[] = cartList.map((i) => ({
@@ -479,109 +811,55 @@ function RetailBillingView() {
         business_id: activeBizId,
       }));
 
-      // 1. Instant local IndexedDB persistence
+      // 1. Instant local IndexedDB persistence (for offline / Recent Bills)
       await putItem<LocalOrder>(STORES.orders, orderPayload);
       await bulkPutItems<LocalOrderItem>(STORES.order_items, rows);
 
-      // 2. Queue idempotent cloud sync + stock/recipe deduction
-      await enqueueSyncOperation({
-        businessId: activeBizId,
-        userId: localUserId,
-        tableName: "orders",
-        action: "INSERT",
-        payload: {
-          id: orderPayload.id,
-          user_id: orderPayload.user_id,
-          total_cents: orderPayload.total_cents,
-          subtotal_cents: orderPayload.subtotal_cents,
-          tax_cents: orderPayload.tax_cents,
-          discount_cents: orderPayload.discount_cents,
-          status: orderPayload.status,
-          business_id: orderPayload.business_id,
-          payment_mode: orderPayload.payment_mode,
-          customer_name: orderPayload.customer_name,
-          customer_phone: orderPayload.customer_phone,
-          table_number: orderPayload.table_number,
-          token_number: orderPayload.token_number,
-          order_number: orderPayload.order_number,
-          created_at: orderPayload.created_at,
-        },
-        customId: orderRecordId,
-      });
+      // 2. If offline or server unreachable, queue atomic replay via syncEngine
+      if (!completedOnline) {
+        await enqueueSyncOperation({
+          businessId: activeBizId,
+          userId: localUserId,
+          tableName: "pos_order_complete",
+          action: "RPC",
+          payload: {
+            ...completeRequestBody,
+            token_number: tokenNumber,
+            order_number: displayOrderId,
+          },
+          customId: `pos_complete_${orderRecordId}`,
+        });
+      }
 
-      await enqueueSyncOperation({
-        businessId: activeBizId,
-        userId: localUserId,
-        tableName: "order_items",
-        action: "INSERT",
-        payload: rows,
-      });
-
-      await enqueueSyncOperation({
-        businessId: activeBizId,
-        userId: localUserId,
-        tableName: "stock_adjust",
-        action: "RPC",
-        payload: {
-          items: rows.map((r) => ({ product_id: r.product_id, qty: r.qty })),
-          idempotency_key: `pos_stock_${orderRecordId}`,
-        },
-        customId: `stock_adjust_${orderRecordId}`,
-      });
-
-      if (normalizedPhone) {
-        const loyaltyPayload = {
-          order_id: orderRecordId,
-          customer_name: cleanCustomerName,
-          customer_phone: normalizedPhone,
-          total_cents: finalTotalCents,
-          points_redeemed: appliedRedeem.pointsUsed,
-        };
-        let syncedDirectly = false;
-        if (typeof navigator === "undefined" || navigator.onLine) {
-          try {
-            const headers = await getAuthHeaders();
-            const lRes = await fetch("/api/pos/customers/lookup", {
-              method: "POST",
-              headers,
-              body: JSON.stringify({ ...loyaltyPayload, business_id: activeBizId }),
-            });
-            syncedDirectly = lRes.ok;
-          } catch {
-            syncedDirectly = false;
-          }
-        }
-        if (!syncedDirectly) {
-          await enqueueSyncOperation({
-            businessId: activeBizId,
-            userId: localUserId,
-            tableName: "pos_customer_loyalty",
-            action: "RPC",
-            payload: loyaltyPayload,
-            customId: `pos_loyalty_${orderRecordId}`,
-          });
-        }
-        queryClient.invalidateQueries({ queryKey: ["customer-directory", activeBizId] });
-        queryClient.invalidateQueries({ queryKey: ["pos-customer-lookup", activeBizId] });
+      queryClient.invalidateQueries({ queryKey: ["customer-directory", activeBizId] });
+      queryClient.invalidateQueries({ queryKey: ["pos-customer-lookup", activeBizId] });
+      if (isPosInventoryOn) {
+        queryClient.invalidateQueries({ queryKey: ["channel-inventory", activeBizId, "pos"] });
       }
 
       const receiptData: CompletedOrder = {
         orderId: displayOrderId,
-        tokenNumber: allocated.token_number,
+        tokenNumber,
         items: [...cartList],
-        subtotalCents: rawSubtotalCents,
-        taxCents,
-        discountCents,
-        totalCents: finalTotalCents,
-        pointsEarned: estimatedPointsEarned,
-        pointsRedeemed: appliedRedeem.pointsUsed,
+        subtotalCents: verifiedSubtotalCents,
+        taxCents: verifiedTaxCents,
+        discountCents: verifiedDiscountCents,
+        manualDiscountCents: verifiedManualDiscountCents,
+        loyaltyDiscountCents,
+        totalCents: verifiedTotalCents,
+        pointsEarned: verifiedPointsEarned,
+        pointsRedeemed: verifiedPointsRedeemed,
         paymentMode: paymentMode.toUpperCase(),
+        paymentSplit: paymentSplitPayload,
+        orderType,
+        notes: kitchenNote.trim() || undefined,
         customerName: cleanCustomerName,
         customerPhone: normalizedPhone || "",
         tableNumber: tableNumber.trim(),
         date: new Date().toLocaleString(),
       };
 
+      setPrintMode("receipt");
       setCompletedOrder(receiptData);
       setModalPhone(normalizedPhone || "");
 
@@ -590,13 +868,18 @@ function RetailBillingView() {
       setCustomerPhone("");
       setSelectedCustomer(null);
       setRedeemPointsEnabled(false);
+      setOrderType("takeaway");
       setTableNumber("");
+      setKitchenNote("");
+      setDiscountInput("");
+      setShowDiscountBox(false);
+      setSplitCashInput("");
       setCashTendered("");
       setShowMobileCartSheet(false);
 
       toast({
         title: "Bill Completed!",
-        description: `${formatMoney(finalTotalCents, sym)} via ${paymentMode.toUpperCase()}`,
+        description: `${formatTokenNumber(tokenNumber)} • ${formatMoney(verifiedTotalCents, sym)} via ${paymentMode.toUpperCase()}`,
         variant: "success",
       });
     } catch (err: unknown) {
@@ -609,18 +892,28 @@ function RetailBillingView() {
       setIsSubmitting(false);
     }
   }, [
+    applyGst,
+    appliedRedeem.pointsUsed,
     business?.id,
     cartList,
     clear,
     customerName,
     discountCents,
     estimatedPointsEarned,
-    appliedRedeem.pointsUsed,
     finalTotalCents,
+    isPosInventoryOn,
+    kitchenNote,
+    loyaltyDiscountCents,
+    manualDiscountCents,
+    orderType,
     paymentMode,
     phoneValidation,
     queryClient,
     rawSubtotalCents,
+    redeemPointsEnabled,
+    selectedCustomer?.id,
+    splitCashCents,
+    splitUpiCents,
     sym,
     tableNumber,
     taxCents,
@@ -662,21 +955,34 @@ function RetailBillingView() {
     const businessTitle = (business?.name || "CounterCub POS").toUpperCase();
 
     const tokenLine = order.tokenNumber
-      ? `🎫 *Token:* ${formatTokenNumber(order.tokenNumber)}\n`
+      ? `🎫 *Token:* ${formatTokenNumber(order.tokenNumber)} (${order.orderType === "dine_in" ? "Dine-In" : "Takeaway"})\n`
       : "";
     const tableLine = order.tableNumber ? `🪑 *Table:* #${order.tableNumber}\n` : "";
+    const noteLine = order.notes ? `📝 *Note:* ${order.notes}\n` : "";
+    const discLine =
+      (order.discountCents || 0) > 0
+        ? `🏷️ *Discount:* -${formatMoney(order.discountCents || 0, sym)}\n`
+        : "";
+    const splitLine =
+      order.paymentSplit
+        ? ` (Cash ${formatMoney(order.paymentSplit.cash_cents, sym)} + UPI ${formatMoney(order.paymentSplit.upi_cents, sym)})`
+        : "";
+    const pointsLine =
+      (order.pointsEarned || 0) > 0
+        ? `\n⭐ *Loyalty Points Earned:* +${order.pointsEarned} pts`
+        : "";
 
     return `🧾 *${businessTitle}*
 ━━━━━━━━━━━━━━━━━━━━
 ${tokenLine}📅 *Date:* ${order.date}
 🏷️ *Bill #:* ${order.orderId}
 👤 *Customer:* ${order.customerName || "Walk-in Customer"}
-${tableLine}━━━━━━━━━━━━━━━━━━━━
+${tableLine}${noteLine}━━━━━━━━━━━━━━━━━━━━
 *ITEMS:*
 ${itemsList}
 ━━━━━━━━━━━━━━━━━━━━
 💰 *Subtotal:* ${formatMoney(order.subtotalCents, sym)}
-${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\n` : ""}💵 *Total Paid:* ${formatMoney(order.totalCents, sym)} (${order.paymentMode})
+${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\n` : ""}${discLine}💵 *Total Paid:* ${formatMoney(order.totalCents, sym)} (${order.paymentMode}${splitLine})${pointsLine}
 ━━━━━━━━━━━━━━━━━━━━
 ✨ *Thank you for visiting!* ✨`;
   }
@@ -718,7 +1024,9 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
     window.open(url, "_blank", "noopener,noreferrer");
   }
 
-  const hasCustomerMeta = Boolean(tableNumber.trim() || customerName.trim() || customerPhone.trim());
+  const hasCustomerMeta = Boolean(
+    tableNumber.trim() || customerName.trim() || customerPhone.trim() || kitchenNote.trim()
+  );
 
   // Reusable payment & totals controls (used in both Desktop Rail & Mobile Sheet)
   const renderCheckoutControls = (compact = false) => (
@@ -727,7 +1035,20 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
       <div className="space-y-2">
         <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
           <span>Payment Mode</span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowDiscountBox((v) => !v)}
+              className={cn(
+                "px-2 py-0.5 rounded-md text-[10.5px] font-extrabold border transition-colors cursor-pointer inline-flex items-center gap-1",
+                showDiscountBox || manualDiscountCents > 0
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  : "bg-white text-slate-500 border-slate-200 hover:text-slate-800"
+              )}
+            >
+              <Percent className="w-2.5 h-2.5" />
+              {manualDiscountCents > 0 ? `-${formatMoney(manualDiscountCents, sym)}` : "Discount"}
+            </button>
             <button
               type="button"
               onClick={() => setApplyGst((v) => !v)}
@@ -740,7 +1061,7 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
             >
               GST 5%: {applyGst ? "ON" : "OFF"}
             </button>
-            {paymentMode === "upi" && (
+            {(paymentMode === "upi" || paymentMode === "split") && (
               <button
                 type="button"
                 onClick={() => setShowQrModal(true)}
@@ -752,20 +1073,26 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5 text-xs font-extrabold">
+        <div className="grid grid-cols-4 gap-1 text-[11px] font-extrabold">
           {(
             [
-              { id: "upi", label: "UPI / QR", Icon: QrCode },
+              { id: "upi", label: "UPI", Icon: QrCode },
               { id: "cash", label: "Cash", Icon: Banknote },
               { id: "card", label: "Card", Icon: CreditCard },
+              { id: "split", label: "Split", Icon: ShoppingBag },
             ] as const
           ).map(({ id, label, Icon }) => (
             <button
               key={id}
               type="button"
-              onClick={() => setPaymentMode(id)}
+              onClick={() => {
+                setPaymentMode(id);
+                if (id === "split" && !splitCashInput) {
+                  setSplitCashInput(String(Math.floor(finalTotalCents / 200)));
+                }
+              }}
               className={cn(
-                "py-2 rounded-xl border flex items-center justify-center gap-1.5 transition-all cursor-pointer",
+                "py-2 rounded-xl border flex items-center justify-center gap-1 transition-all cursor-pointer",
                 paymentMode === id
                   ? "bg-[#2563EB] text-white border-[#2563EB] shadow-xs"
                   : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
@@ -776,6 +1103,71 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
             </button>
           ))}
         </div>
+
+        {/* Manual Discount Box (Role-capped for staff) */}
+        {showDiscountBox && (
+          <div className="p-2.5 bg-white rounded-xl border border-slate-200 space-y-1.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center bg-slate-100 p-0.5 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setDiscountMode("flat")}
+                  className={cn(
+                    "px-2 py-0.5 rounded-md text-[10.5px] font-extrabold cursor-pointer",
+                    discountMode === "flat" ? "bg-white text-[#2563EB] shadow-2xs" : "text-slate-500"
+                  )}
+                >
+                  {sym} Flat
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDiscountMode("pct")}
+                  className={cn(
+                    "px-2 py-0.5 rounded-md text-[10.5px] font-extrabold cursor-pointer",
+                    discountMode === "pct" ? "bg-white text-[#2563EB] shadow-2xs" : "text-slate-500"
+                  )}
+                >
+                  % Off
+                </button>
+              </div>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                placeholder={discountMode === "pct" ? "e.g. 10%" : "e.g. 20"}
+                value={discountInput}
+                onChange={(e) => setDiscountInput(e.target.value)}
+                className="w-24 text-right font-black text-slate-900 border-b border-slate-300 focus:border-[#2563EB] outline-none text-xs py-0.5"
+              />
+            </div>
+            {manualDiscountExceededCap && (
+              <p className="text-[10px] font-semibold text-amber-700">
+                Staff discount capped at {maxStaffDiscountPct}% ({formatMoney(maxAllowedStaffCents, sym)}).
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Split Cash + UPI Box */}
+        {paymentMode === "split" && (
+          <div className="p-2.5 bg-white rounded-xl border border-slate-200 space-y-1.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-500 font-semibold">Cash ({sym})</span>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={splitCashInput}
+                onChange={(e) => setSplitCashInput(e.target.value)}
+                className="w-24 text-right font-black text-slate-900 border-b border-slate-300 focus:border-[#2563EB] outline-none text-xs py-0.5"
+              />
+            </div>
+            <div className="flex items-center justify-between text-[11px] font-bold text-[#2563EB]">
+              <span>UPI Balance</span>
+              <span className="tabular-nums">{formatMoney(splitUpiCents, sym)}</span>
+            </div>
+          </div>
+        )}
 
         {/* Cash Tendered + Quick Denomination Pills */}
         {paymentMode === "cash" && (
@@ -863,10 +1255,16 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
             <span className="tabular-nums">{formatMoney(taxCents, sym)}</span>
           </div>
         )}
-        {discountCents > 0 && (
+        {loyaltyDiscountCents > 0 && (
           <div className="flex justify-between text-emerald-700 font-bold">
             <span>Loyalty Discount ({appliedRedeem.pointsUsed} pts)</span>
-            <span className="tabular-nums">-{formatMoney(discountCents, sym)}</span>
+            <span className="tabular-nums">-{formatMoney(loyaltyDiscountCents, sym)}</span>
+          </div>
+        )}
+        {manualDiscountCents > 0 && (
+          <div className="flex justify-between text-emerald-700 font-bold">
+            <span>Manual Discount</span>
+            <span className="tabular-nums">-{formatMoney(manualDiscountCents, sym)}</span>
           </div>
         )}
         <div className="pt-1.5 border-t border-slate-100 flex justify-between items-baseline">
@@ -958,8 +1356,28 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
           </div>
 
           {/* Right: Quick Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 relative">
             <SyncStatusBadge variant="compact" />
+            {heldBills.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowHeldPopover((v) => !v)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-extrabold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition-colors cursor-pointer"
+                title="Held / Parked Bills"
+              >
+                <PauseCircle className="w-3.5 h-3.5" />
+                <span>Held ({heldBills.length})</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void openRecentBillsDrawer()}
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-[#2563EB] border border-slate-200 transition-colors cursor-pointer"
+              title="Recent Bills (Reprint / Void)"
+            >
+              <History className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline">Recent</span>
+            </button>
             {isAdmin && (
               <Link
                 href="/products"
@@ -969,6 +1387,55 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
                 <SlidersHorizontal className="w-3.5 h-3.5" />
                 <span className="hidden xl:inline">Menu</span>
               </Link>
+            )}
+
+            {showHeldPopover && heldBills.length > 0 && (
+              <div className="absolute right-0 top-11 z-40 w-72 bg-white rounded-2xl border border-slate-200 shadow-xl p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black text-slate-900">
+                    Parked Bills ({heldBills.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowHeldPopover(false)}
+                    className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="space-y-1.5 max-h-60 overflow-y-auto">
+                  {heldBills.map((b) => (
+                    <div
+                      key={b.id}
+                      className="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-slate-900 truncate">{b.label}</p>
+                        <p className="text-[10.5px] text-slate-500">
+                          {Object.values(b.items).reduce((s, i) => s + i.qty, 0)} items • {b.heldAt}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => resumeHeldBill(b)}
+                          className="px-2 py-1 rounded-lg bg-[#2563EB] text-white text-[10.5px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <PlayCircle className="w-3 h-3" /> Resume
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteHeldBill(b.id)}
+                          aria-label="Discard held bill"
+                          className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
 
             {/* Grid / Compact Toggle */}
@@ -1386,80 +1853,150 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
                   )}
                 </button>
                 {cartCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={clear}
-                    title="Clear Bill"
-                    className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={holdCurrentBill}
+                      title="Hold / Park Bill"
+                      className="px-2 py-1 text-[11px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <PauseCircle className="w-3 h-3" /> Hold
+                    </button>
+                    <button
+                      type="button"
+                      onClick={clear}
+                      title="Clear Bill"
+                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </>
                 )}
               </div>
             </div>
 
+            {/* Order Type + Quick Kitchen Note */}
+            <div className="flex items-center gap-2">
+              <div className="flex items-center bg-white p-0.5 rounded-lg border border-slate-200 shrink-0">
+                {(
+                  [
+                    { id: "takeaway", label: "Takeaway" },
+                    { id: "dine_in", label: "Dine-In" },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setOrderType(t.id)}
+                    className={cn(
+                      "px-2 py-1 rounded-md text-[10.5px] font-extrabold transition-colors cursor-pointer",
+                      orderType === t.id
+                        ? "bg-[#2563EB] text-white"
+                        : "text-slate-600 hover:text-slate-900"
+                    )}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                maxLength={120}
+                placeholder="Kitchen note (e.g. Less sugar)..."
+                value={kitchenNote}
+                onChange={(e) => setKitchenNote(e.target.value)}
+                className="flex-1 min-w-0 px-2.5 py-1 text-[11px] bg-white rounded-lg border border-slate-200 focus:border-[#2563EB] outline-none font-medium"
+              />
+            </div>
+
             {showCustomerStrip && (
               <div className="space-y-2 pt-1">
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="relative">
-                    <Hash className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      placeholder="Table # (optional)"
-                      value={tableNumber}
-                      onChange={(e) => setTableNumber(e.target.value)}
-                      className="w-full pl-8 pr-2 py-1.5 text-xs bg-white rounded-lg border border-slate-200 focus:border-[#2563EB] outline-none font-medium"
-                    />
-                  </div>
-                  <input
-                    type="text"
-                    placeholder="Customer Name"
-                    value={customerName}
-                    onChange={(e) => {
-                      setCustomerName(e.target.value);
-                      if (selectedCustomer) {
+                {selectedCustomer ? (
+                  <div className="px-2.5 py-2 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-slate-900 truncate">
+                        {selectedCustomer.name}
+                      </p>
+                      <p className="text-[10.5px] font-semibold text-[#2563EB]">
+                        {selectedCustomer.phone} • ⭐ {selectedCustomer.points_balance} pts
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
                         setSelectedCustomer(null);
+                        setCustomerName("");
+                        setCustomerPhone("");
                         setRedeemPointsEnabled(false);
-                      }
-                    }}
-                    className="w-full px-2.5 py-1.5 text-xs bg-white rounded-lg border border-slate-200 focus:border-[#2563EB] outline-none font-medium"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <div className="relative">
-                    <Phone className="w-3.5 h-3.5 text-[#2563EB] absolute left-2.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      maxLength={10}
-                      placeholder="10-digit WhatsApp # (optional for e-bill & points)"
-                      value={customerPhone}
-                      onChange={(e) => {
-                        setCustomerPhone(sanitizeMobileInput(e.target.value));
-                        if (selectedCustomer) {
-                          setSelectedCustomer(null);
-                          setRedeemPointsEnabled(false);
-                        }
                       }}
-                      className={cn(
-                        "w-full pl-8 pr-7 py-1.5 text-xs bg-white rounded-lg border outline-none font-medium transition-colors",
-                        customerPhone.trim() && !phoneValidation.valid
-                          ? "border-rose-400 focus:border-rose-500 text-rose-700"
-                          : customerPhone.trim() && phoneValidation.valid
-                            ? "border-emerald-400 focus:border-emerald-500"
-                            : "border-slate-200 focus:border-[#2563EB]"
-                      )}
-                    />
-                    {customerPhone.trim() && phoneValidation.valid && (
-                      <Check className="w-3.5 h-3.5 text-emerald-600 absolute right-2.5 top-1/2 -translate-y-1/2" />
-                    )}
+                      aria-label="Clear selected customer"
+                      className="p-1 text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </div>
-                  {customerPhone.trim() && !phoneValidation.valid && (
-                    <p className="text-[10.5px] font-semibold text-rose-600 px-1">
-                      {phoneValidation.error}
-                    </p>
-                  )}
-                </div>
+                ) : (
+                  <>
+                    <div className="space-y-1">
+                      <div className="relative">
+                        <Phone className="w-3.5 h-3.5 text-[#2563EB] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="tel"
+                          inputMode="numeric"
+                          maxLength={10}
+                          placeholder="10-digit WhatsApp # (for points, e-bill & profile)"
+                          value={customerPhone}
+                          onChange={(e) => setCustomerPhone(sanitizeMobileInput(e.target.value))}
+                          className={cn(
+                            "w-full pl-8 pr-7 py-1.5 text-xs bg-white rounded-lg border outline-none font-medium transition-colors",
+                            customerPhone.trim() && !phoneValidation.valid
+                              ? "border-rose-400 focus:border-rose-500 text-rose-700"
+                              : customerPhone.trim() && phoneValidation.valid
+                                ? "border-emerald-400 focus:border-emerald-500"
+                                : "border-slate-200 focus:border-[#2563EB]"
+                          )}
+                        />
+                        {customerPhone.trim() && phoneValidation.valid && (
+                          <Check className="w-3.5 h-3.5 text-emerald-600 absolute right-2.5 top-1/2 -translate-y-1/2" />
+                        )}
+                      </div>
+                      {customerPhone.trim() && !phoneValidation.valid && (
+                        <p className="text-[10.5px] font-semibold text-rose-600 px-1">
+                          {phoneValidation.error}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className={cn("grid gap-2", orderType === "dine_in" ? "grid-cols-2" : "grid-cols-1")}>
+                      <input
+                        type="text"
+                        placeholder="Customer Name (or search)"
+                        value={customerName}
+                        onChange={(e) => setCustomerName(e.target.value)}
+                        className="w-full px-2.5 py-1.5 text-xs bg-white rounded-lg border border-slate-200 focus:border-[#2563EB] outline-none font-medium"
+                      />
+                      {orderType === "dine_in" && (
+                        <div className="relative">
+                          <Hash className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            placeholder="Table # (optional)"
+                            value={tableNumber}
+                            onChange={(e) => setTableNumber(e.target.value)}
+                            className="w-full pl-8 pr-2 py-1.5 text-xs bg-white rounded-lg border border-slate-200 focus:border-[#2563EB] outline-none font-medium"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {customerName.trim() && !customerPhone.trim() && (
+                      <p className="text-[10.5px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
+                        Walk-in name only — add 10-digit WhatsApp # to save profile &amp; earn points.
+                      </p>
+                    )}
+                  </>
+                )}
+
                 {customerSuggestions.length > 0 && (
                   <div className="rounded-xl border border-blue-200 bg-white divide-y divide-slate-100 shadow-sm overflow-hidden">
                     {customerSuggestions.slice(0, 4).map((m) => (
@@ -1817,15 +2354,25 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
             </div>
 
             <div className="p-5 space-y-4 text-xs overflow-y-auto">
-              <div className="flex justify-between items-center pb-2.5 border-b border-slate-100 text-slate-500 font-medium">
+              <div className="flex justify-between items-center pb-2.5 border-b border-slate-100 text-slate-500 font-medium gap-2 flex-wrap">
                 <span>
                   Customer:{" "}
                   <strong className="text-slate-900">{completedOrder.customerName}</strong>
+                  {completedOrder.orderType === "dine_in" && (
+                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
+                      Dine-In{completedOrder.tableNumber ? ` #${completedOrder.tableNumber}` : ""}
+                    </span>
+                  )}
                 </span>
                 <span className="px-2 py-0.5 rounded-md bg-blue-50 text-[#2563EB] font-black border border-blue-200">
                   {completedOrder.paymentMode}
                 </span>
               </div>
+              {completedOrder.notes && (
+                <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1 font-semibold">
+                  Note: {completedOrder.notes}
+                </p>
+              )}
 
               <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
                 {completedOrder.items.map((it, idx) => (
@@ -1855,12 +2402,35 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
                     </span>
                   </div>
                 )}
+                {(completedOrder.discountCents || 0) > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-bold">
+                    <span>Discount</span>
+                    <span className="tabular-nums">
+                      -{formatMoney(completedOrder.discountCents || 0, sym)}
+                    </span>
+                  </div>
+                )}
+                {completedOrder.paymentSplit && (
+                  <div className="flex justify-between text-[11px] text-slate-500">
+                    <span>Split Payment</span>
+                    <span className="tabular-nums">
+                      Cash {formatMoney(completedOrder.paymentSplit.cash_cents, sym)} + UPI{" "}
+                      {formatMoney(completedOrder.paymentSplit.upi_cents, sym)}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between items-baseline pt-2 border-t border-slate-200 text-sm font-black text-slate-900">
                   <span>Total Paid</span>
                   <span className="text-lg text-[#0F172A] tabular-nums">
                     {formatMoney(completedOrder.totalCents, sym)}
                   </span>
                 </div>
+                {(completedOrder.pointsEarned || 0) > 0 && (
+                  <div className="pt-1 text-[11px] font-extrabold text-[#2563EB] flex items-center justify-between">
+                    <span>Loyalty Points Earned</span>
+                    <span>+{completedOrder.pointsEarned} pts</span>
+                  </div>
+                )}
               </div>
 
               {/* WhatsApp Bill Card */}
@@ -1914,23 +2484,36 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
               </div>
 
               <div className="space-y-2 pt-1">
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => {
                       setInvoiceModalData(completedOrder);
                       setShowInvoiceModal(true);
                     }}
-                    className="py-2.5 px-3 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-extrabold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer text-xs"
+                    className="py-2.5 px-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-extrabold rounded-xl flex items-center justify-center gap-1 cursor-pointer text-xs"
                   >
-                    <Download className="w-3.5 h-3.5 text-[#2563EB]" /> PDF Invoice
+                    <Download className="w-3.5 h-3.5 text-[#2563EB]" /> PDF
                   </button>
                   <button
                     type="button"
-                    onClick={() => window.print()}
-                    className="py-2.5 px-3 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-extrabold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer text-xs"
+                    onClick={() => {
+                      setPrintMode("receipt");
+                      setTimeout(() => window.print(), 30);
+                    }}
+                    className="py-2.5 px-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-extrabold rounded-xl flex items-center justify-center gap-1 cursor-pointer text-xs"
                   >
-                    <Printer className="w-3.5 h-3.5 text-slate-600" /> Print Slip
+                    <Printer className="w-3.5 h-3.5 text-slate-600" /> Slip
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrintMode("kot");
+                      setTimeout(() => window.print(), 30);
+                    }}
+                    className="py-2.5 px-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-extrabold rounded-xl flex items-center justify-center gap-1 cursor-pointer text-xs"
+                  >
+                    <ChefHat className="w-3.5 h-3.5 text-amber-600" /> KOT
                   </button>
                 </div>
 
@@ -1965,14 +2548,15 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
                 {business?.name || "STORE"}
               </h2>
               <p className="text-[10px] text-slate-700 mt-0.5 font-medium">
-                TAX INVOICE / BILL RECEIPT
+                {printMode === "kot" ? "KITCHEN ORDER TICKET (KOT)" : "TAX INVOICE / BILL RECEIPT"}
               </p>
             </div>
 
             <div className="py-2 border-b border-dashed border-black text-[10px] space-y-0.5">
               {completedOrder.tokenNumber && (
                 <div className="text-center py-1 mb-1 border border-black font-black text-xs">
-                  TOKEN {formatTokenNumber(completedOrder.tokenNumber)}
+                  TOKEN {formatTokenNumber(completedOrder.tokenNumber)} •{" "}
+                  {completedOrder.orderType === "dine_in" ? "DINE-IN" : "TAKEAWAY"}
                 </div>
               )}
               <div className="flex justify-between">
@@ -1989,68 +2573,252 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
                   </span>
                 )}
               </div>
-              {completedOrder.customerPhone && <div>Phone: {completedOrder.customerPhone}</div>}
-            </div>
-
-            <div className="py-2 border-b border-dashed border-black">
-              <table className="w-full text-left text-[10px]">
-                <thead>
-                  <tr className="border-b border-black font-bold">
-                    <th className="py-1">Item</th>
-                    <th className="py-1 text-center">Qty</th>
-                    <th className="py-1 text-right">Rate</th>
-                    <th className="py-1 text-right">Amt</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-dotted divide-slate-300">
-                  {completedOrder.items.map((it, idx) => (
-                    <tr key={idx}>
-                      <td className="py-1 pr-1 font-medium leading-tight">{it.name}</td>
-                      <td className="py-1 text-center font-bold">{it.qty}</td>
-                      <td className="py-1 text-right">
-                        {formatMoney(it.price_cents, sym)}
-                      </td>
-                      <td className="py-1 text-right font-bold">
-                        {formatMoney(it.price_cents * it.qty, sym)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="py-2 border-b border-dashed border-black text-[10px] space-y-1">
-              <div className="flex justify-between">
-                <span>
-                  Subtotal ({completedOrder.items.reduce((s, i) => s + i.qty, 0)} items)
-                </span>
-                <span>{formatMoney(completedOrder.subtotalCents, sym)}</span>
-              </div>
-              {completedOrder.taxCents > 0 && (
-                <div className="flex justify-between">
-                  <span>GST (5%)</span>
-                  <span>{formatMoney(completedOrder.taxCents, sym)}</span>
-                </div>
+              {completedOrder.notes && (
+                <div className="font-bold pt-0.5">Note: {completedOrder.notes}</div>
               )}
-              <div className="flex justify-between items-baseline pt-1 border-t border-black text-xs font-black">
-                <span>NET TOTAL</span>
-                <span className="text-sm font-black">
-                  {formatMoney(completedOrder.totalCents, sym)}
-                </span>
-              </div>
-              <div className="flex justify-between text-[10px] pt-0.5 text-slate-700">
-                <span>Payment Mode:</span>
-                <span className="font-bold uppercase">{completedOrder.paymentMode}</span>
-              </div>
+              {printMode === "receipt" && completedOrder.customerPhone && (
+                <div>Phone: {completedOrder.customerPhone}</div>
+              )}
             </div>
+
+            {printMode === "kot" ? (
+              <div className="py-2 border-b border-dashed border-black text-xs space-y-1">
+                {completedOrder.items.map((it, idx) => (
+                  <div key={idx} className="flex justify-between font-bold">
+                    <span>{it.name}</span>
+                    <span>x{it.qty}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <>
+                <div className="py-2 border-b border-dashed border-black">
+                  <table className="w-full text-left text-[10px]">
+                    <thead>
+                      <tr className="border-b border-black font-bold">
+                        <th className="py-1">Item</th>
+                        <th className="py-1 text-center">Qty</th>
+                        <th className="py-1 text-right">Rate</th>
+                        <th className="py-1 text-right">Amt</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-dotted divide-slate-300">
+                      {completedOrder.items.map((it, idx) => (
+                        <tr key={idx}>
+                          <td className="py-1 pr-1 font-medium leading-tight">{it.name}</td>
+                          <td className="py-1 text-center font-bold">{it.qty}</td>
+                          <td className="py-1 text-right">
+                            {formatMoney(it.price_cents, sym)}
+                          </td>
+                          <td className="py-1 text-right font-bold">
+                            {formatMoney(it.price_cents * it.qty, sym)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="py-2 border-b border-dashed border-black text-[10px] space-y-1">
+                  <div className="flex justify-between">
+                    <span>
+                      Subtotal ({completedOrder.items.reduce((s, i) => s + i.qty, 0)} items)
+                    </span>
+                    <span>{formatMoney(completedOrder.subtotalCents, sym)}</span>
+                  </div>
+                  {completedOrder.taxCents > 0 && (
+                    <div className="flex justify-between">
+                      <span>GST (5%)</span>
+                      <span>{formatMoney(completedOrder.taxCents, sym)}</span>
+                    </div>
+                  )}
+                  {(completedOrder.discountCents || 0) > 0 && (
+                    <div className="flex justify-between font-bold">
+                      <span>Discount</span>
+                      <span>-{formatMoney(completedOrder.discountCents || 0, sym)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between items-baseline pt-1 border-t border-black text-xs font-black">
+                    <span>NET TOTAL</span>
+                    <span className="text-sm font-black">
+                      {formatMoney(completedOrder.totalCents, sym)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[10px] pt-0.5 text-slate-700">
+                    <span>Payment Mode:</span>
+                    <span className="font-bold uppercase">
+                      {completedOrder.paymentMode}
+                      {completedOrder.paymentSplit
+                        ? ` (Cash ${formatMoney(completedOrder.paymentSplit.cash_cents, sym)} + UPI ${formatMoney(completedOrder.paymentSplit.upi_cents, sym)})`
+                        : ""}
+                    </span>
+                  </div>
+                  {(completedOrder.pointsEarned || 0) > 0 && (
+                    <div className="flex justify-between text-[10px] font-bold">
+                      <span>Points Earned:</span>
+                      <span>+{completedOrder.pointsEarned} pts</span>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
 
             <div className="pt-2 text-center text-[9px] text-slate-700 space-y-1">
-              {completedOrder.tableNumber && (
-                <div className="py-1 px-3 border border-black inline-block rounded font-bold text-xs my-1">
-                  TOKEN #{completedOrder.tableNumber}
-                </div>
+              <p className="font-semibold">
+                {printMode === "kot" ? "--- END OF KOT ---" : "Thank you for your visit!"}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* 8. RECENT BILLS SLIDE-OVER & ADMIN VOID MODAL            */}
+      {/* ======================================================== */}
+      {showRecentDrawer && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs"
+          onClick={() => setShowRecentDrawer(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col"
+          >
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <History className="w-4 h-4 text-[#2563EB]" />
+                <h3 className="text-sm font-black text-slate-900">Recent Counter Bills</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRecentDrawer(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+              {recentLoading ? (
+                <p className="text-xs text-slate-500 text-center py-8">Loading recent bills...</p>
+              ) : recentOrders.length === 0 ? (
+                <p className="text-xs text-slate-500 text-center py-8">No bills recorded on this device yet.</p>
+              ) : (
+                recentOrders.map((ord) => {
+                  const cancelled = isOrderCancelled(ord.status);
+                  return (
+                    <div
+                      key={ord.id}
+                      className={cn(
+                        "p-3 rounded-2xl border space-y-2",
+                        cancelled
+                          ? "bg-rose-50/40 border-rose-200"
+                          : "bg-slate-50 border-slate-200"
+                      )}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {ord.token_number && (
+                              <span className="px-1.5 py-0.5 rounded bg-slate-900 text-white text-[10px] font-black">
+                                {formatTokenNumber(ord.token_number)}
+                              </span>
+                            )}
+                            <span className="text-xs font-black text-slate-900">
+                              #{ord.order_number || ord.id.slice(0, 8).toUpperCase()}
+                            </span>
+                            {cancelled && (
+                              <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-black">
+                                VOIDED
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                            {ord.customer_name || "Walk-in Customer"} •{" "}
+                            {new Date(ord.created_at).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </p>
+                        </div>
+                        <span
+                          className={cn(
+                            "text-sm font-black tabular-nums",
+                            cancelled ? "line-through text-rose-600" : "text-slate-900"
+                          )}
+                        >
+                          {formatMoney(ord.total_cents, sym)}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleReprintRecent(ord)}
+                          className="flex-1 py-1.5 px-2.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-extrabold text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <Printer className="w-3 h-3" /> Reprint / WhatsApp
+                        </button>
+                        {isAdmin && !cancelled && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVoidTarget(ord);
+                              setVoidReason("");
+                            }}
+                            className="py-1.5 px-2.5 rounded-lg bg-rose-50 border border-rose-200 hover:bg-rose-100 text-[11px] font-extrabold text-rose-700 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Ban className="w-3 h-3" /> Void
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
               )}
-              <p className="font-semibold">Thank you for your visit!</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {voidTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          onClick={() => setVoidTarget(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl w-full max-w-sm p-5 space-y-3 shadow-2xl border border-slate-200"
+          >
+            <h3 className="text-sm font-black text-slate-900">
+              Void Bill #{voidTarget.order_number || voidTarget.id.slice(0, 8).toUpperCase()}?
+            </h3>
+            <p className="text-xs text-slate-500">
+              This marks the bill cancelled, restores deducted stock/recipes, and reverses any loyalty points.
+            </p>
+            <input
+              type="text"
+              placeholder="Reason (e.g. Wrong item / customer cancelled)"
+              value={voidReason}
+              onChange={(e) => setVoidReason(e.target.value)}
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:border-rose-500 outline-none font-medium"
+            />
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setVoidTarget(null)}
+                className="flex-1 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-extrabold cursor-pointer"
+              >
+                Keep Bill
+              </button>
+              <button
+                type="button"
+                disabled={isVoiding}
+                onClick={() => void handleVoidRecentOrder()}
+                className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-60"
+              >
+                {isVoiding ? "Voiding..." : "Confirm Void"}
+              </button>
             </div>
           </div>
         </div>

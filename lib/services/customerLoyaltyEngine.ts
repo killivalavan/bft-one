@@ -6,6 +6,7 @@ export interface LoyaltyConfig {
   rupees_per_point: number; // default 10 => 1 pt per ₹10 spent
   rupee_value_per_point: number; // default 1 => 1 pt = ₹1 discount
   min_redeem_points: number; // default 10
+  max_staff_discount_pct?: number; // default 10%
 }
 
 export const DEFAULT_LOYALTY_CONFIG: LoyaltyConfig = {
@@ -14,6 +15,7 @@ export const DEFAULT_LOYALTY_CONFIG: LoyaltyConfig = {
   rupees_per_point: 10,
   rupee_value_per_point: 1,
   min_redeem_points: 10,
+  max_staff_discount_pct: 10,
 };
 
 export interface CustomerProfileRecord {
@@ -162,6 +164,7 @@ export function normalizeLoyaltyConfig(raw: unknown): LoyaltyConfig {
   const rpp = Number(obj.rupees_per_point);
   const rvpp = Number(obj.rupee_value_per_point);
   const minRedeem = Number(obj.min_redeem_points);
+  const maxStaffDisc = Number(obj.max_staff_discount_pct);
   return {
     enabled: obj.enabled !== undefined ? Boolean(obj.enabled) : DEFAULT_LOYALTY_CONFIG.enabled,
     auto_earn: obj.auto_earn !== undefined ? Boolean(obj.auto_earn) : DEFAULT_LOYALTY_CONFIG.auto_earn,
@@ -170,6 +173,10 @@ export function normalizeLoyaltyConfig(raw: unknown): LoyaltyConfig {
       Number.isFinite(rvpp) && rvpp > 0 ? Math.min(1000, rvpp) : DEFAULT_LOYALTY_CONFIG.rupee_value_per_point,
     min_redeem_points:
       Number.isFinite(minRedeem) && minRedeem >= 0 ? Math.floor(minRedeem) : DEFAULT_LOYALTY_CONFIG.min_redeem_points,
+    max_staff_discount_pct:
+      Number.isFinite(maxStaffDisc) && maxStaffDisc >= 0 && maxStaffDisc <= 100
+        ? Math.round(maxStaffDisc)
+        : 10,
   };
 }
 
@@ -245,7 +252,8 @@ export function aggregateCustomerMetrics(params: {
   }
 
   for (const ord of orders) {
-    if (String(ord.status || "").toLowerCase() === "cancelled") continue;
+    const st = String(ord.status || "").trim().toLowerCase();
+    if (st === "cancelled" || st === "canceled") continue;
     const normPhone = normalizeCustomerPhone(ord.customer_phone);
     const cleanName = String(ord.customer_name || "").trim();
     const isGenericGuest =

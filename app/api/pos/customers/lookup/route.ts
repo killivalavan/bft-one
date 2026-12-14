@@ -103,7 +103,14 @@ export async function POST(req: Request) {
     }
     const normPhone = phoneCheck.normalized;
     const cleanName = String(body.customer_name || "").trim().slice(0, 120);
+    const isGenericCustomer =
+      !cleanName ||
+      cleanName.toLowerCase() === "walk-in guest" ||
+      cleanName.toLowerCase() === "walk-in customer" ||
+      cleanName.toLowerCase() === "guest";
     const orderId = String(body.order_id || "").trim();
+    const orderNumber = String(body.order_number || "").trim();
+    const displayOrderRef = orderNumber || (orderId ? `ORD-${orderId.slice(0, 8).toUpperCase()}` : "");
     const totalCents = Math.max(0, Math.round(Number(body.total_cents) || 0));
     const redeemedPointsReq = Math.max(0, Math.floor(Number(body.points_redeemed) || 0));
 
@@ -138,7 +145,7 @@ export async function POST(req: Request) {
           business_id: businessId,
           channel: "pos",
           phone: normPhone,
-          name: cleanName && cleanName.toLowerCase() !== "walk-in guest"
+          name: !isGenericCustomer
             ? cleanName
             : `Customer ${normPhone.slice(-4)}`,
           updated_at: nowIso,
@@ -151,7 +158,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, skipped: true, points_earned: 0, points_redeemed: 0 });
       }
       customer = inserted as Record<string, unknown> | null;
-    } else if (cleanName && cleanName.toLowerCase() !== "walk-in guest" && customer.name !== cleanName) {
+    } else if (!isGenericCustomer && customer.name !== cleanName) {
       await adminSupa
         .from("pos_customers")
         .update({ name: cleanName, updated_at: nowIso })
@@ -184,7 +191,7 @@ export async function POST(req: Request) {
           points_delta: -safeRedeem,
           balance_after: nextBal,
           bill_amount: Math.round((totalCents / 100) * 100) / 100,
-          note: orderId ? `Redeemed on Bill #ORD-${orderId.slice(0, 8).toUpperCase()}` : "Redeemed at POS",
+          note: displayOrderRef ? `Redeemed on Bill #${displayOrderRef}` : "Redeemed at POS",
           created_by: caller.id,
         });
         if (!redErr) {
@@ -209,7 +216,7 @@ export async function POST(req: Request) {
         points_delta: earned,
         balance_after: nextBal,
         bill_amount: Math.round(billRupees * 100) / 100,
-        note: orderId ? `Earned on Bill #ORD-${orderId.slice(0, 8).toUpperCase()}` : "Earned on POS bill",
+        note: displayOrderRef ? `Earned on Bill #${displayOrderRef}` : "Earned on POS bill",
         created_by: caller.id,
       });
       if (!earnErr) {

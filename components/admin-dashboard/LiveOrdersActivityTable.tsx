@@ -69,7 +69,7 @@ export function LiveOrdersActivityTable({
         if (statusFilter === "COMPLETED" && orderStatus !== "COMPLETED" && orderStatus !== "DELIVERED") {
           return false;
         }
-        if (statusFilter === "CANCELLED" && orderStatus !== "CANCELLED") {
+        if (statusFilter === "CANCELLED" && orderStatus !== "CANCELLED" && orderStatus !== "CANCELED") {
           return false;
         }
       }

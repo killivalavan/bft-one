@@ -315,3 +315,73 @@ export async function applyChannelInventorySaleDeduction(params: {
     console.warn(`[channelInventory] non-blocking ${channel} deduction skipped:`, err);
   }
 }
+
+/**
+ * Restores channel inventory (recipe ingredients or ready stock) when an order
+ * is voided/cancelled, ONLY when the channel's inventory toggle is ON.
+ */
+export async function applyChannelInventoryVoidRestock(params: {
+  supa: any;
+  businessId: string;
+  channel: InventoryChannel;
+  items: SaleLineInput[];
+  idempotencyKey?: string | null;
+}): Promise<number> {
+  const { supa, businessId, channel, items, idempotencyKey } = params;
+  if (!businessId || !Array.isArray(items) || items.length === 0) return 0;
+
+  if (idempotencyKey) {
+    const cacheKey = `${businessId}:${channel}:void:${idempotencyKey}`;
+    if (recentDeductionKeys.has(cacheKey)) return 0;
+    recentDeductionKeys.set(cacheKey, Date.now());
+  }
+
+  try {
+    const snapshot = await loadChannelInventorySnapshot(supa, businessId, channel, true);
+    if (!snapshot.enabled) return 0;
+
+    const products = await loadChannelProductsForInventory(
+      supa,
+      businessId,
+      channel,
+      snapshot.enabledModules
+    );
+
+    // Compute exact un-clamped BOM/ready-stock usage by simulating ample stock
+    const probeMaterials = snapshot.materials.map((m) => ({
+      ...m,
+      current_stock: 1_000_000_000,
+    }));
+    const { deductedByMaterialId } = computeSaleStockDeductions({
+      materials: probeMaterials,
+      recipes: snapshot.recipes,
+      products,
+      items,
+    });
+
+    const changedIds = Object.keys(deductedByMaterialId);
+    if (changedIds.length === 0) return 0;
+
+    const updatedMaterials = snapshot.materials.map((m) => {
+      const addBack = deductedByMaterialId[m.id] || 0;
+      if (addBack <= 0) return m;
+      return {
+        ...m,
+        current_stock: Math.round((m.current_stock + addBack) * 10000) / 10000,
+      };
+    });
+
+    await persistUpdatedMaterials({
+      supa,
+      businessId,
+      channel,
+      snapshot,
+      updatedMaterials,
+      changedIds,
+    });
+    return changedIds.length;
+  } catch (err) {
+    console.warn(`[channelInventory] non-blocking ${channel} void restock skipped:`, err);
+    return 0;
+  }
+}

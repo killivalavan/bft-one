@@ -41,7 +41,7 @@ import {
   Award,
 } from "lucide-react";
 
-type FilterMode = "all" | "vip" | "points" | "recent" | "inactive";
+type FilterMode = "all" | "vip" | "points" | "walkin" | "recent" | "inactive";
 type SortMode = "recent" | "spend" | "visits" | "points";
 
 function formatShortDateTime(iso: string | null | undefined): { date: string; time: string } {
@@ -93,12 +93,13 @@ export default function PosCustomersDirectoryPage() {
   const kpis = useMemo(() => {
     const total = customers.length;
     const vipCount = customers.filter((c) => c.visit_count >= 3).length;
+    const walkinCount = customers.filter((c) => Boolean(c.is_derived_only && !c.phone)).length;
     const totalPoints = customers.reduce((s, c) => s + (c.points_balance || 0), 0);
     const topCustomer =
       customers.length > 0
         ? [...customers].sort((a, b) => b.total_spend - a.total_spend)[0]
         : null;
-    return { total, vipCount, totalPoints, topCustomer };
+    return { total, vipCount, walkinCount, totalPoints, topCustomer };
   }, [customers]);
 
   const filteredCustomers = useMemo(() => {
@@ -106,6 +107,7 @@ export default function PosCustomersDirectoryPage() {
     const list = customers.filter((c) => {
       if (filterMode === "vip" && c.visit_count < 3) return false;
       if (filterMode === "points" && (c.points_balance || 0) <= 0) return false;
+      if (filterMode === "walkin" && !(c.is_derived_only && !c.phone)) return false;
       if (filterMode === "recent") {
         const ts = c.last_visit_at ? Date.parse(c.last_visit_at) : 0;
         if (!ts || nowMs - ts > 7 * 86400000) return false;
@@ -173,6 +175,10 @@ export default function PosCustomersDirectoryPage() {
         phone: phoneCheck.normalized,
         email: formEmail.trim(),
         notes: formNotes.trim(),
+        backfill_name:
+          editingCustomer?.is_derived_only && !editingCustomer.phone
+            ? editingCustomer.name
+            : undefined,
       });
       toast({
         title: editingCustomer ? "Customer Updated" : "Customer Added",
@@ -420,6 +426,7 @@ export default function PosCustomersDirectoryPage() {
               { id: "all", label: `All (${customers.length})` },
               { id: "vip", label: `VIP / Repeat (${kpis.vipCount})` },
               { id: "points", label: "Has Points" },
+              { id: "walkin", label: `Walk-ins (${kpis.walkinCount})` },
               { id: "recent", label: "Last 7 Days" },
               { id: "inactive", label: "Inactive 30d+" },
             ] as const
@@ -476,8 +483,19 @@ export default function PosCustomersDirectoryPage() {
                           <Sparkles size={12} className="text-amber-500 shrink-0" />
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-500 font-semibold flex items-center gap-1">
-                        <Phone size={10} /> {c.phone || "No mobile"}
+                      <p className="text-[11px] text-slate-500 font-semibold flex items-center gap-1.5 flex-wrap">
+                        <span className="inline-flex items-center gap-1">
+                          <Phone size={10} /> {c.phone || "No mobile"}
+                        </span>
+                        {c.is_derived_only && !c.phone && (
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(c)}
+                            className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-extrabold cursor-pointer"
+                          >
+                            + Add Phone
+                          </button>
+                        )}
                       </p>
                     </div>
                   </div>
@@ -578,9 +596,20 @@ export default function PosCustomersDirectoryPage() {
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] text-slate-500 font-medium">
-                            {c.phone || "No mobile"}
-                          </p>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className="text-[11px] text-slate-500 font-medium">
+                              {c.phone || "Walk-in · No Phone"}
+                            </p>
+                            {c.is_derived_only && !c.phone && (
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(c)}
+                                className="px-1.5 py-0.5 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-extrabold cursor-pointer"
+                              >
+                                + Add Phone
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </td>

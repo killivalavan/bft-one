@@ -163,6 +163,7 @@ export function useCustomerDirectoryMutations(
       email?: string;
       notes?: string;
       tags?: string[];
+      backfill_name?: string;
     }) => {
       const headers = await getAuthHeaders();
       const res = await fetch("/api/pos/customers", {

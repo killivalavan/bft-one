@@ -6,6 +6,7 @@
 
 import { supabaseClient } from "@/lib/supabaseClient";
 import { getAuthHeaders, getLocalUserId } from "@/lib/auth/clientAuth";
+import { extractMissingColumnFromPgrstError } from "@/lib/services/posOrderIntegrity";
 import {
   STORES,
   SyncQueueItem,
@@ -226,6 +227,7 @@ const TABLE_PRIORITY: Record<string, number> = {
   purchase_orders: 40,
   purchase_order_items: 45,
   orders: 50,
+  pos_order_complete: 50,
   b2c_deliveries: 52,
   order_items: 55,
   b2c_payments: 56,
@@ -465,52 +467,22 @@ async function executeCloudMutation(
           payload.user_id = sessionUserId;
         }
 
-        let { error } = await supabaseClient
-          .from("orders")
-          .upsert(payload, { onConflict: "id" });
-
-        if (error) {
-          // If error is due to optional columns not yet added to live DB (e.g. discount_cents, token_number, order_number),
-          // first retry without those optional columns so customer_name/customer_phone/payment_mode are preserved
-          if (
-            error.code === "PGRST204" ||
-            error.message?.includes("column") ||
-            error.message?.includes("schema cache")
-          ) {
-            console.warn("[SyncEngine] Retrying orders upsert without optional columns:", error.message);
-            const {
-              discount_cents: _omitDiscount,
-              token_number: _omitToken,
-              order_number: _omitOrderNum,
-              ...withoutOptional
-            } = payload;
-            void _omitDiscount;
-            void _omitToken;
-            void _omitOrderNum;
-            const { error: retryErr } = await supabaseClient
-              .from("orders")
-              .upsert(withoutOptional, { onConflict: "id" });
-
-            if (retryErr) {
-              console.warn("[SyncEngine] Retrying orders upsert with core schema:", retryErr.message);
-              const corePayload: any = {
-                id: payload.id,
-                total_cents: payload.total_cents ?? 0,
-                status: payload.status || "completed",
-                business_id: activeTenantId,
-              };
-              if (payload.user_id) corePayload.user_id = payload.user_id;
-              if (payload.created_at) corePayload.created_at = payload.created_at;
-
-              const { error: coreErr } = await supabaseClient
-                .from("orders")
-                .upsert(corePayload, { onConflict: "id" });
-              if (coreErr) throw coreErr;
-            }
-          } else {
-            throw error;
+        const upsertPayload: Record<string, unknown> = { ...payload };
+        const PROTECTED = new Set(["id", "business_id", "total_cents", "status"]);
+        let lastErr: { code?: string; message?: string } | null = null;
+        for (let attempt = 0; attempt < 12; attempt++) {
+          const res = await supabaseClient
+            .from("orders")
+            .upsert(upsertPayload, { onConflict: "id" });
+          lastErr = res.error;
+          if (!lastErr) break;
+          const missingCol = extractMissingColumnFromPgrstError(lastErr);
+          if (!missingCol || PROTECTED.has(missingCol) || !(missingCol in upsertPayload)) {
+            break;
           }
+          delete upsertPayload[missingCol];
         }
+        if (lastErr) throw lastErr;
       } else if (action === "DELETE") {
         const { error } = await supabaseClient.from("orders").delete().eq("id", payload.id).eq("business_id", activeTenantId);
         if (error) throw error;
@@ -557,6 +529,20 @@ async function executeCloudMutation(
       if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
         throw new Error(errJson.error || "Stock adjust sync failed");
+      }
+      break;
+    }
+
+    case "pos_order_complete": {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/pos/orders/complete", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ ...payload, business_id: activeTenantId }),
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.error || "POS order sync failed");
       }
       break;
     }
