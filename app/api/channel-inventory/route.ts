@@ -48,10 +48,8 @@ export async function GET(req: Request) {
       enabled: snapshot.enabled,
       source: snapshot.source,
       materials: isAdmin ? snapshot.materials : redactMaterials(snapshot.materials),
-      recipes: snapshot.recipes,
-      wasteLogs: isAdmin
-        ? snapshot.wasteLogs
-        : snapshot.wasteLogs.map((w) => redactCost(w)),
+      recipes: isAdmin ? snapshot.recipes : snapshot.recipes.map((r) => redactCost(r)),
+      wasteLogs: isAdmin ? snapshot.wasteLogs : [],
     });
   } catch (err: any) {
     console.error("GET /api/channel-inventory error:", err);

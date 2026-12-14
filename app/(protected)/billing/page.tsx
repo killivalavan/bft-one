@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo, useRef, useCallback } from "react";
+import { useEffect, useState, useMemo, useRef, useCallback, useDeferredValue } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -138,6 +138,21 @@ function formatMoney(cents: number, sym = "₹"): string {
   return Number.isInteger(rupees) ? `${sym}${rupees}` : `${sym}${rupees.toFixed(2)}`;
 }
 
+function getCategoryAccentClass(categoryName?: string | null): string {
+  const s = String(categoryName || "").toLowerCase();
+  if (s.includes("green")) return "bg-emerald-400";
+  if (s.includes("lassi") || s.includes("shake")) return "bg-violet-400";
+  if (s.includes("summer") || s.includes("cooler") || s.includes("drink") || s.includes("juice")) {
+    return "bg-sky-400";
+  }
+  if (s.includes("coffee")) return "bg-orange-400";
+  if (s.includes("snack") || s.includes("cake") || s.includes("bakery")) return "bg-rose-400";
+  if (s.includes("tea") || s.includes("bft") || s.includes("chai") || s.includes("special")) {
+    return "bg-amber-400";
+  }
+  return "bg-blue-400";
+}
+
 function RetailBillingView() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -161,9 +176,13 @@ function RetailBillingView() {
   // Instant IndexedDB warm-start state
   const [localCategories, setLocalCategories] = useState<Category[]>([]);
   const [localProducts, setLocalProducts] = useState<Product[]>([]);
-  const [activeCat, setActiveCat] = useState<string>("cat-all");
+  const [activeCat, setActiveCat] = useState<string>("cat-recent");
   const [searchQuery, setSearchQuery] = useState("");
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [viewMode, setViewMode] = useState<"grid" | "compact">("grid");
+  const [recentSoldIds, setRecentSoldIds] = useState<string[]>([]);
+  const [visibleMenuCount, setVisibleMenuCount] = useState(40);
+  const menuLoadMoreRef = useRef<HTMLDivElement>(null);
 
   // Cart store
   const items = useCart((s) => s.items);
@@ -283,18 +302,29 @@ function RetailBillingView() {
           icon_emoji: c.icon_emoji || "☕",
         }))
         : localCategories;
-    return [{ id: "cat-all", name: "All", icon_emoji: "✨" }, ...source];
-  }, [cloudCatalog, localCategories]);
+    const populatedIds = new Set(
+      products.map((p) => p.category_id).filter((id): id is string => Boolean(id))
+    );
+    const nonEmptySource = source.filter((c) => populatedIds.has(c.id));
+    return [
+      { id: "cat-recent", name: "Recent", icon_emoji: "🕒" },
+      { id: "cat-all", name: "All", icon_emoji: "✨" },
+      ...nonEmptySource,
+    ];
+  }, [cloudCatalog, localCategories, products]);
 
   const categoryById = useMemo(
     () => new Map(categories.map((c) => [c.id, c])),
     [categories]
   );
 
-  // Live stock badges (only computed when Cafe POS Inventory is ON)
-  const stockBadgeByProductId = useMemo(() => {
-    const map = new Map<string, { status: "ok" | "low" | "out"; label: string }>();
-    if (!isPosInventoryOn || !posInvData?.enabled) return map;
+  // Live stock badges & available unit caps (only computed when Cafe POS Inventory is ON)
+  const { stockBadgeByProductId, availableStockByProductId } = useMemo(() => {
+    const badges = new Map<string, { status: "ok" | "low" | "out"; label: string }>();
+    const caps = new Map<string, number>();
+    if (!isPosInventoryOn || !posInvData?.enabled) {
+      return { stockBadgeByProductId: badges, availableStockByProductId: caps };
+    }
     const materials = posInvData.materials || [];
     const recipes = posInvData.recipes || [];
     for (const p of products) {
@@ -305,20 +335,93 @@ function RetailBillingView() {
         recipes,
       });
       if (m.trackingMode === "none" || m.availableUnits === null) continue;
+      caps.set(p.id, Math.max(0, Math.floor(m.availableUnits)));
       if (m.stockStatus === "out") {
-        map.set(p.id, { status: "out", label: "Out" });
+        badges.set(p.id, { status: "out", label: "Out" });
       } else if (m.stockStatus === "low") {
-        map.set(p.id, { status: "low", label: `Low: ${m.availableUnits}` });
+        badges.set(p.id, { status: "low", label: `Low: ${m.availableUnits}` });
       }
     }
-    return map;
+    return { stockBadgeByProductId: badges, availableStockByProductId: caps };
   }, [isPosInventoryOn, posInvData, products]);
 
-  // Filtered menu items
+  // Seed recently sold product IDs from localStorage + IndexedDB order history
+  useEffect(() => {
+    let active = true;
+    if (!bizId || bizId === "default") return;
+    const storageKey = `bftone_pos_recent_sold_${bizId}`;
+    try {
+      const saved = window.localStorage.getItem(storageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setRecentSoldIds(parsed.map(String).slice(0, 24));
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    (async () => {
+      try {
+        const [orders, orderItems] = await Promise.all([
+          getItemsByTenant<LocalOrder>(STORES.orders, bizId),
+          getItemsByTenant<LocalOrderItem>(STORES.order_items, bizId),
+        ]);
+        if (!active || orders.length === 0) return;
+        const orderTimeById = new Map<string, string>();
+        for (const o of orders) {
+          if (!isOrderCancelled(o.status)) orderTimeById.set(o.id, o.created_at || "");
+        }
+        const sortedItems = [...orderItems]
+          .filter((it) => orderTimeById.has(it.order_id))
+          .sort((a, b) =>
+            (orderTimeById.get(b.order_id) || "").localeCompare(
+              orderTimeById.get(a.order_id) || ""
+            )
+          );
+        const ids: string[] = [];
+        const seen = new Set<string>();
+        for (const it of sortedItems) {
+          if (!it.product_id || seen.has(it.product_id)) continue;
+          seen.add(it.product_id);
+          ids.push(it.product_id);
+          if (ids.length >= 24) break;
+        }
+        if (active && ids.length > 0) {
+          setRecentSoldIds((prev) => {
+            const merged = Array.from(new Set([...prev, ...ids])).slice(0, 24);
+            try {
+              window.localStorage.setItem(storageKey, JSON.stringify(merged));
+            } catch {}
+            return merged;
+          });
+        }
+      } catch {
+        // Best-effort IndexedDB seed
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [bizId]);
+
+  const recentSoldProducts = useMemo(() => {
+    if (recentSoldIds.length === 0) return [];
+    const byId = new Map(products.map((p) => [p.id, p]));
+    return recentSoldIds
+      .map((id) => byId.get(id))
+      .filter((p): p is Product => Boolean(p));
+  }, [products, recentSoldIds]);
+
+  // Filtered menu items (uses deferredSearchQuery for smooth typing on large menus)
   const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return products.filter((p) => {
-      if (activeCat !== "cat-all" && p.category_id !== activeCat) return false;
+    const q = deferredSearchQuery.trim().toLowerCase();
+    const baseList = activeCat === "cat-recent" ? recentSoldProducts : products;
+    return baseList.filter((p) => {
+      if (activeCat !== "cat-all" && activeCat !== "cat-recent" && p.category_id !== activeCat) {
+        return false;
+      }
       if (q) {
         return (
           p.name.toLowerCase().includes(q) ||
@@ -328,7 +431,35 @@ function RetailBillingView() {
       }
       return true;
     });
-  }, [products, activeCat, searchQuery]);
+  }, [products, recentSoldProducts, activeCat, deferredSearchQuery]);
+
+  // Progressive lazy-render window (40 items at a time)
+  const filterResetKey = `${activeCat}|${deferredSearchQuery}`;
+  const [lastFilterResetKey, setLastFilterResetKey] = useState(filterResetKey);
+  if (filterResetKey !== lastFilterResetKey) {
+    setLastFilterResetKey(filterResetKey);
+    setVisibleMenuCount(40);
+  }
+
+  const visibleProducts = useMemo(
+    () => filteredProducts.slice(0, visibleMenuCount),
+    [filteredProducts, visibleMenuCount]
+  );
+
+  useEffect(() => {
+    const el = menuLoadMoreRef.current;
+    if (!el || visibleMenuCount >= filteredProducts.length) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleMenuCount((c) => Math.min(filteredProducts.length, c + 40));
+        }
+      },
+      { rootMargin: "240px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visibleMenuCount, filteredProducts.length]);
 
   // Cart totals + loyalty points lookup & redemption
   const lookupQuery =
@@ -404,9 +535,10 @@ function RetailBillingView() {
     () => validateIndianMobile(modalPhone, { required: false }),
     [modalPhone]
   );
-  const estimatedPointsEarned = phoneValidation.valid && phoneValidation.normalized
-    ? computeEarnedPoints(finalTotalCents / 100, loyaltyConfig)
-    : 0;
+  const estimatedPointsEarned =
+    isAdmin && phoneValidation.valid && phoneValidation.normalized
+      ? computeEarnedPoints(finalTotalCents / 100, loyaltyConfig)
+      : 0;
 
   // Load held bills when store changes
   useEffect(() => {
@@ -622,9 +754,29 @@ function RetailBillingView() {
     };
   }, [showQrModal, business?.upi_id, business?.name, finalTotalCents]);
 
+  const safeIncrementItem = useCallback(
+    (item: CartItem) => {
+      const maxAvail = availableStockByProductId.get(item.product_id);
+      const currentQty = items[item.product_id]?.qty || 0;
+      if (maxAvail !== undefined && currentQty >= maxAvail) {
+        toast({
+          title: maxAvail <= 0 ? "Out of Stock" : "Stock Limit Reached",
+          description:
+            maxAvail <= 0
+              ? `${item.name} is currently out of stock.`
+              : `Only ${maxAvail} ${item.name} available in stock.`,
+          variant: "error",
+        });
+        return;
+      }
+      increment(item);
+    },
+    [availableStockByProductId, increment, items, toast]
+  );
+
   const addProductToCart = useCallback(
     (p: Product) => {
-      increment({
+      safeIncrementItem({
         product_id: p.id,
         name: p.name,
         price_cents: p.price_cents,
@@ -633,7 +785,7 @@ function RetailBillingView() {
         unit_label: p.unit_label,
       });
     },
-    [increment]
+    [safeIncrementItem]
   );
 
   // Submit and Complete Order (Offline-first + idempotent stock deduction)
@@ -645,6 +797,21 @@ function RetailBillingView() {
         variant: "error",
       });
       return;
+    }
+
+    for (const item of cartList) {
+      const maxAvail = availableStockByProductId.get(item.product_id);
+      if (maxAvail !== undefined && item.qty > maxAvail) {
+        toast({
+          title: "Insufficient Stock",
+          description:
+            maxAvail <= 0
+              ? `${item.name} is out of stock. Remove it to continue.`
+              : `Only ${maxAvail} ${item.name} available in stock (cart has ${item.qty}).`,
+          variant: "error",
+        });
+        return;
+      }
     }
 
     if (!phoneValidation.valid) {
@@ -815,6 +982,16 @@ function RetailBillingView() {
       await putItem<LocalOrder>(STORES.orders, orderPayload);
       await bulkPutItems<LocalOrderItem>(STORES.order_items, rows);
 
+      // Update Recently Sold chip immediately
+      const soldNowIds = cartList.map((i) => i.product_id);
+      setRecentSoldIds((prev) => {
+        const next = Array.from(new Set([...soldNowIds, ...prev])).slice(0, 24);
+        try {
+          window.localStorage.setItem(`bftone_pos_recent_sold_${activeBizId}`, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+
       // 2. If offline or server unreachable, queue atomic replay via syncEngine
       if (!completedOnline) {
         await enqueueSyncOperation({
@@ -894,6 +1071,7 @@ function RetailBillingView() {
   }, [
     applyGst,
     appliedRedeem.pointsUsed,
+    availableStockByProductId,
     business?.id,
     cartList,
     clear,
@@ -968,7 +1146,7 @@ function RetailBillingView() {
         ? ` (Cash ${formatMoney(order.paymentSplit.cash_cents, sym)} + UPI ${formatMoney(order.paymentSplit.upi_cents, sym)})`
         : "";
     const pointsLine =
-      (order.pointsEarned || 0) > 0
+      isAdmin && (order.pointsEarned || 0) > 0
         ? `\n⭐ *Loyalty Points Earned:* +${order.pointsEarned} pts`
         : "";
 
@@ -1221,7 +1399,7 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
 
       {/* Totals Box */}
       <div className="bg-white px-3 py-2.5 rounded-xl border border-slate-200 space-y-1 text-xs">
-        {selectedCustomer && maxRedeemPreview.pointsUsed > 0 && (
+        {isAdmin && selectedCustomer && maxRedeemPreview.pointsUsed > 0 && (
           <div className="pb-1.5 mb-1 border-b border-slate-100 flex items-center justify-between gap-2">
             <span className="text-[11px] font-extrabold text-[#2563EB] inline-flex items-center gap-1">
               <Star className="w-3 h-3 fill-[#2563EB]" />
@@ -1373,10 +1551,10 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
               type="button"
               onClick={() => void openRecentBillsDrawer()}
               className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-[#2563EB] border border-slate-200 transition-colors cursor-pointer"
-              title="Recent Bills (Reprint / Void)"
+              title="Past Bills (Reprint / Void)"
             >
               <History className="w-3.5 h-3.5" />
-              <span className="hidden xl:inline">Recent</span>
+              <span className="hidden xl:inline">Past Bills</span>
             </button>
             {isAdmin && (
               <Link
@@ -1523,9 +1701,11 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
             {categories.map((cat) => {
               const active = activeCat === cat.id;
               const count =
-                cat.id === "cat-all"
-                  ? products.length
-                  : products.filter((p) => p.category_id === cat.id).length;
+                cat.id === "cat-recent"
+                  ? recentSoldProducts.length
+                  : cat.id === "cat-all"
+                    ? products.length
+                    : products.filter((p) => p.category_id === cat.id).length;
               return (
                 <button
                   key={cat.id}
@@ -1574,12 +1754,18 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
                   )}
                 </div>
                 <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
-                  {products.length === 0 ? "Your POS menu is empty" : "No matching items"}
+                  {products.length === 0
+                    ? "Your POS menu is empty"
+                    : activeCat === "cat-recent" && recentSoldProducts.length === 0
+                      ? "No recently sold items yet"
+                      : "No matching items"}
                 </h3>
                 <p className="text-xs text-slate-500 max-w-xs">
                   {products.length === 0
                     ? "Add items in Menu & Pricing to start fast counter billing."
-                    : "Try another search term or switch back to All categories."}
+                    : activeCat === "cat-recent" && recentSoldProducts.length === 0
+                      ? "Items you sell will appear here automatically for 1-tap repeat billing."
+                      : "Try another search term or switch back to All categories."}
                 </p>
                 {products.length === 0 && isAdmin ? (
                   <Link
@@ -1597,17 +1783,23 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
                     }}
                     className="mt-1 px-4 py-2 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-xl text-xs font-extrabold cursor-pointer"
                   >
-                    Reset Filter
+                    {activeCat === "cat-recent" && recentSoldProducts.length === 0
+                      ? "Show All Items"
+                      : "Reset Filter"}
                   </button>
                 ) : null}
               </div>
             ) : viewMode === "grid" ? (
-              /* Image-Free High-Density Tactile Tile Grid */
+              /* Image-Free High-Density Tactile Tile Grid (with Category Color Accent) */
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-[repeat(auto-fill,minmax(165px,1fr))] gap-2.5 sm:gap-3">
-                {filteredProducts.map((p) => {
+                {visibleProducts.map((p) => {
                   const qInCart = items[p.id]?.qty || 0;
                   const cat = p.category_id ? categoryById.get(p.category_id) : undefined;
+                  const accent = getCategoryAccentClass(cat?.name);
                   const stockBadge = stockBadgeByProductId.get(p.id);
+                  const maxAvail = availableStockByProductId.get(p.id);
+                  const isOutOfStock = maxAvail !== undefined && maxAvail <= 0;
+                  const atStockLimit = maxAvail !== undefined && qInCart >= maxAvail;
 
                   return (
                     <div
@@ -1622,95 +1814,105 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
                         }
                       }}
                       className={cn(
-                        "group bg-white rounded-2xl border p-3 flex flex-col justify-between gap-2.5 transition-all cursor-pointer active:scale-[0.98] relative text-left min-h-[118px]",
+                        "group bg-white rounded-2xl border overflow-hidden flex flex-col justify-between transition-all cursor-pointer active:scale-[0.98] relative text-left min-h-[118px]",
                         qInCart > 0
                           ? "border-[#2563EB] ring-2 ring-[#2563EB]/15 shadow-xs bg-blue-50/20"
                           : "border-slate-200/90 hover:border-[#2563EB]/50 hover:shadow-xs"
                       )}
                     >
-                      {/* Top Meta Row: Emoji + Portion + Stock Badge / Qty Pill */}
-                      <div className="flex items-center justify-between gap-1.5">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="w-6 h-6 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center text-xs shrink-0">
-                            {cat?.icon_emoji || "☕"}
-                          </span>
-                          {p.unit_label && (
-                            <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-md truncate">
-                              {p.unit_label}
+                      <div className={cn("h-1 w-full shrink-0", accent)} />
+                      <div className="p-2.5 sm:p-3 flex flex-col justify-between gap-2 flex-1">
+                        {/* Top Meta Row: Emoji + Portion + Stock Badge / Qty Pill */}
+                        <div className="flex items-center justify-between gap-1.5">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="w-6 h-6 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-center text-xs shrink-0">
+                              {cat?.icon_emoji || "☕"}
                             </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-1 shrink-0">
-                          {stockBadge && (
-                            <span
-                              className={cn(
-                                "px-1.5 py-0.5 rounded-md text-[9.5px] font-black border",
-                                stockBadge.status === "out"
-                                  ? "bg-rose-50 text-rose-700 border-rose-200"
-                                  : "bg-amber-50 text-amber-700 border-amber-200"
-                              )}
-                            >
-                              {stockBadge.label}
-                            </span>
-                          )}
-                          {qInCart > 0 && (
-                            <span className="min-w-[20px] h-5 px-1 rounded-full bg-[#2563EB] text-white text-[10.5px] font-black flex items-center justify-center">
-                              {qInCart}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Title + Price Row & Optional Subtitle */}
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <h3 className="text-xs sm:text-[13px] font-extrabold text-[#0F172A] leading-snug line-clamp-2 break-words min-w-0">
-                            {p.name}
-                          </h3>
-                          <span className="text-sm sm:text-[15px] font-black text-[#0F172A] tabular-nums shrink-0 leading-snug">
-                            {formatMoney(p.price_cents, sym)}
-                          </span>
-                        </div>
-                        {p.subtitle && (
-                          <p className="text-[10.5px] text-slate-400 line-clamp-1">
-                            {p.subtitle}
-                          </p>
-                        )}
-                      </div>
-
-                      {/* Full-Width Big Add / Stepper Button (Mobile & Desktop) */}
-                      <div className="pt-2 border-t border-slate-100">
-                        {qInCart === 0 ? (
-                          <span className="w-full h-10 px-3 rounded-xl bg-[#EFF6FF] group-hover:bg-[#2563EB] text-[#2563EB] group-hover:text-white border border-[#2563EB]/20 text-xs font-extrabold transition-colors inline-flex items-center justify-center gap-1.5">
-                            <Plus className="w-4 h-4" /> Add
-                          </span>
-                        ) : (
-                          <div
-                            onClick={(e) => e.stopPropagation()}
-                            className="w-full flex items-center justify-between bg-[#2563EB] text-white rounded-xl p-1 shadow-2xs"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => decrement(p.id)}
-                              aria-label={`Decrease ${p.name}`}
-                              className="flex-1 h-9 flex items-center justify-center rounded-lg hover:bg-[#1D4ED8] active:bg-[#1E40AF] cursor-pointer"
-                            >
-                              <Minus className="w-4 h-4" />
-                            </button>
-                            <span className="min-w-[32px] text-center text-sm font-black tabular-nums">
-                              {qInCart}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => addProductToCart(p)}
-                              aria-label={`Increase ${p.name}`}
-                              className="flex-1 h-9 flex items-center justify-center rounded-lg hover:bg-[#1D4ED8] active:bg-[#1E40AF] cursor-pointer"
-                            >
-                              <Plus className="w-4 h-4" />
-                            </button>
+                            {p.unit_label && (
+                              <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-md truncate">
+                                {p.unit_label}
+                              </span>
+                            )}
                           </div>
-                        )}
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            {stockBadge && (
+                              <span
+                                className={cn(
+                                  "px-1.5 py-0.5 rounded-md text-[9.5px] font-black border",
+                                  stockBadge.status === "out"
+                                    ? "bg-rose-50 text-rose-700 border-rose-200"
+                                    : "bg-amber-50 text-amber-700 border-amber-200"
+                                )}
+                              >
+                                {stockBadge.label}
+                              </span>
+                            )}
+                            {qInCart > 0 && (
+                              <span className="min-w-[20px] h-5 px-1 rounded-full bg-[#2563EB] text-white text-[10.5px] font-black flex items-center justify-center">
+                                {qInCart}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Title + Price Row & Optional Subtitle */}
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <h3 className="text-xs sm:text-[13px] font-extrabold text-[#0F172A] leading-snug line-clamp-2 break-words min-w-0">
+                              {p.name}
+                            </h3>
+                            <span className="text-sm sm:text-[15px] font-black text-[#0F172A] tabular-nums shrink-0 leading-snug">
+                              {formatMoney(p.price_cents, sym)}
+                            </span>
+                          </div>
+                          {p.subtitle && (
+                            <p className="text-[10.5px] text-slate-400 line-clamp-1">
+                              {p.subtitle}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Full-Width Big Add / Stepper Button (Mobile & Desktop) */}
+                        <div className="pt-2 border-t border-slate-100">
+                          {qInCart === 0 ? (
+                            isOutOfStock ? (
+                              <span className="w-full h-10 px-3 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold inline-flex items-center justify-center">
+                                Out of Stock
+                              </span>
+                            ) : (
+                              <span className="w-full h-10 px-3 rounded-xl bg-[#EFF6FF] group-hover:bg-blue-100 text-[#2563EB] border border-[#2563EB]/20 group-hover:border-[#2563EB]/40 text-xs font-extrabold transition-colors inline-flex items-center justify-center gap-1.5">
+                                <Plus className="w-4 h-4" /> Add
+                              </span>
+                            )
+                          ) : (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="w-full flex items-center justify-between bg-[#2563EB] text-white rounded-xl p-1 shadow-2xs"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => decrement(p.id)}
+                                aria-label={`Decrease ${p.name}`}
+                                className="flex-1 h-9 flex items-center justify-center rounded-lg hover:bg-[#1D4ED8] active:bg-[#1E40AF] cursor-pointer"
+                              >
+                                <Minus className="w-4 h-4" />
+                              </button>
+                              <span className="min-w-[32px] text-center text-sm font-black tabular-nums">
+                                {qInCart}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={atStockLimit}
+                                onClick={() => addProductToCart(p)}
+                                aria-label={`Increase ${p.name}`}
+                                className="flex-1 h-9 flex items-center justify-center rounded-lg hover:bg-[#1D4ED8] active:bg-[#1E40AF] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                              >
+                                <Plus className="w-4 h-4" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );
@@ -1719,10 +1921,13 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
             ) : (
               /* Compact List Mode (Image-Free) */
               <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden divide-y divide-slate-100">
-                {filteredProducts.map((p) => {
+                {visibleProducts.map((p) => {
                   const qInCart = items[p.id]?.qty || 0;
                   const cat = p.category_id ? categoryById.get(p.category_id) : undefined;
                   const stockBadge = stockBadgeByProductId.get(p.id);
+                  const maxAvail = availableStockByProductId.get(p.id);
+                  const isOutOfStock = maxAvail !== undefined && maxAvail <= 0;
+                  const atStockLimit = maxAvail !== undefined && qInCart >= maxAvail;
                   return (
                     <div
                       key={p.id}
@@ -1771,13 +1976,19 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
                           {formatMoney(p.price_cents, sym)}
                         </span>
                         {qInCart === 0 ? (
-                          <button
-                            type="button"
-                            onClick={() => addProductToCart(p)}
-                            className="px-3 py-1.5 rounded-xl bg-[#EFF6FF] text-[#2563EB] hover:bg-[#2563EB] hover:text-white border border-[#2563EB]/20 text-xs font-extrabold cursor-pointer"
-                          >
-                            + Add
-                          </button>
+                          isOutOfStock ? (
+                            <span className="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold">
+                              Out
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => addProductToCart(p)}
+                              className="px-3 py-1.5 rounded-xl bg-[#EFF6FF] text-[#2563EB] hover:bg-[#2563EB] hover:text-white border border-[#2563EB]/20 text-xs font-extrabold cursor-pointer"
+                            >
+                              + Add
+                            </button>
+                          )
                         ) : (
                           <div className="flex items-center bg-[#2563EB] text-white rounded-xl p-0.5">
                             <button
@@ -1792,8 +2003,9 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
                             </span>
                             <button
                               type="button"
+                              disabled={atStockLimit}
                               onClick={() => addProductToCart(p)}
-                              className="w-7 h-7 flex items-center justify-center hover:bg-[#1D4ED8] rounded-lg cursor-pointer"
+                              className="w-7 h-7 flex items-center justify-center hover:bg-[#1D4ED8] rounded-lg cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                             >
                               <Plus className="w-3 h-3" />
                             </button>
@@ -1803,6 +2015,20 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
                     </div>
                   );
                 })}
+              </div>
+            )}
+
+            {visibleProducts.length < filteredProducts.length && (
+              <div ref={menuLoadMoreRef} className="py-4 text-center">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVisibleMenuCount((c) => Math.min(filteredProducts.length, c + 40))
+                  }
+                  className="px-4 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-extrabold text-slate-600 cursor-pointer"
+                >
+                  Showing {visibleProducts.length} of {filteredProducts.length} — Load More
+                </button>
               </div>
             )}
           </div>
@@ -1918,7 +2144,8 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
                         {selectedCustomer.name}
                       </p>
                       <p className="text-[10.5px] font-semibold text-[#2563EB]">
-                        {selectedCustomer.phone} • ⭐ {selectedCustomer.points_balance} pts
+                        {selectedCustomer.phone}
+                        {isAdmin ? ` • ⭐ ${selectedCustomer.points_balance ?? 0} pts` : ""}
                       </p>
                     </div>
                     <button
@@ -1944,7 +2171,11 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
                           type="tel"
                           inputMode="numeric"
                           maxLength={10}
-                          placeholder="10-digit WhatsApp # (for points, e-bill & profile)"
+                          placeholder={
+                            isAdmin
+                              ? "10-digit WhatsApp # (for points, e-bill & profile)"
+                              : "10-digit WhatsApp # (optional for e-bill)"
+                          }
                           value={customerPhone}
                           onChange={(e) => setCustomerPhone(sanitizeMobileInput(e.target.value))}
                           className={cn(
@@ -1991,7 +2222,9 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
 
                     {customerName.trim() && !customerPhone.trim() && (
                       <p className="text-[10.5px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
-                        Walk-in name only — add 10-digit WhatsApp # to save profile &amp; earn points.
+                        {isAdmin
+                          ? "Walk-in name only — add 10-digit WhatsApp # to save profile & earn points."
+                          : "Walk-in name only — add 10-digit WhatsApp # to send an e-bill."}
                       </p>
                     )}
                   </>
@@ -2014,9 +2247,11 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
                         <span className="font-bold text-slate-900 truncate">
                           {m.name} <span className="text-slate-400 font-medium">· {m.phone}</span>
                         </span>
-                        <span className="text-[10.5px] font-black text-[#2563EB] shrink-0">
-                          ⭐ {m.points_balance} pts
-                        </span>
+                        {isAdmin && typeof m.points_balance === "number" && (
+                          <span className="text-[10.5px] font-black text-[#2563EB] shrink-0">
+                            ⭐ {m.points_balance} pts
+                          </span>
+                        )}
                       </button>
                     ))}
                   </div>
@@ -2066,7 +2301,7 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
                       </span>
                       <button
                         type="button"
-                        onClick={() => increment(item)}
+                        onClick={() => safeIncrementItem(item)}
                         className="w-6 h-6 flex items-center justify-center text-slate-600 hover:bg-slate-100 rounded cursor-pointer"
                       >
                         <Plus className="w-2.5 h-2.5" />
@@ -2098,7 +2333,7 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
       {/* ======================================================== */}
       {/* 3. MOBILE/TABLET FLOATING BOTTOM CART BAR (< lg)         */}
       {/* ======================================================== */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 pointer-events-none">
+      <div className="lg:hidden fixed bottom-0 left-0 md:left-[68px] right-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 pointer-events-none">
         <button
           type="button"
           onClick={() => setShowMobileCartSheet(true)}
@@ -2247,7 +2482,7 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
                         </span>
                         <button
                           type="button"
-                          onClick={() => increment(item)}
+                          onClick={() => safeIncrementItem(item)}
                           aria-label={`Increase ${item.name}`}
                           className="w-9 h-9 flex items-center justify-center rounded-lg hover:bg-slate-100 cursor-pointer"
                         >
@@ -2425,7 +2660,7 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
                     {formatMoney(completedOrder.totalCents, sym)}
                   </span>
                 </div>
-                {(completedOrder.pointsEarned || 0) > 0 && (
+                {isAdmin && (completedOrder.pointsEarned || 0) > 0 && (
                   <div className="pt-1 text-[11px] font-extrabold text-[#2563EB] flex items-center justify-between">
                     <span>Loyalty Points Earned</span>
                     <span>+{completedOrder.pointsEarned} pts</span>
@@ -2653,7 +2888,7 @@ ${order.taxCents > 0 ? `🏛️ *GST (5%):* ${formatMoney(order.taxCents, sym)}\
                         : ""}
                     </span>
                   </div>
-                  {(completedOrder.pointsEarned || 0) > 0 && (
+                  {isAdmin && (completedOrder.pointsEarned || 0) > 0 && (
                     <div className="flex justify-between text-[10px] font-bold">
                       <span>Points Earned:</span>
                       <span>+{completedOrder.pointsEarned} pts</span>

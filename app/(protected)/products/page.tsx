@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useTenant } from "@/lib/context/TenantContext";
 import { useToast } from "@/components/ui/Toast";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { getAuthHeaders } from "@/lib/auth/clientAuth";
 import { cn } from "@/lib/utils/cn";
 import {
   Plus,
@@ -21,7 +23,14 @@ import {
   Loader2,
   ArrowRight,
   Check,
+  Sparkles,
 } from "lucide-react";
+const MenuScanImportModal = dynamic(
+  () => import("@/components/pos/MenuScanImportModal").then((m) => m.MenuScanImportModal),
+  { ssr: false }
+);
+import { CategorySelectDropdown } from "@/components/pos/CategorySelectDropdown";
+import { suggestCategoryEmoji } from "@/lib/services/menuImageParser";
 import {
   usePosCatalog,
   useSavePosProductMutation,
@@ -93,6 +102,119 @@ export default function PosMenuAndInventoryPage() {
     [categories]
   );
 
+  // Auto-hide Scan Menu if AI vision key is missing or quota/API is unavailable
+  const [menuScanAvailable, setMenuScanAvailable] = useState(false);
+  const [isScanModalOpen, setIsScanModalOpen] = useState(false);
+  const [showInlineNewCat, setShowInlineNewCat] = useState(false);
+  const [inlineCatName, setInlineCatName] = useState("");
+  const [updatingCatProdId, setUpdatingCatProdId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkCatId, setBulkCatId] = useState<string>("");
+  const [isBulkMoving, setIsBulkMoving] = useState(false);
+
+  const handleQuickCategoryChange = async (p: PosProduct, nextCatVal: string) => {
+    if (nextCatVal === "__new__") {
+      setIsCatModalOpen(true);
+      return;
+    }
+    const nextCategoryId = nextCatVal || null;
+    if ((p.category_id || null) === nextCategoryId) return;
+    setUpdatingCatProdId(p.id);
+    try {
+      await saveProduct.mutateAsync({
+        id: p.id,
+        name: p.name,
+        selling_price: p.selling_price,
+        making_cost: p.making_cost ?? 0,
+        category_id: nextCategoryId,
+        unit_label: p.unit_label || "Pcs",
+        subtitle: p.subtitle || "",
+        active: p.active,
+      });
+      const targetName = nextCategoryId
+        ? categoryById.get(nextCategoryId)?.name || "Category"
+        : "General";
+      toast({
+        title: `Moved "${p.name}"`,
+        description: `Category set to ${targetName}`,
+        variant: "success",
+      });
+    } catch (err: unknown) {
+      toast({
+        title: "Category Update Failed",
+        description: getErrorMessage(err),
+        variant: "error",
+      });
+    } finally {
+      setUpdatingCatProdId(null);
+    }
+  };
+
+  const handleBulkMoveCategory = async () => {
+    if (selectedIds.size === 0) return;
+    if (bulkCatId === "__new__") {
+      setIsCatModalOpen(true);
+      return;
+    }
+    const nextCategoryId = bulkCatId || null;
+    const targets = products.filter((p) => selectedIds.has(p.id));
+    if (targets.length === 0) return;
+    setIsBulkMoving(true);
+    try {
+      await Promise.all(
+        targets.map((p) =>
+          saveProduct.mutateAsync({
+            id: p.id,
+            name: p.name,
+            selling_price: p.selling_price,
+            making_cost: p.making_cost ?? 0,
+            category_id: nextCategoryId,
+            unit_label: p.unit_label || "Pcs",
+            subtitle: p.subtitle || "",
+            active: p.active,
+          })
+        )
+      );
+      const targetName = nextCategoryId
+        ? categoryById.get(nextCategoryId)?.name || "Category"
+        : "General";
+      toast({
+        title: `Moved ${targets.length} item${targets.length === 1 ? "" : "s"}`,
+        description: `All updated to ${targetName}`,
+        variant: "success",
+      });
+      setSelectedIds(new Set());
+    } catch (err: unknown) {
+      toast({
+        title: "Bulk Move Failed",
+        description: getErrorMessage(err),
+        variant: "error",
+      });
+    } finally {
+      setIsBulkMoving(false);
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const headers = await getAuthHeaders();
+        const res = await fetch("/api/pos/menu-scan", { headers });
+        if (!res.ok) return;
+        const json = (await res.json().catch(() => ({}))) as { available?: boolean };
+        if (active && json.available) {
+          setMenuScanAvailable(true);
+        }
+      } catch {
+        // Keep hidden when unavailable
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [bizId]);
+
   // URL query-param sync (?tab=materials&filter=low)
   const searchParams = useSearchParams();
   const tabParam = searchParams?.get("tab");
@@ -119,7 +241,10 @@ export default function PosMenuAndInventoryPage() {
 
   // Filters & Modals
   const [searchQuery, setSearchQuery] = useState("");
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [selectedCatFilter, setSelectedCatFilter] = useState<string>("all");
+  const [visibleCount, setVisibleCount] = useState(30);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
   const [restockTarget, setRestockTarget] = useState<ChannelMaterial | null>(null);
   const [previewProduct, setPreviewProduct] = useState<PosProduct | null>(null);
 
@@ -177,8 +302,8 @@ export default function PosMenuAndInventoryPage() {
           return false;
         }
       }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+      if (deferredSearchQuery.trim()) {
+        const q = deferredSearchQuery.toLowerCase();
         return (
           p.name.toLowerCase().includes(q) ||
           (p.subtitle || "").toLowerCase().includes(q)
@@ -186,7 +311,34 @@ export default function PosMenuAndInventoryPage() {
       }
       return true;
     });
-  }, [products, selectedCatFilter, searchQuery]);
+  }, [products, selectedCatFilter, deferredSearchQuery]);
+
+  const listFilterKey = `${selectedCatFilter}|${deferredSearchQuery}`;
+  const [lastListFilterKey, setLastListFilterKey] = useState(listFilterKey);
+  if (listFilterKey !== lastListFilterKey) {
+    setLastListFilterKey(listFilterKey);
+    setVisibleCount(30);
+  }
+
+  const visibleProducts = useMemo(
+    () => filteredProducts.slice(0, visibleCount),
+    [filteredProducts, visibleCount]
+  );
+
+  useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!el || visibleCount >= filteredProducts.length) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleCount((c) => Math.min(filteredProducts.length, c + 30));
+        }
+      },
+      { rootMargin: "240px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visibleCount, filteredProducts.length]);
 
   const activeCount = useMemo(
     () => products.filter((p) => p.active !== false).length,
@@ -465,6 +617,17 @@ export default function PosMenuAndInventoryPage() {
               isInventoryOn={isInventoryOn}
             />
 
+            {menuScanAvailable && (
+              <button
+                type="button"
+                onClick={() => setIsScanModalOpen(true)}
+                className="h-9 sm:h-10 px-3 rounded-xl bg-[#EFF6FF] hover:bg-blue-100 text-[#2563EB] border border-[#BFDBFE] text-[11px] sm:text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              >
+                <Sparkles size={13} />
+                <span>Scan Menu</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={openAddModal}
@@ -647,7 +810,7 @@ export default function PosMenuAndInventoryPage() {
               </div>
             )}
             {!catalogLoading &&
-              filteredProducts.map((p) => {
+              visibleProducts.map((p) => {
                 const { sPrice, metrics, liveCost, liveProfit, liveMargin, linkedReady } =
                   getLiveProductMetrics(p);
                 const cat = p.category_id ? categoryById.get(p.category_id) : undefined;
@@ -666,8 +829,17 @@ export default function PosMenuAndInventoryPage() {
                             {p.name}
                           </h4>
                           <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                            <CategorySelectDropdown
+                              compact
+                              ariaLabel={`Category for ${p.name}`}
+                              value={p.category_id || ""}
+                              categories={categories}
+                              loading={updatingCatProdId === p.id}
+                              onChange={(val) => void handleQuickCategoryChange(p, val)}
+                              onCreateNew={() => setIsCatModalOpen(true)}
+                            />
                             <span className="text-[11px] font-bold text-[#64748B]">
-                              {cat?.name || "General"} · {p.unit_label || "Pcs"}
+                              · {p.unit_label || "Pcs"}
                             </span>
                             <button
                               type="button"
@@ -804,11 +976,60 @@ export default function PosMenuAndInventoryPage() {
 
           {/* Desktop Table (>= md) */}
           <div className="hidden md:block bg-white rounded-3xl border border-[#E2E8F0] shadow-xs overflow-hidden">
+            {selectedIds.size > 0 && (
+              <div className="px-4 py-2.5 bg-[#EFF6FF] border-b border-[#BFDBFE] flex items-center justify-between gap-3 flex-wrap">
+                <span className="text-xs font-extrabold text-[#1D4ED8]">
+                  {selectedIds.size} item{selectedIds.size === 1 ? "" : "s"} selected
+                </span>
+                <div className="flex items-center gap-2">
+                  <CategorySelectDropdown
+                    ariaLabel="Target category for bulk move"
+                    value={bulkCatId}
+                    categories={categories}
+                    onChange={(val) => setBulkCatId(val)}
+                    onCreateNew={() => setIsCatModalOpen(true)}
+                  />
+                  <button
+                    type="button"
+                    disabled={isBulkMoving}
+                    onClick={() => void handleBulkMoveCategory()}
+                    className="px-3 py-1.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-extrabold cursor-pointer disabled:opacity-60"
+                  >
+                    {isBulkMoving ? "Moving..." : "Move Category"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIds(new Set())}
+                    className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="table-scroll-container">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[10px] sm:text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider">
-                    <th className="py-3 px-4 min-w-[150px] max-w-[220px]">Item Name</th>
+                    <th className="py-3 pl-4 pr-1 w-8">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all visible items"
+                        checked={
+                          filteredProducts.length > 0 &&
+                          filteredProducts.every((p) => selectedIds.has(p.id))
+                        }
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedIds(new Set(filteredProducts.map((p) => p.id)));
+                          } else {
+                            setSelectedIds(new Set());
+                          }
+                        }}
+                        className="w-4 h-4 accent-[#2563EB] cursor-pointer"
+                      />
+                    </th>
+                    <th className="py-3 px-3 min-w-[150px] max-w-[220px]">Item Name</th>
                     <th className="py-3 px-3 whitespace-nowrap">Category</th>
                     <th className="py-3 px-3 text-center whitespace-nowrap">Portion</th>
                     <th className="py-3 px-3 whitespace-nowrap">Selling ({sym})</th>
@@ -823,13 +1044,35 @@ export default function PosMenuAndInventoryPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F1F5F9] text-xs font-semibold text-[#0F172A]">
-                  {filteredProducts.map((p) => {
+                  {visibleProducts.map((p) => {
                     const { sPrice, metrics, liveCost, liveProfit, liveMargin, linkedReady } =
                       getLiveProductMetrics(p);
                     const cat = p.category_id ? categoryById.get(p.category_id) : undefined;
                     return (
-                      <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="py-3.5 px-4 min-w-[150px] max-w-[220px]">
+                      <tr
+                        key={p.id}
+                        className={cn(
+                          "hover:bg-slate-50/80 transition-colors",
+                          selectedIds.has(p.id) && "bg-blue-50/40"
+                        )}
+                      >
+                        <td className="py-3.5 pl-4 pr-1 w-8">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${p.name}`}
+                            checked={selectedIds.has(p.id)}
+                            onChange={(e) => {
+                              setSelectedIds((prev) => {
+                                const next = new Set(prev);
+                                if (e.target.checked) next.add(p.id);
+                                else next.delete(p.id);
+                                return next;
+                              });
+                            }}
+                            className="w-4 h-4 accent-[#2563EB] cursor-pointer"
+                          />
+                        </td>
+                        <td className="py-3.5 px-3 min-w-[150px] max-w-[220px]">
                           <div className="flex items-center gap-2.5 min-w-0">
                             <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200/80 flex items-center justify-center text-sm shrink-0">
                               {cat?.icon_emoji || "☕"}
@@ -846,8 +1089,15 @@ export default function PosMenuAndInventoryPage() {
                             </div>
                           </div>
                         </td>
-                        <td className="py-3.5 px-3 text-slate-600 font-bold whitespace-nowrap">
-                          {cat?.name || "General"}
+                        <td className="py-3.5 px-3 whitespace-nowrap">
+                          <CategorySelectDropdown
+                            ariaLabel={`Category for ${p.name}`}
+                            value={p.category_id || ""}
+                            categories={categories}
+                            loading={updatingCatProdId === p.id}
+                            onChange={(val) => void handleQuickCategoryChange(p, val)}
+                            onCreateNew={() => setIsCatModalOpen(true)}
+                          />
                         </td>
                         <td className="py-3.5 px-3 text-[#64748B] font-bold text-center whitespace-nowrap">
                           {p.unit_label || "Pcs"}
@@ -989,6 +1239,20 @@ export default function PosMenuAndInventoryPage() {
               </table>
             </div>
           </div>
+
+          {visibleProducts.length < filteredProducts.length && (
+            <div ref={loadMoreRef} className="py-2 text-center">
+              <button
+                type="button"
+                onClick={() =>
+                  setVisibleCount((c) => Math.min(filteredProducts.length, c + 30))
+                }
+                className="px-4 py-2 rounded-xl bg-white border border-[#E2E8F0] hover:bg-slate-50 text-xs font-extrabold text-slate-600 shadow-2xs cursor-pointer"
+              >
+                Showing {visibleProducts.length} of {filteredProducts.length} items — Load More
+              </button>
+            </div>
+          )}
         </>
       )}
 
@@ -1038,21 +1302,69 @@ export default function PosMenuAndInventoryPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Category
-                  </label>
-                  <select
-                    value={categoryId}
-                    onChange={(e) => setCategoryId(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl text-xs font-bold border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-                  >
-                    <option value="">General / Uncategorized</option>
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.icon_emoji} {c.name}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-bold text-slate-700">
+                      Category
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowInlineNewCat((v) => !v)}
+                      className="text-[11px] font-extrabold text-[#2563EB] hover:underline cursor-pointer"
+                    >
+                      {showInlineNewCat ? "Cancel" : "+ New"}
+                    </button>
+                  </div>
+                  {showInlineNewCat ? (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={inlineCatName}
+                        onChange={(e) => setInlineCatName(e.target.value)}
+                        placeholder="Category name"
+                        className="flex-1 min-w-0 px-2.5 py-2 rounded-xl text-xs font-bold border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                      />
+                      <button
+                        type="button"
+                        disabled={saveCategory.isPending || !inlineCatName.trim()}
+                        onClick={async () => {
+                          const cName = inlineCatName.trim();
+                          if (!cName) return;
+                          try {
+                            const created = await saveCategory.mutateAsync({
+                              name: cName,
+                              icon_emoji: suggestCategoryEmoji(cName),
+                            });
+                            if (created?.id) setCategoryId(created.id);
+                            setInlineCatName("");
+                            setShowInlineNewCat(false);
+                            toast({ title: `Added "${cName}"`, variant: "success" });
+                          } catch (err: unknown) {
+                            toast({
+                              title: "Failed",
+                              description: getErrorMessage(err),
+                              variant: "error",
+                            });
+                          }
+                        }}
+                        className="px-2.5 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50 shrink-0"
+                      >
+                        Add
+                      </button>
+                    </div>
+                  ) : (
+                    <select
+                      value={categoryId}
+                      onChange={(e) => setCategoryId(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl text-xs font-bold border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                    >
+                      <option value="">General / Uncategorized</option>
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.icon_emoji} {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
                 <div>
@@ -1268,6 +1580,16 @@ export default function PosMenuAndInventoryPage() {
           target={restockTarget}
           currencySymbol={sym}
           onClose={() => setRestockTarget(null)}
+        />
+      )}
+
+      {isScanModalOpen && (
+        <MenuScanImportModal
+          bizId={bizId}
+          currencySymbol={sym}
+          existingProducts={products}
+          onClose={() => setIsScanModalOpen(false)}
+          onUnavailable={() => setMenuScanAvailable(false)}
         />
       )}
     </div>

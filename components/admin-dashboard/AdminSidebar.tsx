@@ -343,7 +343,7 @@ export function AdminSidebar({
   const navItems: NavItemConfig[] = [
     {
       id: "dashboard",
-      label: isAdmin ? "Command Center" : "Employee Hub",
+      label: isAdmin ? "Dashboard" : "My Workspace",
       href: "/",
       icon: isAdmin ? LayoutDashboard : Sparkles,
       category: "CORE",
@@ -351,11 +351,10 @@ export function AdminSidebar({
     },
     {
       id: "billing",
-      label: "Billing / POS",
+      label: "POS Billing",
       href: "/billing",
       icon: Coffee,
       category: "OPERATIONS",
-      badge: "POS",
       colorScheme: "blue",
     },
     {
@@ -410,7 +409,6 @@ export function AdminSidebar({
       href: "/notice-board",
       icon: Megaphone,
       category: "STAFF",
-      badge: "Board",
       colorScheme: "blue",
     },
     ...(isTimesheetEnabled
@@ -439,7 +437,7 @@ export function AdminSidebar({
       : []),
     {
       id: "deductions",
-      label: "Late Deductions",
+      label: "Deductions",
       href: "/deductions",
       icon: TrendingDown,
       category: "STAFF",
@@ -455,7 +453,7 @@ export function AdminSidebar({
     },
     {
       id: "contacts",
-      label: "Contacts",
+      label: "Staff Contacts",
       href: "/contacts",
       icon: Contact,
       category: "STAFF",
@@ -480,17 +478,16 @@ export function AdminSidebar({
     },
     {
       id: "admin-sales",
-      label: "Cash & UPI Analytics",
+      label: "Payment Analytics",
       href: "/admin/sales",
       icon: BarChart3,
       category: "FINANCE",
       adminOnly: true,
-      badge: "Chart",
       colorScheme: "emerald",
     },
     {
       id: "expenses",
-      label: "Daily Expenses",
+      label: "Expenses",
       href: "/expenses",
       icon: Receipt,
       category: "FINANCE",
@@ -498,7 +495,7 @@ export function AdminSidebar({
     },
     {
       id: "admin-users",
-      label: "Users & Roles",
+      label: "Team & Roles",
       href: "/admin/users",
       icon: Users,
       category: "ADMIN",
@@ -509,7 +506,7 @@ export function AdminSidebar({
       ? [
         {
           id: "fill-timesheet",
-          label: "Manual Timesheet Entry",
+          label: "Log Timesheet",
           href: "/admin/fill-timesheet",
           icon: CalendarPlus,
           category: "ADMIN" as const,
@@ -539,7 +536,7 @@ export function AdminSidebar({
     },
     {
       id: "admin-subscription",
-      label: "My Subscription",
+      label: "Subscription",
       href: "/admin/subscription",
       icon: CreditCard,
       category: "ADMIN",
@@ -548,7 +545,7 @@ export function AdminSidebar({
     },
     {
       id: "admin-support",
-      label: "Support & Issues",
+      label: "Help & Support",
       href: "/admin/support",
       icon: LifeBuoy,
       category: "ADMIN",
@@ -579,11 +576,10 @@ export function AdminSidebar({
       ? [
         {
           id: "baker-billing",
-          label: "Billing / POS",
+          label: "POS Billing",
           href: "/billing",
           icon: Coffee,
           category: "OPERATIONS" as const,
-          badge: "POS",
           colorScheme: "blue" as const,
         },
       ]
@@ -625,12 +621,11 @@ export function AdminSidebar({
     },
     {
       id: "baker-sales-analytics",
-      label: "Cash & UPI Analytics",
+      label: "Payment Analytics",
       href: "/admin/sales",
       icon: BarChart3,
       category: "FINANCE",
       adminOnly: true,
-      badge: "Chart",
       colorScheme: "emerald",
     },
     {
@@ -653,7 +648,7 @@ export function AdminSidebar({
     },
     {
       id: "baker-users",
-      label: "Users & Roles",
+      label: "Team & Roles",
       href: "/b2b/users",
       icon: Users,
       category: "MANAGEMENT",
@@ -666,7 +661,7 @@ export function AdminSidebar({
           ? [
             {
               id: "baker-fill-timesheet",
-              label: "Manual Timesheet Entry",
+              label: "Log Timesheet",
               href: "/admin/fill-timesheet",
               icon: CalendarPlus,
               category: "MANAGEMENT" as const,
@@ -716,7 +711,7 @@ export function AdminSidebar({
     },
     {
       id: "baker-subscription",
-      label: "My Subscription",
+      label: "Subscription",
       href: "/admin/subscription",
       icon: CreditCard,
       category: "MANAGEMENT",
@@ -725,7 +720,7 @@ export function AdminSidebar({
     },
     {
       id: "baker-support",
-      label: "Support & Issues",
+      label: "Help & Support",
       href: "/b2b/support",
       icon: LifeBuoy,
       category: "MANAGEMENT",
@@ -758,6 +753,7 @@ export function AdminSidebar({
       href: "/b2c/customers",
       icon: Users,
       category: "OPERATIONS",
+      adminOnly: true,
       colorScheme: "blue",
     },
     {
@@ -798,7 +794,7 @@ export function AdminSidebar({
     },
     {
       id: "b2c-users",
-      label: "Team & Staff",
+      label: "Team & Roles",
       href: "/admin/users",
       icon: UserCog,
       category: "MANAGEMENT",
@@ -1426,10 +1422,6 @@ export function AdminSidebar({
               title={`Store: ${storeName}`}
             >
               <Store size={14} />
-              <div className="absolute left-full top-1/2 -translate-y-1/2 ml-2.5 px-2.5 py-1.5 bg-slate-900 text-white text-xs rounded-lg shadow-xl border border-slate-700 whitespace-nowrap z-[60] pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
-                <span className="font-bold">{storeName}</span>
-                <span className="text-[10px] text-slate-400 block">{storeReferenceId ? `${storeReferenceId}` : (isBakerActive ? "B2B Supply & Wholesale" : "Connected Store")}</span>
-              </div>
             </div>
 
             {/* Collapsed Mode Quick Switcher (shown only when both Cafe POS & B2B Supply are enabled) */}

@@ -18,6 +18,7 @@ export const ADMIN_ONLY_ROUTE_PREFIXES = [
   "/b2b/support",
   "/b2b/broadcasts",
   // B2C
+  "/b2c/customers",
   "/b2c/products",
   "/b2c/money",
 ] as const;

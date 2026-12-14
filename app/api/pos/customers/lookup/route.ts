@@ -24,22 +24,26 @@ export async function GET(req: Request) {
     if ("errorResponse" in auth) return auth.errorResponse;
 
     const { user: caller } = auth;
+    const isAdmin = Boolean(caller.isAdmin || caller.isSuperAdmin);
     const { searchParams } = new URL(req.url);
     const rawQ = (searchParams.get("q") || "").trim();
     const businessId = caller.businessId;
     const adminSupa = supabaseAdmin();
 
-    const { data: biz } = await adminSupa
-      .from("businesses")
-      .select("enabled_modules")
-      .eq("id", businessId)
-      .maybeSingle();
-    const loyaltyConfig = normalizeLoyaltyConfig(
-      (biz?.enabled_modules as Record<string, unknown> | null)?.loyalty_config
-    );
+    let loyaltyConfig = undefined;
+    if (isAdmin) {
+      const { data: biz } = await adminSupa
+        .from("businesses")
+        .select("enabled_modules")
+        .eq("id", businessId)
+        .maybeSingle();
+      loyaltyConfig = normalizeLoyaltyConfig(
+        (biz?.enabled_modules as Record<string, unknown> | null)?.loyalty_config
+      );
+    }
 
     if (rawQ.length < 3) {
-      return NextResponse.json({ ok: true, matches: [], loyaltyConfig });
+      return NextResponse.json({ ok: true, matches: [], ...(isAdmin ? { loyaltyConfig } : {}) });
     }
 
     const cleanDigits = rawQ.replace(/[^0-9]/g, "");
@@ -61,17 +65,17 @@ export async function GET(req: Request) {
     const { data, error } = await query;
     if (error) {
       // Gracefully return empty if pos_customers migration not yet applied
-      return NextResponse.json({ ok: true, matches: [], loyaltyConfig });
+      return NextResponse.json({ ok: true, matches: [], ...(isAdmin ? { loyaltyConfig } : {}) });
     }
 
     return NextResponse.json({
       ok: true,
-      loyaltyConfig,
-      matches: (data || []).map((c) => ({
+      ...(isAdmin ? { loyaltyConfig } : {}),
+      matches: (data || []).map((c: Record<string, unknown>) => ({
         id: String(c.id),
         name: String(c.name || ""),
         phone: String(c.phone || ""),
-        points_balance: Number(c.points_balance) || 0,
+        ...(isAdmin ? { points_balance: Number(c.points_balance) || 0 } : {}),
       })),
     });
   } catch (err: unknown) {

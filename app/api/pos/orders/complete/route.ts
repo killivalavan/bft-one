@@ -49,7 +49,7 @@ export async function POST(req: Request) {
     const orderId = UUID_REGEX.test(rawOrderId) ? rawOrderId : crypto.randomUUID();
     const rawItems = Array.isArray(body.items) ? body.items : [];
     const applyGst = Boolean(body.apply_gst);
-    const redeemPoints = Boolean(body.redeem_points);
+    const redeemPoints = isAdmin && Boolean(body.redeem_points);
     const manualDiscountCentsReq = Math.max(0, Math.round(Number(body.manual_discount_cents) || 0));
     const paymentMode = String(body.payment_mode || "cash").toLowerCase().trim() || "cash";
     const orderType = body.order_type === "dine_in" ? "dine_in" : "takeaway";
@@ -432,8 +432,8 @@ export async function POST(req: Request) {
       discount_cents: verified.totalDiscountCents,
       manual_discount_cents: verified.manualDiscountCents,
       total_cents: verified.totalCents,
-      points_earned: appliedEarned,
-      points_redeemed: appliedRedeemed,
+      points_earned: isAdmin ? appliedEarned : 0,
+      points_redeemed: isAdmin ? appliedRedeemed : 0,
     });
   } catch (err: unknown) {
     console.error("POST /api/pos/orders/complete error:", err);
