@@ -143,7 +143,7 @@ export function LandingMini3DCity() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
@@ -408,9 +408,26 @@ export function LandingMini3DCity() {
 
     growthStartRef.current = performance.now();
 
+    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReducedMotion) {
+      controls.autoRotate = false;
+      for (const b of animatedBuildings) {
+        b.pivot.scale.y = 1;
+        b.beacon.position.y = b.spec.targetHeight + 0.34;
+      }
+      for (const van of vans) {
+        if (van.axis === "z") van.group.position.set(van.fixedCoord, 0.03, 0);
+        else van.group.position.set(0, 0.03, van.fixedCoord);
+      }
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
     let rafId = 0;
-    const animate = (now: number) => {
-      rafId = window.requestAnimationFrame(animate);
+    let isVisible = true;
+    let isRunning = false;
+
+    const renderFrame = (now: number) => {
       const elapsedSec = (now - growthStartRef.current) / 1000;
       const tSec = now / 1000;
 
@@ -440,7 +457,40 @@ export function LandingMini3DCity() {
       renderer.render(scene, camera);
     };
 
-    rafId = window.requestAnimationFrame(animate);
+    const animate = (now: number) => {
+      if (!isRunning) return;
+      renderFrame(now);
+      rafId = window.requestAnimationFrame(animate);
+    };
+
+    const syncLoop = () => {
+      if (prefersReducedMotion) return;
+      const shouldRun = isVisible && !document.hidden;
+      if (shouldRun && !isRunning) {
+        isRunning = true;
+        rafId = window.requestAnimationFrame(animate);
+      } else if (!shouldRun && isRunning) {
+        isRunning = false;
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+
+    const handleVisibilityChange = () => syncLoop();
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    const intersectionObserver =
+      "IntersectionObserver" in window
+        ? new IntersectionObserver(
+            ([entry]) => {
+              isVisible = Boolean(entry?.isIntersecting);
+              syncLoop();
+            },
+            { threshold: 0.05 }
+          )
+        : null;
+    intersectionObserver?.observe(container);
+
+    syncLoop();
 
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
@@ -449,12 +499,18 @@ export function LandingMini3DCity() {
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
         renderer.setSize(w, h);
+        if (prefersReducedMotion || !isRunning) {
+          renderer.render(scene, camera);
+        }
       }
     });
     resizeObserver.observe(container);
 
     return () => {
+      isRunning = false;
       window.cancelAnimationFrame(rafId);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      intersectionObserver?.disconnect();
       resizeObserver.disconnect();
       controls.dispose();
       disposables.forEach((d) => d.dispose());

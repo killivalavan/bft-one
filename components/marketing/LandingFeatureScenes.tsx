@@ -1,24 +1,92 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 import dynamic from "next/dynamic";
 import { motion, AnimatePresence } from "motion/react";
 import {
   AlertTriangle,
   CheckCircle2,
+  Clock,
   Coffee,
   Droplets,
   FileSpreadsheet,
   MapPin,
   Package,
+  Pill,
   QrCode,
   Receipt,
+  Search,
   Sparkles,
   Store,
   TrendingUp,
+  Truck,
 } from "lucide-react";
 
 export type FeatureSceneId = "pos" | "stock" | "payroll" | "b2b" | "b2c";
+export type HeroModeId = "cafe" | "pharmacy" | "b2b" | "b2c";
+
+/**
+ * Runs an interval only while the element is visible on screen, the tab is active,
+ * and the user has not enabled reduced motion.
+ */
+function useVisibleInterval(
+  ref: RefObject<HTMLElement | null>,
+  callback: () => void,
+  delayMs: number
+) {
+  const cbRef = useRef(callback);
+  cbRef.current = callback;
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const el = ref.current;
+    let isVisible = true;
+    let timerId: number | null = null;
+
+    const stop = () => {
+      if (timerId !== null) {
+        window.clearInterval(timerId);
+        timerId = null;
+      }
+    };
+
+    const sync = () => {
+      if (isVisible && !document.hidden) {
+        if (timerId === null) {
+          timerId = window.setInterval(() => cbRef.current(), delayMs);
+        }
+      } else {
+        stop();
+      }
+    };
+
+    const onVisibility = () => sync();
+    document.addEventListener("visibilitychange", onVisibility);
+
+    const observer =
+      el && "IntersectionObserver" in window
+        ? new IntersectionObserver(
+            ([entry]) => {
+              isVisible = Boolean(entry?.isIntersecting);
+              sync();
+            },
+            { threshold: 0.05 }
+          )
+        : null;
+    if (el) observer?.observe(el);
+
+    sync();
+
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+      observer?.disconnect();
+    };
+  }, [ref, delayMs]);
+}
 
 const LandingMini3DCity = dynamic(
   () => import("./LandingMini3DCity").then((m) => m.LandingMini3DCity),
@@ -51,18 +119,14 @@ const POS_ITEMS = [
 
 function PosGstScene() {
   const [step, setStep] = useState(0);
+  const sceneRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setStep((s) => (s + 1) % 4);
-    }, 1500);
-    return () => window.clearInterval(id);
-  }, []);
+  useVisibleInterval(sceneRef, () => setStep((s) => (s + 1) % 4), 1500);
 
   const totals = ["₹240", "₹420", "₹685", "₹840"];
 
   return (
-    <div className="cc-scene-pos">
+    <div ref={sceneRef} className="cc-scene-pos">
       <div className="cc-pos-pad">
         <div className="cc-scene-mini-head">
           <span>
@@ -146,16 +210,12 @@ function PosGstScene() {
 /* -------------------------------------------------------------------------- */
 function StockAiScene() {
   const [pulseTick, setPulseTick] = useState(0);
+  const sceneRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setPulseTick((t) => (t + 1) % 2);
-    }, 2400);
-    return () => window.clearInterval(id);
-  }, []);
+  useVisibleInterval(sceneRef, () => setPulseTick((t) => (t + 1) % 2), 2400);
 
   return (
-    <div className="cc-scene-stock">
+    <div ref={sceneRef} className="cc-scene-stock">
       <div className="cc-stock-radar-card">
         <div className="cc-scene-mini-head">
           <span>
@@ -347,19 +407,19 @@ const B2C_DROPS = [
 
 function B2cMobileScene() {
   const [doneIndex, setDoneIndex] = useState(0);
+  const sceneRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setDoneIndex((i) => (i + 1) % B2C_DROPS.length);
-    }, 1800);
-    return () => window.clearInterval(id);
-  }, []);
+  useVisibleInterval(
+    sceneRef,
+    () => setDoneIndex((i) => (i + 1) % B2C_DROPS.length),
+    1800
+  );
 
   const doneCount = 38 + doneIndex + 1;
   const pct = Math.round((doneCount / 42) * 100);
 
   return (
-    <div className="cc-scene-mobile">
+    <div ref={sceneRef} className="cc-scene-mobile">
       <motion.div
         className="cc-phone-mockup"
         initial={{ rotateY: -6, rotateX: 3 }}
@@ -446,16 +506,18 @@ const MODE_POS_BILLS = [
 
 export function ModePosMiniPreview() {
   const [idx, setIdx] = useState(0);
+  const sceneRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const id = window.setInterval(() => setIdx((i) => (i + 1) % MODE_POS_BILLS.length), 2600);
-    return () => window.clearInterval(id);
-  }, []);
+  useVisibleInterval(
+    sceneRef,
+    () => setIdx((i) => (i + 1) % MODE_POS_BILLS.length),
+    2600
+  );
 
   const bill = MODE_POS_BILLS[idx];
 
   return (
-    <div className="cc-mode-mini-stage cc-mode-mini-printer" aria-label="Animated POS receipt printing preview">
+    <div ref={sceneRef} className="cc-mode-mini-stage cc-mode-mini-printer" aria-label="Animated POS receipt printing preview">
       <div className="cc-printer-body">
         <span className="cc-printer-led" />
         <span className="cc-printer-slot" />
@@ -561,27 +623,29 @@ export function ModeCityMiniPreview() {
 
 // Route stops in SVG viewBox coordinates (0 0 220 110)
 const ROUTE_STOPS = [
-  { x: 18, y: 86, label: "Depot" },
-  { x: 70, y: 34, label: "A-108" },
-  { x: 124, y: 78, label: "B-402" },
-  { x: 176, y: 30, label: "C-205" },
-  { x: 204, y: 84, label: "D-11" },
+  { x: 22, y: 80, label: "Depot", ly: 98 },
+  { x: 70, y: 34, label: "A-108", ly: 21 },
+  { x: 124, y: 78, label: "B-402", ly: 96 },
+  { x: 176, y: 30, label: "C-205", ly: 17 },
+  { x: 202, y: 80, label: "D-11", ly: 98 },
 ];
-const ROUTE_PATH = "M 18 86 C 34 50, 52 34, 70 34 S 108 78, 124 78 S 160 30, 176 30 S 200 60, 204 84";
+const ROUTE_PATH = "M 22 80 C 36 48, 52 34, 70 34 S 108 78, 124 78 S 160 30, 176 30 S 198 58, 202 80";
 
 export function ModeB2cMiniPreview() {
   const [stop, setStop] = useState(0);
+  const sceneRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const id = window.setInterval(() => setStop((s) => (s + 1) % ROUTE_STOPS.length), 1500);
-    return () => window.clearInterval(id);
-  }, []);
+  useVisibleInterval(
+    sceneRef,
+    () => setStop((s) => (s + 1) % ROUTE_STOPS.length),
+    1500
+  );
 
   const current = ROUTE_STOPS[stop];
   const delivered = 38 + stop;
 
   return (
-    <div className="cc-mode-mini-stage cc-mode-mini-route" aria-label="Animated B2C delivery route map preview">
+    <div ref={sceneRef} className="cc-mode-mini-stage cc-mode-mini-route" aria-label="Animated B2C delivery route map preview">
       <svg viewBox="0 0 220 110" className="cc-route-svg" aria-hidden="true">
         <path d={ROUTE_PATH} className="cc-route-path-bg" />
         <motion.path
@@ -603,7 +667,7 @@ export function ModeB2cMiniPreview() {
                 strokeWidth={2}
                 transition={{ duration: 0.3 }}
               />
-              <text x={s.x} y={s.y - 10} textAnchor="middle" className="cc-route-label">
+              <text x={s.x} y={s.ly} textAnchor="middle" className="cc-route-label">
                 {s.label}
               </text>
             </g>
@@ -628,10 +692,367 @@ export function ModeB2cMiniPreview() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.25 }}
         >
-          {stop === 0 ? "Route started" : `✓ ${current.label} · 1 can back`}
+          {stop === 0 ? "Route started" : `✓ ${current.label} · Delivered`}
         </motion.b>
       </div>
     </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 4 Distinct Animated Workspaces for the Hero DashboardPreview               */
+/* -------------------------------------------------------------------------- */
+const HERO_CAFE_MENU = [
+  { name: "Masala Chai", price: 30, tag: "Hot" },
+  { name: "Filter Coffee", price: 45, tag: "Hot" },
+  { name: "Paneer Puff", price: 55, tag: "Snack" },
+  { name: "Cold Brew", price: 110, tag: "Iced" },
+  { name: "Veg Roll", price: 70, tag: "Snack" },
+  { name: "Croissant", price: 95, tag: "Bake" },
+];
+
+function HeroCafeWorkspace() {
+  const [tapIdx, setTapIdx] = useState(0);
+  const sceneRef = useRef<HTMLDivElement>(null);
+
+  useVisibleInterval(
+    sceneRef,
+    () => setTapIdx((i) => (i + 1) % HERO_CAFE_MENU.length),
+    1500
+  );
+
+  const currentItem = HERO_CAFE_MENU[tapIdx];
+  const itemSubtotal = currentItem.price * 2 + 45;
+  const payableTotal = Math.round(itemSubtotal * 1.05);
+
+  return (
+    <div ref={sceneRef} className="cc-hero-ws cc-hero-ws-cafe">
+      <div className="cc-hero-ws-head">
+        <div>
+          <span className="cc-dash-eyebrow cc-eyebrow-amber">CAFE COUNTER TERMINAL</span>
+          <h3>Brew &amp; Bean · Live Register</h3>
+        </div>
+        <span className="cc-hero-ws-badge cc-ws-badge-amber">
+          <Coffee size={11} /> 126 Orders
+        </span>
+      </div>
+
+      <div className="cc-hero-cafe-grid">
+        <div className="cc-hero-cafe-pad">
+          {HERO_CAFE_MENU.map((item, idx) => {
+            const active = idx === tapIdx;
+            return (
+              <motion.div
+                key={item.name}
+                className={`cc-hero-cafe-tile${active ? " cc-hero-cafe-tile-active" : ""}`}
+                animate={active ? { scale: [1, 0.94, 1.03, 1] } : { scale: 1 }}
+                transition={{ duration: 0.42 }}
+              >
+                <small>{item.tag}</small>
+                <strong>{item.name}</strong>
+                <span>₹{item.price}</span>
+              </motion.div>
+            );
+          })}
+        </div>
+
+        <div className="cc-hero-cafe-ticket">
+          <div className="cc-hero-ticket-top">
+            <span>Bill #CC-1048</span>
+            <motion.i
+              className="cc-hero-kot-pill"
+              animate={{ opacity: [0.65, 1, 0.65] }}
+              transition={{ duration: 1.6, repeat: Infinity }}
+            >
+              <Clock size={9} /> KOT Prep
+            </motion.i>
+          </div>
+          <div className="cc-hero-ticket-lines">
+            <div>
+              <span>2× {HERO_CAFE_MENU[tapIdx].name}</span>
+              <b>₹{HERO_CAFE_MENU[tapIdx].price * 2}</b>
+            </div>
+            <div>
+              <span>1× Filter Coffee</span>
+              <b>₹45</b>
+            </div>
+            <div className="cc-hero-ticket-gst">
+              <span>CGST + SGST (5%)</span>
+              <b>incl.</b>
+            </div>
+          </div>
+          <div className="cc-hero-ticket-total">
+            <span>Payable</span>
+            <motion.strong
+              key={tapIdx}
+              initial={{ scale: 0.9, opacity: 0.5 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: "spring", stiffness: 360, damping: 20 }}
+            >
+              ₹{payableTotal}
+            </motion.strong>
+          </div>
+          <div className="cc-hero-ticket-cta">
+            <QrCode size={11} /> UPI + WhatsApp Sent
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const HERO_PHARMA_ROWS = [
+  { name: "Amoxicillin 500mg", batch: "#AM24", exp: "04/27", stock: "18 box", status: "OK" },
+  { name: "Paracetamol 650mg", batch: "#PC19", exp: "01/27", stock: "04 box", status: "LOW" },
+  { name: "Vitamin D3 Sachet", batch: "#VD08", exp: "08/27", stock: "42 pcs", status: "OK" },
+];
+
+function HeroPharmacyWorkspace() {
+  const [matchIdx, setMatchIdx] = useState(0);
+  const sceneRef = useRef<HTMLDivElement>(null);
+
+  useVisibleInterval(
+    sceneRef,
+    () => setMatchIdx((i) => (i + 1) % HERO_PHARMA_ROWS.length),
+    1900
+  );
+
+  return (
+    <div ref={sceneRef} className="cc-hero-ws cc-hero-ws-pharma">
+      <div className="cc-hero-ws-head">
+        <div>
+          <span className="cc-dash-eyebrow cc-eyebrow-teal">PHARMACY &amp; GST DESK</span>
+          <h3>CarePlus · Batch &amp; Expiry</h3>
+        </div>
+        <span className="cc-hero-ws-badge cc-ws-badge-teal">
+          <Pill size={11} /> 194 GST Bills
+        </span>
+      </div>
+
+      <div className="cc-hero-search">
+        <Search size={12} />
+        <span>Searching: </span>
+        <motion.b
+          key={matchIdx}
+          initial={{ opacity: 0, y: 3 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.25 }}
+        >
+          {HERO_PHARMA_ROWS[matchIdx].name}
+        </motion.b>
+        <i className="cc-hero-caret" aria-hidden="true" />
+      </div>
+
+      <div className="cc-hero-pharma-list">
+        {HERO_PHARMA_ROWS.map((row, idx) => {
+          const active = idx === matchIdx;
+          const isLow = row.status === "LOW";
+          return (
+            <div
+              key={row.batch}
+              className={`cc-hero-pharma-row${active ? " cc-hero-pharma-row-active" : ""}`}
+            >
+              <div>
+                <strong>{row.name}</strong>
+                <small>
+                  Batch {row.batch} · {row.stock}
+                </small>
+              </div>
+              <span className={`cc-exp-pill${isLow ? " cc-exp-warn" : ""}`}>
+                EXP {row.exp}
+              </span>
+              <span className={`cc-pharma-tag${isLow ? " cc-pharma-low" : ""}`}>
+                {isLow ? "PO Alert" : "In Stock"}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="cc-hero-pharma-foot">
+        <span>
+          <Receipt size={12} /> Tax Invoice <b>#RX-2094</b> · ₹1,420
+        </span>
+        <span className="cc-hero-pharma-sent">
+          <CheckCircle2 size={11} /> WhatsApp PDF
+        </span>
+      </div>
+    </div>
+  );
+}
+
+const HERO_B2B_TOWERS = [34, 52, 76, 48, 66];
+
+function HeroB2bWorkspace() {
+  return (
+    <div className="cc-hero-ws cc-hero-ws-b2b">
+      <div className="cc-hero-ws-head">
+        <div>
+          <span className="cc-dash-eyebrow cc-eyebrow-indigo">WHOLESALE &amp; 3D CITY</span>
+          <h3>Royal Hub · Route Dispatch</h3>
+        </div>
+        <span className="cc-hero-ws-badge cc-ws-badge-indigo">
+          <Truck size={11} /> 4 Vans Active
+        </span>
+      </div>
+
+      <div className="cc-hero-b2b-kpis">
+        <div>
+          <small>Today Dispatch</small>
+          <strong>₹96,400</strong>
+        </div>
+        <div>
+          <small>Client Stores</small>
+          <strong>38 Live</strong>
+        </div>
+        <div>
+          <small>Due Ledger</small>
+          <strong className="cc-b2b-warn">₹14,200</strong>
+        </div>
+      </div>
+
+      <div className="cc-hero-b2b-lower">
+        <div className="cc-hero-b2b-city">
+          <div className="cc-hero-city-bars">
+            {HERO_B2B_TOWERS.map((h, i) => (
+              <motion.span
+                key={i}
+                className="cc-hero-city-bar"
+                style={{ height: `${h}%`, transformOrigin: "bottom center" }}
+                initial={{ scaleY: 0.15 }}
+                animate={{ scaleY: [0.92, 1.04, 0.92] }}
+                transition={{
+                  duration: 2.4 + i * 0.2,
+                  delay: i * 0.12,
+                  repeat: Infinity,
+                  ease: "easeInOut",
+                }}
+              />
+            ))}
+          </div>
+          <div className="cc-hero-city-road">
+            <motion.i
+              animate={{ x: ["-12%", "112%"] }}
+              transition={{ duration: 3.4, repeat: Infinity, ease: "linear" }}
+            />
+          </div>
+          <small>3D Business City</small>
+        </div>
+
+        <div className="cc-hero-b2b-ledger">
+          <div className="cc-hero-ledger-row">
+            <span>Green Mart</span>
+            <b className="cc-led-blue">Slip Sent</b>
+          </div>
+          <div className="cc-hero-ledger-row">
+            <span>City Medical</span>
+            <b className="cc-led-amber">PDF Ready</b>
+          </div>
+          <div className="cc-hero-ledger-row">
+            <span>Metro Cafe</span>
+            <b className="cc-led-green">Paid ₹0</b>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const HERO_B2C_DROPS = [
+  { flat: "B-402 · Priya", info: "2 × 20L · 1 Back", pay: "₹80 UPI" },
+  { flat: "A-108 · Karthik", info: "1 × Tiffin · Wallet", pay: "Paid" },
+  { flat: "C-205 · Meena", info: "2 × 20L · 2 Back", pay: "₹80 Cash" },
+];
+
+function HeroB2cWorkspace() {
+  const [step, setStep] = useState(0);
+  const sceneRef = useRef<HTMLDivElement>(null);
+
+  useVisibleInterval(
+    sceneRef,
+    () => setStep((s) => (s + 1) % HERO_B2C_DROPS.length),
+    1700
+  );
+
+  const doneCount = 38 + step + 1;
+
+  return (
+    <div ref={sceneRef} className="cc-hero-ws cc-hero-ws-b2c">
+      <div className="cc-hero-ws-head">
+        <div>
+          <span className="cc-dash-eyebrow cc-eyebrow-sky">MOBILE-FIRST B2C ROUTE</span>
+          <h3>AquaPure · Tower B Drops</h3>
+        </div>
+        <span className="cc-hero-ws-badge cc-ws-badge-sky">
+          <Droplets size={11} /> {doneCount}/42 Done
+        </span>
+      </div>
+
+      <div className="cc-hero-b2c-layout">
+        <div className="cc-hero-mini-phone">
+          <div className="cc-hero-mini-notch" aria-hidden="true" />
+          <div className="cc-progress-track" style={{ height: 5, marginBottom: 7 }}>
+            <motion.div
+              className="cc-progress-fill cc-fill-blue"
+              animate={{ width: `${Math.round((doneCount / 42) * 100)}%` }}
+              transition={{ duration: 0.4 }}
+            />
+          </div>
+          {HERO_B2C_DROPS.map((drop, i) => {
+            const done = i <= step;
+            return (
+              <motion.div
+                key={drop.flat}
+                className={`cc-hero-phone-item${i === step ? " cc-hero-phone-item-active" : ""}`}
+                animate={i === step ? { scale: [1, 0.96, 1.02, 1] } : { scale: 1 }}
+                transition={{ duration: 0.35 }}
+              >
+                <div>
+                  <strong>{drop.flat}</strong>
+                  <small>{drop.info}</small>
+                </div>
+                <span className={`cc-hero-drop-pill${done ? " cc-hero-drop-done" : ""}`}>
+                  {done ? `✓ ${drop.pay}` : "Drop"}
+                </span>
+              </motion.div>
+            );
+          })}
+        </div>
+
+        <div className="cc-hero-b2c-stats">
+          <div className="cc-hero-stat-tile">
+            <small>Collected Today</small>
+            <strong>₹4,860</strong>
+            <span className="cc-positive">↗ UPI &amp; Cash</span>
+          </div>
+          <div className="cc-hero-stat-tile">
+            <small>Empty Cans Out</small>
+            <strong>19 Jars</strong>
+            <span className="cc-warning">Auto-tracked</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function HeroModeWorkspace({ activeMode }: { activeMode: HeroModeId }) {
+  return (
+    <AnimatePresence mode="wait">
+      <motion.div
+        key={activeMode}
+        className="cc-hero-ws-anim"
+        initial={{ opacity: 0, y: 10, scale: 0.985 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: -8, scale: 0.985 }}
+        transition={{ duration: 0.24, ease: "easeOut" }}
+      >
+        {activeMode === "cafe" && <HeroCafeWorkspace />}
+        {activeMode === "pharmacy" && <HeroPharmacyWorkspace />}
+        {activeMode === "b2b" && <HeroB2bWorkspace />}
+        {activeMode === "b2c" && <HeroB2cWorkspace />}
+      </motion.div>
+    </AnimatePresence>
   );
 }
 

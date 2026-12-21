@@ -196,9 +196,9 @@ export async function POST(request: Request) {
       );
     }
 
-    if (storeName.length < 2) {
+    if (storeName.length > 0 && storeName.length < 2) {
       return NextResponse.json(
-        { ok: false, error: "Please enter your store or business name." },
+        { ok: false, error: "Please enter a valid store or business name." },
         { status: 400 }
       );
     }
@@ -210,7 +210,7 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!email || !EMAIL_REGEX.test(email)) {
+    if (email.length > 0 && !EMAIL_REGEX.test(email)) {
       return NextResponse.json(
         { ok: false, error: "Please enter a valid contact email address." },
         { status: 400 }
@@ -238,8 +238,25 @@ export async function POST(request: Request) {
           { status: 503 }
         );
       }
-    } catch {
-      // If Supabase admin env vars are absent in minimal dev environments, continue to Resend dispatch
+    } catch (gateErr) {
+      const isDevMissingEnv =
+        process.env.NODE_ENV !== "production" &&
+        (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY);
+      if (!isDevMissingEnv) {
+        console.error(
+          "[PublicDemoRequest] Email quota gate unavailable:",
+          gateErr instanceof Error ? gateErr.message : gateErr
+        );
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              "Automated demo email capacity check is temporarily unavailable. Please email support@countercub.com.",
+            code: "EMAIL_QUOTA_UNAVAILABLE",
+          },
+          { status: 503 }
+        );
+      }
     }
 
     // 8. Build sanitized template and dispatch strictly to hardcoded support@countercub.com
@@ -248,7 +265,7 @@ export async function POST(request: Request) {
       name,
       phone,
       email: email || undefined,
-      storeName,
+      storeName: storeName || "Not provided",
       city: city || undefined,
       businessType,
       plan: planLabel,

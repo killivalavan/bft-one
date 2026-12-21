@@ -262,7 +262,9 @@ export default function SitePage() {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD_GRAPH) }}
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(JSON_LD_GRAPH).replace(/</g, "\\u003c"),
+        }}
       />
       <CounterCubLandingPage faqs={SITE_FAQS} />
     </>

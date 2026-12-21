@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import "./CounterCubLandingPage.css";
 import {
   LandingFeatureScenes,
+  HeroModeWorkspace,
   ModePosMiniPreview,
   ModeCityMiniPreview,
   ModeB2cMiniPreview,
@@ -25,7 +26,6 @@ import {
   MapPin,
   Mail,
   Menu,
-  MessageCircle,
   Package,
   Pill,
   Receipt,
@@ -39,7 +39,6 @@ import {
 } from "lucide-react";
 import { validateTenantSlug } from "@/lib/utils/slugValidator";
 import { getPlatformAdminUrl, getTenantUrl } from "@/lib/tenant/hostUrls";
-import { CURRENCY_OPTIONS } from "@/lib/utils/currencies";
 import { CounterCubMark } from "@/components/ui/SeyalLogo";
 
 export type LandingFaqItem = {
@@ -84,165 +83,27 @@ const HERO_PREVIEW_MODES: Record<
     id: HeroPreviewModeId;
     tabLabel: string;
     storeLabel: string;
-    greetingTitle: string;
-    greetingSub: string;
-    metrics: { label: string; value: string; note: string; tone: "positive" | "warning" }[];
-    chartTitle: string;
-    chartTotal: string;
-    bars: number[];
-    activities: {
-      title: string;
-      subtitle: string;
-      rightLabel?: string;
-      tone: "blue" | "green" | "violet";
-      icon: "receipt" | "package" | "users" | "truck";
-    }[];
   }
 > = {
   cafe: {
     id: "cafe",
     tabLabel: "Cafe POS",
     storeLabel: "Brew & Bean Cafe",
-    greetingTitle: "Cafe counter live",
-    greetingSub: "Fast billing, recipe stock & GPS staff check-ins.",
-    metrics: [
-      { label: "Today's sales", value: "₹18,450", note: "↗ 12.8% vs yesterday", tone: "positive" },
-      { label: "Orders billed", value: "126", note: "↗ 8.4% peak rush", tone: "positive" },
-      { label: "Recipe alerts", value: "03", note: "Milk & tea low", tone: "warning" },
-    ],
-    chartTitle: "Counter revenue",
-    chartTotal: "₹82,640",
-    bars: [38, 55, 43, 76, 60, 88, 69, 96, 72, 84, 63, 92],
-    activities: [
-      {
-        title: "Order #1048 billed & sent",
-        subtitle: "WhatsApp receipt · Just now",
-        rightLabel: "₹840",
-        tone: "blue",
-        icon: "receipt",
-      },
-      {
-        title: "Recipe stock auto-deducted",
-        subtitle: "Milk powder · 8 min ago",
-        tone: "green",
-        icon: "package",
-      },
-      {
-        title: "GPS geofenced check-in",
-        subtitle: "Barista shift · 15 min ago",
-        tone: "violet",
-        icon: "users",
-      },
-    ],
   },
   pharmacy: {
     id: "pharmacy",
     tabLabel: "Pharmacy",
     storeLabel: "CarePlus Pharmacy",
-    greetingTitle: "Billing desk ready",
-    greetingSub: "Rapid SKU search, GST invoices & supplier POs.",
-    metrics: [
-      { label: "Counter sales", value: "₹42,890", note: "↗ 16.2% UPI & cash", tone: "positive" },
-      { label: "GST bills", value: "194", note: "100% synced", tone: "positive" },
-      { label: "Low-stock SKUs", value: "04", note: "PO suggested", tone: "warning" },
-    ],
-    chartTitle: "Weekly retail sales",
-    chartTotal: "₹2,48,120",
-    bars: [52, 68, 61, 80, 74, 92, 85, 79, 94, 88, 76, 98],
-    activities: [
-      {
-        title: "Tax Invoice #INV-2094",
-        subtitle: "WhatsApp GST PDF · 2 min ago",
-        rightLabel: "₹1,420",
-        tone: "blue",
-        icon: "receipt",
-      },
-      {
-        title: "Supplier PO #PO-418 received",
-        subtitle: "MedSupply Co · 18 min ago",
-        tone: "green",
-        icon: "package",
-      },
-      {
-        title: "AI Smart Import synced",
-        subtitle: "350 SKUs mapped · 1 hr ago",
-        tone: "violet",
-        icon: "users",
-      },
-    ],
   },
   b2b: {
     id: "b2b",
     tabLabel: "B2B Wholesale",
     storeLabel: "Royal Wholesale Hub",
-    greetingTitle: "Dispatch routes active",
-    greetingSub: "Wholesale dispatches, ledgers & 3D City view.",
-    metrics: [
-      { label: "Route dispatch", value: "₹96,400", note: "↗ 14.5% today", tone: "positive" },
-      { label: "Client stores", value: "38", note: "34 delivered", tone: "positive" },
-      { label: "Collections due", value: "₹14,200", note: "Statements ready", tone: "warning" },
-    ],
-    chartTitle: "Wholesale volume",
-    chartTotal: "₹5,94,800",
-    bars: [48, 62, 70, 66, 82, 75, 91, 86, 95, 89, 84, 97],
-    activities: [
-      {
-        title: "Morning dispatch slip sent",
-        subtitle: "Green Mart · WhatsApp",
-        rightLabel: "₹6,450",
-        tone: "blue",
-        icon: "truck",
-      },
-      {
-        title: "Combined PDF ledger built",
-        subtitle: "Monthly statement · 12 min",
-        tone: "green",
-        icon: "package",
-      },
-      {
-        title: "3D City store status live",
-        subtitle: "All 4 delivery vans active",
-        tone: "violet",
-        icon: "users",
-      },
-    ],
   },
   b2c: {
     id: "b2c",
     tabLabel: "B2C Delivery",
     storeLabel: "AquaPure 20L & Tiffins",
-    greetingTitle: "Morning drops live",
-    greetingSub: "Mobile-first route checklist, empty cans & pending dues.",
-    metrics: [
-      { label: "Drops done", value: "38/42", note: "4 flats left in Tower B", tone: "positive" },
-      { label: "Cash & UPI", value: "₹4,860", note: "↗ 100% mobile logged", tone: "positive" },
-      { label: "Empty cans out", value: "19", note: "Auto-tracked per flat", tone: "warning" },
-    ],
-    chartTitle: "Daily B2C collections",
-    chartTotal: "₹34,250",
-    bars: [44, 58, 66, 72, 68, 84, 79, 88, 92, 86, 91, 96],
-    activities: [
-      {
-        title: "Flat B-402 · 2 × 20L Water Can",
-        subtitle: "1 Empty returned · WhatsApp sent",
-        rightLabel: "₹80",
-        tone: "blue",
-        icon: "truck",
-      },
-      {
-        title: "Lunch Tiffin paused tomorrow",
-        subtitle: "Flat A-104 · 1-tap vacation",
-        tone: "green",
-        icon: "package",
-      },
-      {
-        title: "Advance wallet top-up",
-        subtitle: "UPI received · Priya S.",
-        rightLabel: "+₹500",
-        tone: "violet",
-        icon: "receipt",
-      },
-    ],
   },
 };
 
@@ -263,10 +124,6 @@ const FEATURE_TABS: {
   title: string;
   summary: string;
   bullets: string[];
-  windowTitle: string;
-  windowBadge: string;
-  headers: [string, string, string, string];
-  rows: { col1: string; col2: string; col3: string; col4: string; warn?: boolean }[];
 }[] = [
   {
     id: "pos",
@@ -279,14 +136,6 @@ const FEATURE_TABS: {
       "3-tap counter POS for cafes, pharmacies, supermarkets & retail",
       "Official GST/tax PDF invoices with your digital signature",
       "Instant WhatsApp digital bill & UPI payment link sharing",
-    ],
-    windowTitle: "Recent POS & GST bills",
-    windowBadge: "+ New bill",
-    headers: ["INVOICE", "TYPE", "STATUS", "AMOUNT"],
-    rows: [
-      { col1: "#CC-1048", col2: "Cafe Counter (UPI)", col3: "WhatsApp Sent", col4: "₹840" },
-      { col1: "#RX-2094", col2: "Pharmacy Tax Bill", col3: "Paid", col4: "₹1,420" },
-      { col1: "#RT-5120", col2: "Retail GST Invoice", col3: "Paid", col4: "₹3,250" },
     ],
   },
   {
@@ -301,14 +150,6 @@ const FEATURE_TABS: {
       "AI Expense Advisor flags supplier price inflation automatically",
       "AI Smart Import maps Excel/CSV sheets with 1-click rollback",
     ],
-    windowTitle: "Stock & AI Expense Advisor",
-    windowBadge: "360° Control",
-    headers: ["ITEM / SKU", "STOCK", "SIGNAL", "ACTION"],
-    rows: [
-      { col1: "Amoxicillin 500mg", col2: "18 boxes", col3: "Healthy", col4: "In stock" },
-      { col1: "Full Cream Milk", col2: "8 L", col3: "Price +11%", col4: "Bulk lock", warn: true },
-      { col1: "Arabica Beans", col2: "24 kg", col3: "Recipe Auto", col4: "Tracked" },
-    ],
   },
   {
     id: "payroll",
@@ -321,14 +162,6 @@ const FEATURE_TABS: {
       "GPS geofence check-in verification at your shop location",
       "Automated salary, advance & deduction settlement",
       "Employee Hub timeline + 1-click WhatsApp PDF payslips",
-    ],
-    windowTitle: "Staff Geofence & Payroll",
-    windowBadge: "GPS Verified",
-    headers: ["TEAM MEMBER", "CHECK-IN", "STATUS", "PAYOUT"],
-    rows: [
-      { col1: "Arjun K. (Cashier)", col2: "08:58 AM · 18m", col3: "Inside Zone", col4: "₹18,500" },
-      { col1: "Priya S. (Pharmacist)", col2: "09:02 AM · 12m", col3: "Inside Zone", col4: "₹26,000" },
-      { col1: "Karthik R. (Baker)", col2: "05:30 AM · 9m", col3: "Settled", col4: "WhatsApp PDF" },
     ],
   },
   {
@@ -343,14 +176,6 @@ const FEATURE_TABS: {
       "Automated monthly PDF ledgers & pending balance alerts",
       "Interactive Three.js 3D Business City command view",
     ],
-    windowTitle: "B2B Dispatch & Ledgers",
-    windowBadge: "3D City Live",
-    headers: ["WHOLESALE CLIENT", "DISPATCH", "LEDGER", "BALANCE"],
-    rows: [
-      { col1: "Green Basket Mart", col2: "42 trays", col3: "Slip Sent", col4: "₹12,400" },
-      { col1: "City Medical Hub", col2: "18 boxes", col3: "PDF Ready", col4: "₹24,800" },
-      { col1: "Metro Cafe Chain", col2: "65 loaves", col3: "Paid", col4: "₹0" },
-    ],
   },
   {
     id: "b2c",
@@ -363,14 +188,6 @@ const FEATURE_TABS: {
       "1-tap morning route checklist grouped by apartment or area",
       "Automatic empty water can / steel tiffin return ledger",
       "Prepaid advance wallets, monthly dues & 1-tap WhatsApp UPI",
-    ],
-    windowTitle: "B2C Mobile Route & Empty Cans",
-    windowBadge: "Phone-First",
-    headers: ["HOUSEHOLD", "DROP / CANS", "STATUS", "PENDING"],
-    rows: [
-      { col1: "Flat B-402 · Priya S.", col2: "2 × 20L · 1 Back", col3: "WhatsApp Sent", col4: "₹160" },
-      { col1: "Flat A-108 · Karthik", col2: "1 × Lunch Tiffin", col3: "Adv Wallet", col4: "₹0" },
-      { col1: "Flat C-205 · Meena", col2: "2 × 20L · 2 Back", col3: "Paid UPI", col4: "₹0" },
     ],
   },
 ];
@@ -432,16 +249,51 @@ const PLANS = [
 
 const PRICING_CURRENCIES: {
   code: PricingCurrencyCode;
+  region: string;
   label: string;
   symbol: string;
   rateFromInr: number;
 }[] = [
-  { code: "INR", label: "India (INR ₹)", symbol: "₹", rateFromInr: 1 },
-  { code: "USD", label: "Global (USD $)", symbol: "$", rateFromInr: 1 / 84 },
-  { code: "AED", label: "UAE (AED د.إ)", symbol: "AED ", rateFromInr: 1 / 23 },
-  { code: "GBP", label: "UK (GBP £)", symbol: "£", rateFromInr: 1 / 106 },
-  { code: "EUR", label: "Europe (EUR €)", symbol: "€", rateFromInr: 1 / 91 },
+  { code: "INR", region: "India", label: "India (INR ₹)", symbol: "₹", rateFromInr: 1 },
+  { code: "USD", region: "Global", label: "Global (USD $)", symbol: "$", rateFromInr: 1 / 84 },
+  { code: "AED", region: "UAE / GCC", label: "UAE (AED د.إ)", symbol: "AED ", rateFromInr: 1 / 23 },
+  { code: "GBP", region: "United Kingdom", label: "UK (GBP £)", symbol: "£", rateFromInr: 1 / 106 },
+  { code: "EUR", region: "Europe", label: "Europe (EUR €)", symbol: "€", rateFromInr: 1 / 91 },
 ];
+
+function detectVisitorCurrency(): { code: PricingCurrencyCode; regionLabel: string } {
+  if (typeof window === "undefined") {
+    return { code: "INR", regionLabel: "India" };
+  }
+  const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone || "").toLowerCase();
+  const langs = (navigator.languages || [navigator.language || ""]).map((l) => l.toLowerCase());
+
+  if (tz.includes("kolkata") || tz.includes("calcutta") || langs.some((l) => l === "en-in" || l.endsWith("-in"))) {
+    return { code: "INR", regionLabel: "India" };
+  }
+  if (
+    tz.includes("dubai") ||
+    tz.includes("abu_dhabi") ||
+    tz.includes("muscat") ||
+    tz.includes("riyadh") ||
+    tz.includes("qatar") ||
+    tz.includes("kuwait") ||
+    tz.includes("bahrain") ||
+    langs.some((l) => l.endsWith("-ae"))
+  ) {
+    return { code: "AED", regionLabel: "UAE / GCC" };
+  }
+  if (tz.includes("london") || tz.includes("belfast") || langs.some((l) => l === "en-gb")) {
+    return { code: "GBP", regionLabel: "United Kingdom" };
+  }
+  if (tz.startsWith("europe/")) {
+    return { code: "EUR", regionLabel: "Europe" };
+  }
+  if (tz.startsWith("america/")) {
+    return { code: "USD", regionLabel: "United States" };
+  }
+  return { code: "USD", regionLabel: "Global" };
+}
 
 const DEFAULT_FAQS: LandingFaqItem[] = [
   {
@@ -466,19 +318,13 @@ const DEFAULT_FAQS: LandingFaqItem[] = [
   },
 ];
 
-const FEATURED_GLOBAL_CODES = CURRENCY_OPTIONS.slice(0, 8)
-  .map((c) => `${c.symbol} ${c.code}`)
-  .join(" · ");
+const INFRA_CURRENCY_CHIPS = ["₹ INR", "$ USD", "AED", "£ GBP", "€ EUR", "+31 more"];
 
-const DEFAULT_CLIENTS: Partner[] = [
-  {
-    name: "Brown Fening Tea",
-    category: "Cafe & Tea Lounge · Navalur, Chennai",
-  },
-  {
-    name: "Royal Baker Wholesale",
-    category: "Bakery & B2B Dispatch · Chennai",
-  },
+const PLATFORM_STATS = [
+  { value: "₹0/mo", label: "Free Forever Plan", sub: "Up to 5 products · No card" },
+  { value: "36+", label: "Global Currencies", sub: "India GST & UPI + Worldwide" },
+  { value: "7+", label: "Business Verticals", sub: "POS, Wholesale & B2C Routes" },
+  { value: "100%", label: "Offline-First PWA", sub: "Auto-syncs when online" },
 ];
 
 function formatPlanPrice(inrPrice: number, currencyCode: PricingCurrencyCode): string {
@@ -542,13 +388,6 @@ function Logo() {
       </span>
     </a>
   );
-}
-
-function ActivityIcon({ kind }: { kind: "receipt" | "package" | "users" | "truck" }) {
-  if (kind === "receipt") return <Receipt size={13} />;
-  if (kind === "package") return <Package size={13} />;
-  if (kind === "truck") return <Truck size={13} />;
-  return <Users size={13} />;
 }
 
 function DashboardPreview() {
@@ -628,74 +467,7 @@ function DashboardPreview() {
           </div>
         </aside>
         <main className="cc-dash-main">
-          <div className="cc-dash-heading">
-            <div>
-              <span className="cc-dash-eyebrow">LIVE STORE WORKSPACE</span>
-              <h3>{mode.greetingTitle}</h3>
-              <p>{mode.greetingSub}</p>
-            </div>
-            <span className="cc-period">
-              This month <ChevronDown size={12} />
-            </span>
-          </div>
-          <div className="cc-metric-grid">
-            {mode.metrics.map((m) => (
-              <div className="cc-metric" key={m.label}>
-                <span>{m.label}</span>
-                <strong>{m.value}</strong>
-                <small className={m.tone === "positive" ? "cc-positive" : "cc-warning"}>{m.note}</small>
-              </div>
-            ))}
-          </div>
-          <div className="cc-dash-lower">
-            <div className="cc-chart-card">
-              <div className="cc-card-heading">
-                <div>
-                  <b>{mode.chartTitle}</b>
-                  <small>7-day trend</small>
-                </div>
-                <span>Weekly</span>
-              </div>
-              <div className="cc-chart-total">
-                {mode.chartTotal} <small>sample data</small>
-              </div>
-              <div className="cc-chart-bars" aria-hidden="true">
-                {mode.bars.map((height, index) => (
-                  <i key={index} style={{ height: `${height}%` }} />
-                ))}
-              </div>
-              <div className="cc-chart-days">
-                <span>Mon</span>
-                <span>Tue</span>
-                <span>Wed</span>
-                <span>Thu</span>
-                <span>Fri</span>
-                <span>Sat</span>
-                <span>Sun</span>
-              </div>
-            </div>
-            <div className="cc-activity-card">
-              <div className="cc-card-heading">
-                <div>
-                  <b>Recent activity</b>
-                  <small>Real-time store feed</small>
-                </div>
-                <ArrowUpRight size={14} />
-              </div>
-              {mode.activities.map((act) => (
-                <div className="cc-activity-row" key={act.title}>
-                  <span className={`cc-activity-icon ${act.tone}`}>
-                    <ActivityIcon kind={act.icon} />
-                  </span>
-                  <div>
-                    <b>{act.title}</b>
-                    <small>{act.subtitle}</small>
-                  </div>
-                  {act.rightLabel ? <strong>{act.rightLabel}</strong> : <Check size={14} />}
-                </div>
-              ))}
-            </div>
-          </div>
+          <HeroModeWorkspace activeMode={activeMode} />
         </main>
       </div>
       <div className="cc-floating-notes">
@@ -723,77 +495,150 @@ function DashboardPreview() {
 }
 
 function TrustStripSection({ partners }: { partners: Partner[] }) {
-  const displayPartners = partners.length > 0 ? partners : DEFAULT_CLIENTS;
-
   return (
     <section className="cc-trust-strip-section" aria-labelledby="partners-title">
       <div className="cc-container">
         <div className="cc-section-label" id="partners-title">
-          TRUSTED BY REAL COUNTERS &amp; WHOLESALERS
+          {partners.length > 0
+            ? "TRUSTED BY REAL COUNTERS & WHOLESALERS"
+            : "ENGINEERED FOR HIGH-VOLUME COUNTERS & ROUTES"}
         </div>
-        <div className="cc-partner-cards">
-          {displayPartners.map((partner) => {
-            const initials = partner.name
-              .split(" ")
-              .filter(Boolean)
-              .map((word) => word[0])
-              .slice(0, 2)
-              .join("")
-              .toUpperCase();
 
-            const inner = (
-              <div className="cc-client-inner">
-                {partner.logoUrl ? (
-                  <img src={partner.logoUrl} alt={`${partner.name} logo`} />
-                ) : (
-                  <span className="cc-client-badge" aria-hidden="true">
-                    {initials}
-                  </span>
-                )}
-                <div className="cc-client-meta">
-                  <strong>{partner.name}</strong>
-                  {partner.category && <small>{partner.category}</small>}
+        {partners.length > 0 ? (
+          <div className="cc-partner-cards">
+            {partners.map((partner) => {
+              const initials = partner.name
+                .split(" ")
+                .filter(Boolean)
+                .map((word) => word[0])
+                .slice(0, 2)
+                .join("")
+                .toUpperCase();
+
+              const inner = (
+                <div className="cc-client-inner">
+                  {partner.logoUrl ? (
+                    <img src={partner.logoUrl} alt={`${partner.name} logo`} />
+                  ) : (
+                    <span className="cc-client-badge" aria-hidden="true">
+                      {initials}
+                    </span>
+                  )}
+                  <div className="cc-client-meta">
+                    <strong>{partner.name}</strong>
+                    {partner.category && <small>{partner.category}</small>}
+                  </div>
                 </div>
-              </div>
-            );
+              );
 
-            return partner.websiteUrl ? (
-              <a
-                className="cc-partner-logo"
-                href={partner.websiteUrl}
-                target="_blank"
-                rel="noreferrer"
-                key={partner.name}
-              >
-                {inner}
-              </a>
-            ) : (
-              <div className="cc-partner-logo" key={partner.name}>
-                {inner}
+              return partner.websiteUrl ? (
+                <a
+                  className="cc-partner-logo"
+                  href={partner.websiteUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  key={partner.name}
+                >
+                  {inner}
+                </a>
+              ) : (
+                <div className="cc-partner-logo" key={partner.name}>
+                  {inner}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="cc-stat-bar">
+            {PLATFORM_STATS.map((stat) => (
+              <div className="cc-stat-item" key={stat.label}>
+                <strong>{stat.value}</strong>
+                <span>{stat.label}</span>
+                <small>{stat.sub}</small>
               </div>
-            );
-          })}
-        </div>
-
-        <div className="cc-trust-strip">
-          <span>
-            <CheckCircle2 size={14} /> Free Forever (₹0/mo)
-          </span>
-          <span>
-            <Receipt size={14} /> GST &amp; UPI Billing
-          </span>
-          <span>
-            <MessageCircle size={14} /> WhatsApp Receipts
-          </span>
-          <span>
-            <CloudOff size={14} /> Offline-First PWA
-          </span>
-          <span>
-            <Globe size={14} /> 36+ Currencies
-          </span>
-        </div>
+            ))}
+          </div>
+        )}
       </div>
     </section>
+  );
+}
+
+function WorksOfflineTile() {
+  const [phase, setPhase] = useState<"offline" | "synced">("offline");
+  const [manualToggleCount, setManualToggleCount] = useState(0);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced) return;
+
+    const duration = phase === "offline" ? 3600 : 2600;
+    const timer = window.setTimeout(() => {
+      setPhase((prev) => (prev === "offline" ? "synced" : "offline"));
+    }, duration);
+
+    return () => window.clearTimeout(timer);
+  }, [phase, manualToggleCount]);
+
+  const handleToggle = () => {
+    setPhase((prev) => (prev === "offline" ? "synced" : "offline"));
+    setManualToggleCount((c) => c + 1);
+  };
+
+  const isSynced = phase === "synced";
+
+  return (
+    <article
+      className={`cc-infra-card cc-infra-offline ${
+        isSynced ? "cc-offline-state-synced" : "cc-offline-state-offline"
+      }`}
+      onClick={handleToggle}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          handleToggle();
+        }
+      }}
+      role="button"
+      tabIndex={0}
+      aria-label={
+        isSynced
+          ? "Works Offline — currently showing Synced state. Click to preview Offline state."
+          : "Works Offline — currently showing Offline state. Click to preview Synced state."
+      }
+    >
+      <div className="cc-infra-top">
+        <span className="cc-infra-icon" aria-hidden="true">
+          <span className="cc-offline-icon-slot">
+            <CloudOff size={20} className="cc-offline-icon-off" />
+            <CheckCircle2 size={20} className="cc-offline-icon-on" />
+          </span>
+        </span>
+        <span className="cc-infra-tag">Never miss a sale</span>
+      </div>
+      <h3>Works Offline</h3>
+      <p>Internet down? Keep billing. Everything auto-syncs the moment you&apos;re back online.</p>
+      <div className="cc-infra-visual cc-infra-sync" aria-hidden="true">
+        <span className="cc-sync-chip cc-sync-off">
+          <i /> Offline · 12 bills saved
+        </span>
+        <motion.span
+          className="cc-sync-arrow"
+          animate={isSynced ? { x: 0 } : { x: [0, 4, 0] }}
+          transition={
+            isSynced
+              ? { duration: 0.25, ease: "easeOut" }
+              : { duration: 1.2, repeat: Infinity, ease: "easeInOut" }
+          }
+        >
+          <ArrowRight size={14} />
+        </motion.span>
+        <span className="cc-sync-chip cc-sync-on">
+          <CheckCircle2 size={12} /> Synced
+        </span>
+      </div>
+    </article>
   );
 }
 
@@ -809,7 +654,10 @@ export function CounterCubLandingPage({
   const [storeSlug, setStoreSlug] = useState("");
   const [slugError, setSlugError] = useState("");
   const [activeFeatureTab, setActiveFeatureTab] = useState<FeatureTabId>("pos");
+  const [featuresInView, setFeaturesInView] = useState(false);
+  const featuresSectionRef = useRef<HTMLElement | null>(null);
   const [pricingCurrency, setPricingCurrency] = useState<PricingCurrencyCode>("INR");
+  const [detectedRegion, setDetectedRegion] = useState<string>("India");
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
   const [demoName, setDemoName] = useState("");
   const [demoPhone, setDemoPhone] = useState("");
@@ -830,12 +678,75 @@ export function CounterCubLandingPage({
     }
   }, [platformUrl]);
 
+  useEffect(() => {
+    const detected = detectVisitorCurrency();
+    setPricingCurrency(detected.code);
+    setDetectedRegion(detected.regionLabel);
+  }, []);
+
+  const activeCurrencyCfg =
+    PRICING_CURRENCIES.find((c) => c.code === pricingCurrency) || PRICING_CURRENCIES[0];
+
   const resolvedPlatformUrl = platformUrl || clientPlatformUrl;
   const resolvedSignupUrl = signupUrl || "#book-demo";
   const faqItems = faqs && faqs.length > 0 ? faqs : DEFAULT_FAQS;
-  const activeFeature = FEATURE_TABS.find((t) => t.id === activeFeatureTab) || FEATURE_TABS[0];
+  const activeFeatureIndex = Math.max(
+    0,
+    FEATURE_TABS.findIndex((t) => t.id === activeFeatureTab)
+  );
+  const activeFeature = FEATURE_TABS[activeFeatureIndex] || FEATURE_TABS[0];
+  const nextFeature = FEATURE_TABS[(activeFeatureIndex + 1) % FEATURE_TABS.length];
+
+  useEffect(() => {
+    const el = featuresSectionRef.current;
+    if (!el || !("IntersectionObserver" in window)) {
+      setFeaturesInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => setFeaturesInView(Boolean(entry?.isIntersecting)),
+      { threshold: 0.1 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!featuresInView) return;
+    const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (mediaQuery.matches) return;
+    let timer: number | null = null;
+
+    const start = () => {
+      if (timer === null && !document.hidden) {
+        timer = window.setTimeout(() => {
+          setActiveFeatureTab(nextFeature.id);
+        }, 6000);
+      }
+    };
+    const stop = () => {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const onVisibility = () => (document.hidden ? stop() : start());
+    document.addEventListener("visibilitychange", onVisibility);
+    start();
+
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [activeFeatureTab, nextFeature.id, featuresInView]);
   const selectedDemoIndustryName =
     INDUSTRIES.find((i) => i.id === demoIndustry)?.name || INDUSTRIES[0].name;
+  const previewSlug = demoStoreName
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 28);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -856,6 +767,21 @@ export function CounterCubLandingPage({
     setSlugError("");
     window.location.assign(getTenantUrl(check.normalizedSlug, "/login"));
   };
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [mobileMenuOpen]);
 
   const closeMobileMenu = () => setMobileMenuOpen(false);
 
@@ -884,20 +810,25 @@ export function CounterCubLandingPage({
   const handleDemoSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (demoSubmitting) return;
-    if (
-      !demoName.trim() ||
-      !demoPhone.trim() ||
-      !demoStoreName.trim() ||
-      !demoCity.trim() ||
-      !demoEmail.trim()
-    ) {
-      setDemoError(
-        "Please fill in your name, phone/WhatsApp, store name, city/country, and email."
-      );
+    if (demoName.trim().length < 2) {
+      setDemoError("Please enter your full name.");
       return;
     }
 
-    if (!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,20}$/.test(demoEmail.trim())) {
+    if (!/^[0-9+\-() ]{7,25}$/.test(demoPhone.trim())) {
+      setDemoError("Please enter a valid phone or WhatsApp number.");
+      return;
+    }
+
+    if (demoCity.trim().length < 2) {
+      setDemoError("Please enter your city and country.");
+      return;
+    }
+
+    if (
+      demoEmail.trim() &&
+      !/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,20}$/.test(demoEmail.trim())
+    ) {
       setDemoError("Please enter a valid contact email address.");
       return;
     }
@@ -951,7 +882,8 @@ export function CounterCubLandingPage({
             <div className="cc-free-ribbon-copy">
               <span className="cc-free-ribbon-badge">FREE FOREVER</span>
               <span>
-                <strong>POS &amp; B2B Billing Dashboard at ₹0/mo</strong> · Up to 5 products · No credit card
+                <strong>POS &amp; B2B at ₹0/mo</strong>
+                <span className="cc-ribbon-desktop-extra"> · Up to 5 products · No credit card</span>
               </span>
             </div>
             <div className="cc-free-ribbon-actions">
@@ -975,7 +907,7 @@ export function CounterCubLandingPage({
         </div>
       )}
 
-      <header className="cc-nav">
+      <header className={`cc-nav${mobileMenuOpen ? " cc-nav-open" : ""}`}>
         <div
           className="cc-container"
           style={{ display: "flex", alignItems: "center", justifyContent: "space-between", height: "100%" }}
@@ -1007,37 +939,63 @@ export function CounterCubLandingPage({
           >
             {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
-          {mobileMenuOpen && (
-            <>
-              <div className="cc-mobile-backdrop" onClick={closeMobileMenu} aria-hidden="true" />
-              <nav className="cc-mobile-menu" aria-label="Mobile navigation">
+          <AnimatePresence>
+            {mobileMenuOpen && (
+              <motion.nav
+                className="cc-mobile-menu"
+                aria-label="Mobile navigation"
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.13, ease: "easeOut" }}
+              >
                 <a href="#modes" onClick={closeMobileMenu}>
-                  Modes
+                  <Boxes size={15} />
+                  <span>Modes</span>
                 </a>
                 <a href="#features" onClick={closeMobileMenu}>
-                  Features
+                  <Zap size={15} />
+                  <span>Features</span>
                 </a>
                 <a href="#pricing" onClick={closeMobileMenu}>
-                  Pricing
+                  <Receipt size={15} />
+                  <span>Pricing</span>
                 </a>
                 <a href="#faq" onClick={closeMobileMenu}>
-                  FAQ
+                  <CheckCircle2 size={15} />
+                  <span>FAQ</span>
                 </a>
+                <div className="cc-mobile-divider" aria-hidden="true" />
                 <button type="button" className="cc-mobile-link" onClick={scrollToWorkspaceLogin}>
-                  Store login
+                  <ShieldCheck size={15} />
+                  <span>Store login</span>
                 </button>
                 <button
                   type="button"
-                  className="cc-primary-btn"
+                  className="cc-primary-btn cc-mobile-cta"
                   onClick={() => scrollToDemoForm({ planName: "Free" })}
                 >
-                  Start Free <ArrowRight size={15} />
+                  Start Free <ArrowRight size={14} />
                 </button>
-              </nav>
-            </>
-          )}
+              </motion.nav>
+            )}
+          </AnimatePresence>
         </div>
       </header>
+
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <motion.div
+            className="cc-mobile-backdrop"
+            onClick={closeMobileMenu}
+            aria-hidden="true"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.12 }}
+          />
+        )}
+      </AnimatePresence>
 
       <main>
         <section className="cc-hero">
@@ -1078,7 +1036,8 @@ export function CounterCubLandingPage({
                 <div className="cc-trust-note">
                   <CheckCircle2 size={14} />
                   <span>
-                    Free forever (₹0/mo) · Works offline · Already have a store?{" "}
+                    Free forever (₹0/mo) · Works offline ·{" "}
+                    <span className="cc-trust-desktop-extra">Already have a store? </span>
                     <button
                       type="button"
                       className="cc-login"
@@ -1176,15 +1135,15 @@ export function CounterCubLandingPage({
                     <Smartphone size={19} />
                   </span>
                 </div>
-                <h3>Water Cans, Tiffins &amp; Daily B2C</h3>
+                <h3>Daily Delivery &amp; Mobile B2C</h3>
                 <p>
-                  100% smartphone-first — 1-tap apartment drops, empty can/dabba ledger &amp;
-                  WhatsApp UPI pending.
+                  100% smartphone-first — 1-tap route drops, advance wallets, pending dues &amp;
+                  WhatsApp UPI bills.
                 </p>
                 <div className="cc-mode-tags">
-                  <span>Water Cans</span>
+                  <span>Milk &amp; Dairy</span>
                   <span>Home Food</span>
-                  <span>Empty Cans</span>
+                  <span>Water Cans</span>
                   <span>Phone-First</span>
                 </div>
                 <ModeB2cMiniPreview />
@@ -1200,7 +1159,7 @@ export function CounterCubLandingPage({
           </div>
         </section>
 
-        <section className="cc-section cc-section-soft" id="features">
+        <section className="cc-section cc-section-soft" id="features" ref={featuresSectionRef}>
           <div className="cc-container">
             <div className="cc-section-heading">
               <div className="cc-section-label">EVERYTHING IN ONE WORKSPACE</div>
@@ -1210,29 +1169,47 @@ export function CounterCubLandingPage({
               <p>Explore the five core workflows included in your CounterCub dashboard.</p>
             </div>
 
-            <div className="cc-feature-tabs" role="tablist" aria-label="CounterCub feature workflows">
-              {FEATURE_TABS.map((tab) => {
-                const isActive = activeFeatureTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() => setActiveFeatureTab(tab.id)}
-                    className={`cc-feature-tab${isActive ? " cc-feature-tab-active" : ""}`}
-                  >
-                    {isActive && (
-                      <motion.span
-                        layoutId="cc-feature-tab-pill"
-                        className="cc-feature-tab-pill"
-                        transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                      />
-                    )}
-                    <span className="cc-feature-tab-label">{tab.label}</span>
-                  </button>
-                );
-              })}
+            <div className="cc-feature-tabs-track">
+              <div className="cc-feature-tabs" role="tablist" aria-label="CounterCub feature workflows">
+                {FEATURE_TABS.map((tab) => {
+                  const isActive = activeFeatureTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => setActiveFeatureTab(tab.id)}
+                      className={`cc-feature-tab${isActive ? " cc-feature-tab-active" : ""}`}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="cc-feature-tab-pill"
+                          className="cc-feature-tab-pill"
+                          transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                        />
+                      )}
+                      <span className="cc-feature-tab-label">
+                        {tab.id === "pos" && <Receipt size={14} />}
+                        {tab.id === "stock" && <Package size={14} />}
+                        {tab.id === "payroll" && <MapPin size={14} />}
+                        {tab.id === "b2b" && <Boxes size={14} />}
+                        {tab.id === "b2c" && <Smartphone size={14} />}
+                        <span>{tab.label}</span>
+                      </span>
+                      {isActive && (
+                        <motion.span
+                          key={`${tab.id}-progress`}
+                          className="cc-feature-tab-progress"
+                          initial={{ scaleX: 0 }}
+                          animate={{ scaleX: 1 }}
+                          transition={{ duration: 6, ease: "linear" }}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="cc-product-showcase cc-showcase-card" role="tabpanel">
@@ -1258,7 +1235,7 @@ export function CounterCubLandingPage({
                       </span>
                     ))}
                   </div>
-                  <div style={{ marginTop: 18 }}>
+                  <div className="cc-showcase-actions">
                     <button
                       type="button"
                       className="cc-primary-btn"
@@ -1266,41 +1243,76 @@ export function CounterCubLandingPage({
                     >
                       Try It Free Forever <ArrowRight size={14} />
                     </button>
+                    <button
+                      type="button"
+                      className="cc-showcase-next-btn"
+                      onClick={() => setActiveFeatureTab(nextFeature.id)}
+                    >
+                      Next: {nextFeature.label} <ArrowRight size={14} />
+                    </button>
                   </div>
                 </motion.div>
               </AnimatePresence>
             </div>
 
+            <div className="cc-infra-head">
+              <span className="cc-infra-head-line" aria-hidden="true" />
+              <span>BUILT INTO EVERY PLAN · EVEN FREE</span>
+              <span className="cc-infra-head-line" aria-hidden="true" />
+            </div>
+
             <div className="cc-infra-strip">
-              <article className="cc-infra-card">
-                <span className="cc-industry-icon">
-                  <CloudOff size={18} />
-                </span>
-                <div>
-                  <h3>Offline-First PWA</h3>
-                  <p>Keep billing during internet drops with IndexedDB; auto-syncs when online.</p>
+              <WorksOfflineTile />
+
+              <article className="cc-infra-card cc-infra-global">
+                <div className="cc-infra-top">
+                  <span className="cc-infra-icon">
+                    <Globe size={20} />
+                  </span>
+                  <span className="cc-infra-tag">India + 36 countries</span>
+                </div>
+                <h3>GST, UPI &amp; 36+ Currencies</h3>
+                <p>GSTIN invoices and UPI built in for India — plus local currency &amp; timezone worldwide.</p>
+                <div className="cc-infra-visual cc-infra-chips" aria-hidden="true">
+                  {INFRA_CURRENCY_CHIPS.map((chip, i) => (
+                    <motion.span
+                      key={chip}
+                      initial={{ opacity: 0, y: 6 }}
+                      whileInView={{ opacity: 1, y: 0 }}
+                      viewport={{ once: true }}
+                      transition={{ delay: i * 0.06, duration: 0.3 }}
+                    >
+                      {chip}
+                    </motion.span>
+                  ))}
                 </div>
               </article>
-              <article className="cc-infra-card">
-                <span className="cc-industry-icon">
-                  <Globe size={18} />
-                </span>
-                <div>
-                  <h3>India GST + 36+ Currencies</h3>
-                  <p>GSTIN, UPI &amp; ₹ INR built in, plus {FEATURED_GLOBAL_CODES} &amp; more.</p>
+
+              <article className="cc-infra-card cc-infra-domain">
+                <div className="cc-infra-top">
+                  <span className="cc-infra-icon">
+                    <ShieldCheck size={20} />
+                  </span>
+                  <span className="cc-infra-tag">Zero-trust secure</span>
                 </div>
-              </article>
-              <article className="cc-infra-card">
-                <span className="cc-industry-icon">
-                  <ShieldCheck size={18} />
-                </span>
-                <div>
-                  <h3>Dedicated Store Subdomain</h3>
-                  <p>
-                    Zero-Trust Multi-Tenant Retail &amp; Cafe Operating System — isolated{" "}
-                    <code>&lt;store&gt;.countercub.com</code> workspace.
-                  </p>
+                <h3>Your Own Store Address</h3>
+                <p title="Zero-Trust Multi-Tenant Retail &amp; Cafe Operating System">
+                  A private, isolated workspace for your team with role-based staff logins.
+                </p>
+                <div className="cc-infra-visual cc-infra-url" aria-hidden="true">
+                  <ShieldCheck size={13} />
+                  <span>
+                    <b>yourstore</b>.countercub.com
+                  </span>
+                  <motion.i
+                    className="cc-url-caret"
+                    animate={{ opacity: [1, 0, 1] }}
+                    transition={{ duration: 1, repeat: Infinity }}
+                  />
                 </div>
+                <span className="cc-visually-hidden">
+                  Zero-Trust Multi-Tenant Retail &amp; Cafe Operating System
+                </span>
               </article>
             </div>
           </div>
@@ -1315,26 +1327,22 @@ export function CounterCubLandingPage({
                 Start free forever. <span>Upgrade only when you grow.</span>
               </h2>
               <p>
-                No credit card required for the Free plan. Preview prices in Indian Rupees or global
-                currencies.
+                No credit card required for the Free plan. Prices adjust automatically to your
+                location.
               </p>
             </div>
 
-            <div
-              className="cc-currency-switcher"
-              role="group"
-              aria-label="Preview plan pricing currency"
-            >
-              {PRICING_CURRENCIES.map((cur) => (
-                <button
-                  key={cur.code}
-                  type="button"
-                  onClick={() => setPricingCurrency(cur.code)}
-                  className={`cc-currency-btn${pricingCurrency === cur.code ? " cc-currency-btn-active" : ""}`}
-                >
-                  {cur.label}
-                </button>
-              ))}
+            <div className="cc-location-picker-wrap">
+              <div className="cc-location-pill cc-location-pill-static" role="status">
+                <span className="cc-location-dot" aria-hidden="true" />
+                <MapPin size={13} />
+                <span>
+                  Prices for{" "}
+                  <strong>
+                    {detectedRegion} ({activeCurrencyCfg.code} {activeCurrencyCfg.symbol.trim()})
+                  </strong>
+                </span>
+              </div>
             </div>
 
             <div className="cc-pricing-grid">
@@ -1345,12 +1353,22 @@ export function CounterCubLandingPage({
                 >
                   {plan.featured && <div className="cc-price-popular">POPULAR CHOICE</div>}
                   {plan.inrPrice === 0 && (
-                    <div className="cc-price-free-badge">FREE FOREVER · ₹0</div>
+                    <div className="cc-price-free-badge">
+                      FREE FOREVER · {formatPlanPrice(0, pricingCurrency)}
+                    </div>
                   )}
                   <h3>{plan.name}</h3>
                   <div className="cc-price-description">{plan.description}</div>
                   <div className="cc-price-amount">
-                    {formatPlanPrice(plan.inrPrice, pricingCurrency)}
+                    <motion.span
+                      key={`${plan.name}-${pricingCurrency}`}
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.22, ease: "easeOut" }}
+                      style={{ display: "inline-block" }}
+                    >
+                      {formatPlanPrice(plan.inrPrice, pricingCurrency)}
+                    </motion.span>
                     <small> / month</small>
                   </div>
                   <div className="cc-price-period">
@@ -1392,68 +1410,58 @@ export function CounterCubLandingPage({
           <div className="cc-container">
             <div className="cc-demo-grid">
               <div className="cc-demo-copy">
-                <div className="cc-section-label">CLAIM FREE DASHBOARD &amp; STORE SETUP</div>
+                <div className="cc-section-label">FREE SETUP · ZERO RISK</div>
                 <h2>
-                  Claim your Free Dashboard <span>in 2 minutes.</span>
+                  Claim your Free Dashboard
+                  <br />
+                  <span>in 2 minutes.</span>
                 </h2>
                 <p>
-                  Get your dedicated store workspace set up on the Free Forever plan (₹0/mo) — or
-                  request a live walkthrough for your team.
+                  No card, no expiry. Tell us about your business and we&apos;ll set up your private
+                  store workspace ready for billing.
                 </p>
-                <div className="cc-check-list">
-                  <span>
-                    <CheckCircle2 size={15} /> Dedicated &lt;yourstore&gt;.countercub.com workspace
-                  </span>
-                  <span>
-                    <CheckCircle2 size={15} /> Assisted Excel/CSV catalog import with AI Smart Import
-                  </span>
-                  <span>
-                    <CheckCircle2 size={15} /> Free Forever (up to 5 products) · No card needed
-                  </span>
-                </div>
-                <div className="cc-demo-contact">
-                  <Mail size={16} style={{ color: "#2563eb" }} />
-                  <span>
-                    Direct inbox: <strong>support@countercub.com</strong>
-                  </span>
-                </div>
 
-                <form
-                  id="workspace"
-                  className="cc-inline-workspace"
-                  onSubmit={openStoreWorkspace}
-                >
-                  <label className="cc-url-label" htmlFor="cc-store-slug">
-                    Already have a CounterCub store? Log in directly:
-                  </label>
-                  <div className="cc-inline-workspace-row">
-                    <div className="cc-url-field">
-                      <input
-                        id="cc-store-slug"
-                        autoComplete="off"
-                        value={storeSlug}
-                        onChange={(event) => {
-                          setStoreSlug(event.target.value);
-                          setSlugError("");
-                        }}
-                        placeholder="yourstore"
-                      />
-                      <span className="cc-url-suffix">.countercub.com</span>
+                <ol className="cc-setup-steps">
+                  <li>
+                    <span className="cc-step-num">01</span>
+                    <div>
+                      <strong>Share your store name</strong>
+                      <small>Takes under 30 seconds — no credit card required.</small>
                     </div>
-                    <button type="submit" className="cc-secondary-btn cc-inline-login-btn">
-                      Open <ArrowRight size={14} />
-                    </button>
-                  </div>
-                  {slugError && (
-                    <div className="cc-url-error" role="alert">
-                      {slugError}
+                  </li>
+                  <li>
+                    <span className="cc-step-num">02</span>
+                    <div>
+                      <strong>We launch your private address</strong>
+                      <small>Your isolated &lt;store&gt;.countercub.com workspace + AI Excel import.</small>
                     </div>
-                  )}
-                  <div className="cc-url-hint">Example: yourstore.countercub.com/login</div>
-                </form>
+                  </li>
+                  <li>
+                    <span className="cc-step-num">03</span>
+                    <div>
+                      <strong>Start billing free forever</strong>
+                      <small>Up to 5 products at {formatPlanPrice(0, pricingCurrency)}/mo — upgrade anytime.</small>
+                    </div>
+                  </li>
+                </ol>
+
+                <div className="cc-demo-contact">
+                  <Mail size={15} style={{ color: "#2563eb" }} />
+                  <span>
+                    Prefer email? <strong>support@countercub.com</strong>
+                  </span>
+                </div>
               </div>
 
-              <div className="cc-demo-card">
+              <div className="cc-demo-card cc-demo-card-elevated">
+                <div className="cc-demo-card-ribbon">
+                  <CheckCircle2 size={13} />
+                  <span>
+                    {demoPlan === "Free"
+                      ? `FREE FOREVER · ${formatPlanPrice(0, pricingCurrency)}/MO · NO CARD NEEDED`
+                      : `FREE DEMO · ${demoPlan.toUpperCase()} PLAN`}
+                  </span>
+                </div>
                 {demoSubmitted ? (
                   <div className="cc-demo-success" role="status">
                     <div className="cc-demo-success-head">
@@ -1466,10 +1474,17 @@ export function CounterCubLandingPage({
                       shortly.
                     </p>
                     <div className="cc-demo-summary">
-                      <span>
-                        <strong>Store:</strong> {demoStoreName}
-                        {demoCity.trim() ? ` (${demoCity.trim()})` : ""}
-                      </span>
+                      {demoStoreName.trim() && (
+                        <span>
+                          <strong>Store:</strong> {demoStoreName.trim()}
+                          {demoCity.trim() ? ` (${demoCity.trim()})` : ""}
+                        </span>
+                      )}
+                      {!demoStoreName.trim() && demoCity.trim() && (
+                        <span>
+                          <strong>City / Country:</strong> {demoCity.trim()}
+                        </span>
+                      )}
                       <span>
                         <strong>Phone / WhatsApp:</strong> {demoPhone}
                       </span>
@@ -1541,11 +1556,10 @@ export function CounterCubLandingPage({
                         />
                       </div>
                       <div className="cc-demo-field">
-                        <label htmlFor="cc-demo-store">Business / Store Name *</label>
+                        <label htmlFor="cc-demo-store">Business / Store Name (Optional)</label>
                         <input
                           id="cc-demo-store"
                           type="text"
-                          required
                           maxLength={120}
                           value={demoStoreName}
                           onChange={(e) => {
@@ -1571,11 +1585,10 @@ export function CounterCubLandingPage({
                         />
                       </div>
                       <div className="cc-demo-field cc-demo-field-full">
-                        <label htmlFor="cc-demo-email">Contact Email *</label>
+                        <label htmlFor="cc-demo-email">Contact Email (Optional)</label>
                         <input
                           id="cc-demo-email"
                           type="email"
-                          required
                           maxLength={120}
                           value={demoEmail}
                           onChange={(e) => {
@@ -1614,6 +1627,13 @@ export function CounterCubLandingPage({
                         </select>
                       </div>
                     </div>
+                    <div className="cc-live-slug-preview">
+                      <ShieldCheck size={13} />
+                      <span>
+                        Your workspace:{" "}
+                        <b>{previewSlug || "yourstore"}</b>.countercub.com
+                      </span>
+                    </div>
                     {demoError && (
                       <div className="cc-url-error" role="alert" style={{ marginTop: 10 }}>
                         {demoError}
@@ -1623,7 +1643,7 @@ export function CounterCubLandingPage({
                       type="submit"
                       className="cc-primary-btn"
                       disabled={demoSubmitting}
-                      style={{ width: "100%", marginTop: 14 }}
+                      style={{ width: "100%", marginTop: 12, padding: "13px 16px", fontSize: 13.5 }}
                     >
                       {demoSubmitting
                         ? "Sending request..."
@@ -1632,10 +1652,47 @@ export function CounterCubLandingPage({
                           : `Book Free Demo (${demoPlan})`}{" "}
                       {!demoSubmitting && <ArrowRight size={15} />}
                     </button>
+                    <p className="cc-demo-reassurance">
+                      Replies on WhatsApp &amp; Email · Zero spam · Cancel or upgrade anytime
+                    </p>
                   </form>
                 )}
               </div>
             </div>
+
+            <form
+              id="workspace"
+              className="cc-existing-store-bar"
+              onSubmit={openStoreWorkspace}
+            >
+              <div className="cc-existing-store-copy">
+                <strong>Already have a CounterCub store?</strong>
+                <span>Jump straight to your workspace login (yourstore.countercub.com/login).</span>
+              </div>
+              <div className="cc-existing-store-controls">
+                <div className="cc-url-field">
+                  <input
+                    id="cc-store-slug"
+                    autoComplete="off"
+                    value={storeSlug}
+                    onChange={(event) => {
+                      setStoreSlug(event.target.value);
+                      setSlugError("");
+                    }}
+                    placeholder="yourstore"
+                  />
+                  <span className="cc-url-suffix">.countercub.com</span>
+                </div>
+                <button type="submit" className="cc-secondary-btn cc-inline-login-btn">
+                  Log in <ArrowRight size={14} />
+                </button>
+              </div>
+              {slugError && (
+                <div className="cc-url-error" role="alert" style={{ gridColumn: "1 / -1", marginTop: 0 }}>
+                  {slugError}
+                </div>
+              )}
+            </form>
           </div>
         </section>
 
@@ -1660,13 +1717,34 @@ export function CounterCubLandingPage({
                       onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
                     >
                       <span>{item.question}</span>
-                      <ChevronDown size={17} />
+                      <span className="cc-faq-icon" aria-hidden="true">
+                        <ChevronDown size={16} />
+                      </span>
                     </button>
-                    {isOpen && <div className="cc-faq-a">{item.answer}</div>}
+                    <AnimatePresence initial={false}>
+                      {isOpen && (
+                        <motion.div
+                          key="content"
+                          initial={{ height: 0, opacity: 0 }}
+                          animate={{ height: "auto", opacity: 1 }}
+                          exit={{ height: 0, opacity: 0 }}
+                          transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+                          style={{ overflow: "hidden" }}
+                        >
+                          <div className="cc-faq-a">{item.answer}</div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
                 );
               })}
             </div>
+
+            <p className="cc-faq-foot">
+              Still have questions? <span className="cc-faq-foot-extra">Email </span>
+              <a href="mailto:support@countercub.com">support@countercub.com</a>
+              <span className="cc-faq-foot-extra"> — we reply fast.</span>
+            </p>
           </div>
         </section>
       </main>
@@ -1721,7 +1799,7 @@ export function CounterCubLandingPage({
             </div>
           </div>
           <div className="cc-footer-bottom">
-            <span>© {new Date().getFullYear()} CounterCub. All rights reserved.</span>
+            <span suppressHydrationWarning>© {new Date().getFullYear()} CounterCub. All rights reserved.</span>
             <span>Free POS · GST Billing · B2B Wholesale · B2C Mobile Delivery</span>
           </div>
         </div>

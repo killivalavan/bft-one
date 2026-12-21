@@ -27,39 +27,6 @@ export interface Business {
   is_active: boolean;
 }
 
-export const DEFAULT_BUSINESS: Business = {
-  id: "a0000000-0000-0000-0000-000000000001",
-  name: "Brown Fening Tea",
-  slug: "bft-navalur",
-  logo_url: "/dummy-logo.svg",
-  signature_url: "/default-signature.svg",
-  address: "255, Rajiv Gandhi Salai (OMR), Navalur,\nChennai,\nTamil Nadu, India - 600130",
-  phone: "+91 98765 43210",
-  gstin: "",
-  upi_id: "",
-  currency_symbol: "₹",
-  timezone: "Asia/Kolkata",
-  geofence_lat: 12.8439,
-  geofence_lng: 80.2268,
-  geofence_radius_meters: 150,
-  geofence_enabled: true,
-  enabled_modules: {
-    billing: true,
-    invoices: true,
-    sales: true,
-    expenses: true,
-    timesheet: true,
-    stock: true,
-    salary: true,
-    contacts: true,
-    b2b_bridge: true,
-    baker_mode: true,
-  },
-  plan_type: "pro",
-  max_users: 50,
-  is_active: true,
-};
-
 /**
  * Neutral, store-less placeholder used while the real tenant is being resolved.
  * Carries no store name/id so that no other store's identity (or localStorage namespace)
