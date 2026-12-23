@@ -2,6 +2,7 @@
 
 import React from "react";
 import RaiseIssueModal from "@/components/support/RaiseIssueModal";
+import { ReplayTourCard } from "@/components/onboarding/ReplayTourCard";
 import { LifeBuoy, Sparkles, ShieldCheck } from "lucide-react";
 import { useTenant } from "@/lib/context/TenantContext";
 
@@ -41,6 +42,7 @@ export default function BakerSupportPage() {
 
       {/* Main Support Workspace */}
       <div className="w-full px-1 sm:px-2 md:px-0 pt-1 pb-6 space-y-5 sm:space-y-6">
+        <ReplayTourCard />
         <RaiseIssueModal isOpen={true} isInline={true} onClose={() => {}} />
       </div>
     </div>

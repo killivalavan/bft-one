@@ -16,13 +16,14 @@ import {
   FileSignature, Building2, Crop,
   Navigation, Crosshair, ExternalLink, ShieldCheck, LocateFixed,
   ClipboardPaste, Check, Loader2, CreditCard, CalendarCheck2, Copy,
-  Star, Sparkles, ArrowRight, Info
+  Star, Sparkles, ArrowRight, Info, QrCode, Upload, Trash2
 } from "lucide-react";
 import { saveShopGeofence, parseCoordinatesInput, metersBetween } from "@/lib/geofence";
 import { useProfile } from "@/lib/hooks/useProfile";
 import { formatCafeName } from "@/lib/utils/bakerUtils";
 import { cn } from "@/lib/utils/cn";
 import { getBusinessStoreId } from "@/lib/utils/storeIdGenerator";
+import { extractQrFromImage } from "@/lib/utils/qrExtractor";
 import {
   computeEarnedPoints,
   normalizeLoyaltyConfig,
@@ -76,6 +77,15 @@ export function StoreSettings() {
       } catch {}
     }
     return (business as any)?.upi_id || (business as any)?.enabled_modules?.upi_id || "";
+  });
+  const [upiQrUrl, setUpiQrUrl] = useState<string>(() => {
+    if (typeof window !== "undefined" && business?.id) {
+      try {
+        const extra = JSON.parse(localStorage.getItem(`bftone_tenant_extra_${business.id}`) || "{}");
+        if (extra.upi_qr_url) return extra.upi_qr_url;
+      } catch {}
+    }
+    return (business as any)?.upi_qr_url || (business as any)?.enabled_modules?.upi_qr_url || "";
   });
 
   // Store Geofence & Location state
@@ -146,6 +156,7 @@ export function StoreSettings() {
       setPhone((business as any).phone || localExtra.phone || "");
       setGstin((business as any).gstin || localExtra.gstin || "");
       setUpiId((business as any).upi_id || (business as any).enabled_modules?.upi_id || localExtra.upi_id || "");
+      setUpiQrUrl((business as any).upi_qr_url || (business as any).enabled_modules?.upi_qr_url || localExtra.upi_qr_url || "");
 
       // Prioritize active business record from database, then tenant-scoped cache
       const isRootDefault = bizId === "a0000000-0000-0000-0000-000000000001";
@@ -190,7 +201,7 @@ export function StoreSettings() {
   const [cropperState, setCropperState] = useState<{
     isOpen: boolean;
     imageSrc: string;
-    cropType: "logo" | "signature";
+    cropType: "logo" | "signature" | "upi_qr";
     aspectRatio: number;
     title: string;
     minSize: number;
@@ -285,16 +296,152 @@ export function StoreSettings() {
     e.target.value = "";
   }
 
+  // Persist Payment QR Code directly to localStorage & backend DB
+  async function persistUpiQr(qrDataUrl: string, detectedUpiId?: string | null) {
+    setUpiQrUrl(qrDataUrl);
+    const shouldAutofillUpi = Boolean(detectedUpiId && !upiId.trim());
+    if (shouldAutofillUpi && detectedUpiId) {
+      setUpiId(detectedUpiId);
+    }
+
+    if (!business?.id) return;
+
+    const patch: Record<string, string> = {
+      upi_qr_url: qrDataUrl,
+      ...(shouldAutofillUpi && detectedUpiId ? { upi_id: detectedUpiId } : {}),
+    };
+
+    try {
+      const extraKey = `bftone_tenant_extra_${business.id}`;
+      const existingExtra = JSON.parse(localStorage.getItem(extraKey) || "{}");
+      localStorage.setItem(extraKey, JSON.stringify({ ...existingExtra, ...patch }));
+
+      const cachedStr = localStorage.getItem("bftone_tenant_cache");
+      if (cachedStr) {
+        const parsed = JSON.parse(cachedStr);
+        localStorage.setItem("bftone_tenant_cache", JSON.stringify({
+          ...parsed,
+          business: { ...(parsed.business || {}), ...patch },
+        }));
+      }
+    } catch (e) {
+      console.warn("Local QR storage write warning:", e);
+    }
+
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/business/profile", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ businessId: business.id, ...patch }),
+      });
+      if (res.ok) await refreshBusiness();
+    } catch (e) {
+      console.warn("Direct QR DB sync warning:", e);
+    }
+  }
+
+  // Strict Image Selection Handler for Payment QR Code (Auto-detects & losslessly crops QR from full screenshots)
+  function handleSelectUpiQr(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const validTypes = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
+    if (!validTypes.includes(file.type.toLowerCase())) {
+      toast({
+        title: "Invalid File Format",
+        description: "Only image files (PNG, JPG, JPEG, WEBP) are allowed.",
+        variant: "error",
+      });
+      e.target.value = "";
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      toast({ title: "File too large", description: "Image size must be under 5MB", variant: "error" });
+      e.target.value = "";
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      const src = event.target?.result as string;
+      if (!src) return;
+
+      const extracted = await extractQrFromImage(src);
+      if (extracted.detected && extracted.croppedDataUrl) {
+        await persistUpiQr(extracted.croppedDataUrl, extracted.upiId);
+        toast({
+          title: "Payment QR Auto-Cropped & Saved! 📲",
+          description: extracted.upiId && !upiId.trim()
+            ? `Extracted clean QR code and auto-filled UPI ID (${extracted.upiId}).`
+            : "Extracted only the clean QR code without affecting pixel sharpness.",
+          variant: "success",
+        });
+        return;
+      }
+
+      setCropperState({
+        isOpen: true,
+        imageSrc: src,
+        cropType: "upi_qr",
+        aspectRatio: 1,
+        title: "Crop Payment QR Code (1:1 Square)",
+        minSize: 80,
+      });
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  }
+
+  async function handleRemoveUpiQr() {
+    setUpiQrUrl("");
+    if (!business?.id) return;
+    try {
+      const extraKey = `bftone_tenant_extra_${business.id}`;
+      const existingExtra = JSON.parse(localStorage.getItem(extraKey) || "{}");
+      localStorage.setItem(extraKey, JSON.stringify({ ...existingExtra, upi_qr_url: "" }));
+      const cachedStr = localStorage.getItem("bftone_tenant_cache");
+      if (cachedStr) {
+        const parsed = JSON.parse(cachedStr);
+        localStorage.setItem("bftone_tenant_cache", JSON.stringify({
+          ...parsed,
+          business: { ...(parsed.business || {}), upi_qr_url: "" },
+        }));
+      }
+    } catch {}
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/business/profile", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ businessId: business.id, upi_qr_url: "" }),
+      });
+      if (res.ok) await refreshBusiness();
+    } catch {}
+    toast({ title: "Payment QR Removed", description: "Cleared from Store & Billing Information.", variant: "success" });
+  }
+
   // Handle Crop Completion - Auto-save immediately to localStorage & Supabase DB so tab swaps NEVER lose it
   async function handleCropComplete(croppedDataUrl: string) {
-    const isLogo = cropperState.cropType === "logo";
+    const cropType = cropperState.cropType;
+    const isLogo = cropType === "logo";
+    const isUpiQr = cropType === "upi_qr";
     if (isLogo) {
       setLogoUrl(croppedDataUrl);
+    } else if (isUpiQr) {
+      setUpiQrUrl(croppedDataUrl);
     } else {
       setSignatureUrl(croppedDataUrl);
     }
 
     if (!business?.id) return;
+
+    const patch = isLogo
+      ? { logo_url: croppedDataUrl }
+      : isUpiQr
+        ? { upi_qr_url: croppedDataUrl }
+        : { signature_url: croppedDataUrl };
 
     // 1. Instantly write to local tenant storage cache (guaranteed persistence across tab switches)
     try {
@@ -303,7 +450,7 @@ export function StoreSettings() {
       const existingExtra = existingExtraStr ? JSON.parse(existingExtraStr) : {};
       const updatedExtra = {
         ...existingExtra,
-        ...(isLogo ? { logo_url: croppedDataUrl } : { signature_url: croppedDataUrl }),
+        ...patch,
       };
       localStorage.setItem(extraKey, JSON.stringify(updatedExtra));
 
@@ -314,7 +461,7 @@ export function StoreSettings() {
           ...parsed,
           business: {
             ...(parsed.business || {}),
-            ...(isLogo ? { logo_url: croppedDataUrl } : { signature_url: croppedDataUrl }),
+            ...patch,
           },
         }));
       }
@@ -330,7 +477,7 @@ export function StoreSettings() {
         headers,
         body: JSON.stringify({
           businessId: business.id,
-          ...(isLogo ? { logo_url: croppedDataUrl } : { signature_url: croppedDataUrl }),
+          ...patch,
         })
       });
 
@@ -345,10 +492,16 @@ export function StoreSettings() {
     }
 
     toast({
-      title: isLogo ? "Logo Saved & Applied! 🎉" : "Signature Saved & Applied! ✍️",
+      title: isLogo
+        ? "Logo Saved & Applied! 🎉"
+        : isUpiQr
+          ? "Payment QR Saved & Applied! 📲"
+          : "Signature Saved & Applied! ✍️",
       description: isLogo
         ? "Your new logo is saved across all tabs and documents."
-        : "Your new authorised signature is saved across all documents.",
+        : isUpiQr
+          ? "Your Payment QR code is now ready to add in the Invoice Generator."
+          : "Your new authorised signature is saved across all documents.",
       variant: "success",
     });
   }
@@ -653,6 +806,7 @@ export function StoreSettings() {
         phone: phone.trim(),
         gstin: gstin.trim(),
         upi_id: upiId.trim(),
+        upi_qr_url: upiQrUrl.trim(),
         timesheet_enabled: Boolean(timesheetEnabled),
         loyalty_config: normalizeLoyaltyConfig(loyaltyConfig),
         geofence_lat: numLat,
@@ -1062,6 +1216,56 @@ export function StoreSettings() {
                   onChange={(e) => setGstin(e.target.value)}
                   className="placeholder:text-[13px]"
                 />
+              </div>
+            </div>
+
+            {/* Payment UPI QR Code Upload */}
+            <div className="p-3.5 rounded-xl bg-slate-50/80 border border-[#E2E8F0] flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-16 h-16 rounded-xl bg-white border border-[#E2E8F0] flex items-center justify-center overflow-hidden shrink-0 shadow-2xs">
+                  {upiQrUrl ? (
+                    <img
+                      src={upiQrUrl}
+                      alt="Store Payment QR Code"
+                      className="w-full h-full object-contain p-1"
+                    />
+                  ) : (
+                    <QrCode className="w-7 h-7 text-slate-300" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-[#0F172A] flex items-center gap-1.5">
+                    <QrCode className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
+                    <span>Payment UPI QR Code</span>
+                    <span className="text-[10px] font-semibold text-[#64748B]">(Optional)</span>
+                  </div>
+                  <p className="text-[11px] text-[#64748B] mt-0.5">
+                    Upload your GPay / PhonePe / Paytm merchant QR. Available optionally under UPI Payment Details in the Invoice Generator.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <label className="h-8 px-3 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1D4ED8] border border-[#BFDBFE] text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{upiQrUrl ? "Change QR" : "Upload QR"}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/jpg,image/webp"
+                    onChange={handleSelectUpiQr}
+                    className="hidden"
+                  />
+                </label>
+                {upiQrUrl && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveUpiQr}
+                    className="h-8 px-2.5 rounded-lg bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 text-xs font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                    title="Remove Payment QR Code"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Remove</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1590,7 +1794,7 @@ export function StoreSettings() {
                       type="number"
                       min={0.1}
                       max={1000}
-                      step="0.5"
+                      step="any"
                       value={loyaltyConfig.rupee_value_per_point}
                       onChange={(e) =>
                         setLoyaltyConfig({
@@ -1768,22 +1972,30 @@ export function StoreSettings() {
           </div>
         </section>
 
-        {/* Bottom Primary Save Bar */}
-        <div className="flex items-center justify-end pt-1">
-          <button
-            type="submit"
-            disabled={saving}
-            className="w-full sm:w-auto h-11 px-6 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.99] disabled:opacity-60 text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-xs transition cursor-pointer"
-          >
-            {saving ? (
-              <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <>
-                <Save className="w-4 h-4" aria-hidden="true" />
-                <span>Save All Changes</span>
-              </>
-            )}
-          </button>
+        {/* Sticky Bottom Primary Save Bar */}
+        <div className="sticky bottom-3 sm:bottom-4 z-30 pt-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 py-3 rounded-2xl bg-white/95 backdrop-blur-md border border-[#E2E8F0] shadow-lg shadow-slate-900/10">
+            <p className="text-xs text-[#64748B] font-medium hidden sm:block">
+              Save your store, billing, loyalty, and geofence settings.
+            </p>
+            <button
+              type="submit"
+              disabled={saving}
+              className="w-full sm:w-auto h-11 px-6 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.99] disabled:opacity-60 text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-xs transition cursor-pointer shrink-0"
+            >
+              {saving ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span>Saving...</span>
+                </>
+              ) : (
+                <>
+                  <Save className="w-4 h-4" aria-hidden="true" />
+                  <span>Save All Changes</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </form>
 

@@ -20,6 +20,10 @@ import { cn } from "@/lib/utils/cn";
 import { Menu, Bell, ShieldAlert, LogOut, Globe } from "lucide-react";
 import { SubscriptionExpiryBanner } from "@/components/admin/SubscriptionExpiryBanner";
 import { BrandSplash } from "@/components/ui/BrandSplash";
+import { OnboardingTourProvider } from "@/components/onboarding/OnboardingTourContext";
+import { ClientWelcomeModal } from "@/components/onboarding/ClientWelcomeModal";
+import { SidebarSpotlightTour } from "@/components/onboarding/SidebarSpotlightTour";
+import { PageFirstVisitBanner } from "@/components/onboarding/PageFirstVisitBanner";
 
 // Module scope: survives client-side navigation, resets only on a full page load,
 // so the splash appears once per app open.
@@ -41,7 +45,7 @@ const SPLASH_FADE_MS = 350;
 const SPLASH_MAX_MS = 10000;
 
 /** Full-screen CounterCub splash on initial open, until auth + profile + tenant are resolved. */
-function BootSplash() {
+function BootSplash({ onDone }: { onDone?: () => void }) {
   const pathname = usePathname();
   const selectedSegment = useSelectedLayoutSegment();
   const { user, loading: userLoading } = useUser();
@@ -57,6 +61,12 @@ function BootSplash() {
     !hasShownBootSplash && eligible ? "show" : "done"
   );
   const [mountedAt] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (phase === "done") {
+      onDone?.();
+    }
+  }, [phase, onDone]);
 
   useEffect(() => {
     if (phase !== "show") return;
@@ -86,15 +96,22 @@ function BootSplash() {
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const [bootSplashDone, setBootSplashDone] = useState(hasShownBootSplash);
   return (
     <>
-      <BootSplash />
-      <AppShellContent>{children}</AppShellContent>
+      <BootSplash onDone={() => setBootSplashDone(true)} />
+      <AppShellContent bootSplashDone={bootSplashDone}>{children}</AppShellContent>
     </>
   );
 }
 
-function AppShellContent({ children }: { children: React.ReactNode }) {
+function AppShellContent({
+  children,
+  bootSplashDone,
+}: {
+  children: React.ReactNode;
+  bootSplashDone: boolean;
+}) {
   const pathname = usePathname();
   const selectedSegment = useSelectedLayoutSegment();
   const { user, loading: userLoading } = useUser();
@@ -511,6 +528,16 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
 
   if (showSidebar) {
     return (
+      <OnboardingTourProvider
+        bootSplashDone={bootSplashDone}
+        isSidebarCollapsed={isSidebarCollapsed}
+        onExpandSidebar={() => {
+          setIsSidebarCollapsed(false);
+          try {
+            sessionStorage.setItem("bftone_admin_sidebar_collapsed", "false");
+          } catch {}
+        }}
+      >
       <div
         className={cn(
           "group min-h-screen flex bg-[#0B132B]",
@@ -614,10 +641,14 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
                   : "px-2.5 sm:px-4 md:px-6 lg:px-8 py-3 sm:py-5"
             )}
           >
+            <PageFirstVisitBanner />
             {children}
           </main>
         </div>
       </div>
+      <ClientWelcomeModal />
+      <SidebarSpotlightTour />
+      </OnboardingTourProvider>
     );
   }
 

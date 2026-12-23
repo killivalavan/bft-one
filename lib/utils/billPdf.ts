@@ -49,6 +49,7 @@ export type BillPdfData = {
   upiDetails?: {
     upiId?: string;
     payeeName?: string;
+    qrUrl?: string;
   };
   logoUrl?: string | null;
   signatureUrl?: string | null;
@@ -644,25 +645,57 @@ export async function generateBillPdf(data: BillPdfData) {
 
   // Bank / UPI details box under words if available
   const leftBottomY = totalsY + 12 + wordsLines.length * 4;
-  if (bankDetails?.bankName || upiDetails?.upiId) {
+  if (bankDetails?.bankName || upiDetails?.upiId || upiDetails?.qrUrl) {
+    let qrData: { dataUrl: string; width: number; height: number } | null = null;
+    if (upiDetails?.qrUrl) {
+      try {
+        qrData = await loadImageData(upiDetails.qrUrl);
+      } catch (e) {
+        console.warn("UPI QR render error in PDF:", e);
+      }
+    }
+
+    const boxW = wordsWidth - 4;
+    const qrSize = qrData ? 24 : 0;
+    const textMaxW = qrData ? boxW - qrSize - 12 : boxW - 6;
+
+    doc.setFont(fontName, "normal");
+    doc.setFontSize(7);
+    let bankStr = "";
+    if (bankDetails?.bankName) bankStr += `Bank: ${bankDetails.bankName} | A/C: ${bankDetails.accountNo || "-"} | IFSC: ${bankDetails.ifsc || "-"}\n`;
+    if (upiDetails?.upiId) bankStr += `UPI ID: ${upiDetails.upiId} (${upiDetails.payeeName || businessName})`;
+    const bLines = bankStr.trim() ? doc.splitTextToSize(bankStr.trim(), textMaxW) : [];
+    const textHeight = 9 + bLines.length * 3.8 + 3;
+    const boxH = Math.max(22, textHeight, qrData ? qrSize + 10 : 22);
+
     doc.setFillColor(239, 246, 255); // #EFF6FF
     doc.setDrawColor(219, 234, 254); // #DBEAFE
     doc.setLineWidth(0.35);
-    doc.roundedRect(leftMargin, leftBottomY, wordsWidth - 4, 22, 2, 2, "FD");
+    doc.roundedRect(leftMargin, leftBottomY, boxW, boxH, 2, 2, "FD");
 
     doc.setFont(fontName, "bold");
     doc.setFontSize(7.5);
     doc.setTextColor(37, 99, 235); // #2563EB Brand Blue (matches UI)
     doc.text("Payment Information", leftMargin + 3, leftBottomY + 4.5);
 
-    doc.setFont(fontName, "normal");
-    doc.setFontSize(7);
-    doc.setTextColor(51, 65, 85);
-    let bankStr = "";
-    if (bankDetails?.bankName) bankStr += `Bank: ${bankDetails.bankName} | A/C: ${bankDetails.accountNo || "-"} | IFSC: ${bankDetails.ifsc || "-"}\n`;
-    if (upiDetails?.upiId) bankStr += `UPI ID: ${upiDetails.upiId} (${upiDetails.payeeName || businessName})`;
-    const bLines = doc.splitTextToSize(bankStr.trim(), wordsWidth - 10);
-    doc.text(bLines, leftMargin + 3, leftBottomY + 9);
+    if (bLines.length > 0) {
+      doc.setFont(fontName, "normal");
+      doc.setFontSize(7);
+      doc.setTextColor(51, 65, 85);
+      doc.text(bLines, leftMargin + 3, leftBottomY + 9);
+    }
+
+    if (qrData) {
+      const qrX = leftMargin + boxW - qrSize - 3;
+      const qrY = leftBottomY + 3;
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(qrX - 1, qrY - 1, qrSize + 2, qrSize + 2, 1.5, 1.5, "F");
+      doc.addImage(qrData.dataUrl, "PNG", qrX, qrY, qrSize, qrSize);
+      doc.setFont(fontName, "bold");
+      doc.setFontSize(6);
+      doc.setTextColor(71, 85, 105);
+      doc.text("Scan to Pay", qrX + qrSize / 2, qrY + qrSize + 3.8, { align: "center" });
+    }
   }
 
   // --- Right: Amount Calculation Breakdown ---

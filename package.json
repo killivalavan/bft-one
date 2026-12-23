@@ -26,6 +26,7 @@
     "html2canvas-pro": "^2.4.1",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.7",
+    "jsqr": "^1.4.0",
     "lucide-react": "^0.547.0",
     "motion": "^15.0.2",
     "next": "^16.0.7",

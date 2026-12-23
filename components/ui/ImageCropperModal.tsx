@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils/cn";
 interface ImageCropperModalProps {
   isOpen: boolean;
   imageSrc: string;
-  cropType: "logo" | "signature";
+  cropType: "logo" | "signature" | "upi_qr";
   aspectRatio?: number; // width / height, e.g. 1 for 1:1, 2.5 for signature
   title?: string;
   minSize?: number; // minimum width in px
@@ -259,8 +259,9 @@ export function ImageCropperModal({
       return;
     }
     const img = imgRef.current;
-    // Scale down photos to 360px max so base64 strings are lightweight (~25KB) and fit in localStorage and network payloads
-    const maxDimension = 360;
+    const isQr = cropType === "upi_qr";
+    // Preserve native resolution for QR codes (cap at 1024px) so module pixels stay crisp; logos/signatures cap at 360px
+    const maxDimension = isQr ? 1024 : 360;
     let targetW = img.naturalWidth;
     let targetH = img.naturalHeight;
     if (targetW > maxDimension || targetH > maxDimension) {
@@ -273,8 +274,8 @@ export function ImageCropperModal({
     canvas.height = targetH;
     const ctx = canvas.getContext("2d");
     if (ctx) {
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
+      ctx.imageSmoothingEnabled = !isQr;
+      if (!isQr) ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, 0, 0, targetW, targetH);
       const dataUrl = canvas.toDataURL("image/png");
       onCropComplete(dataUrl);
@@ -293,19 +294,22 @@ export function ImageCropperModal({
     const scaleFactorX = img.naturalWidth / displaySize.width;
     const scaleFactorY = img.naturalHeight / displaySize.height;
 
-    const sourceX = Math.max(0, crop.x * scaleFactorX);
-    const sourceY = Math.max(0, crop.y * scaleFactorY);
-    const sourceW = Math.min(img.naturalWidth - sourceX, crop.width * scaleFactorX);
-    const sourceH = Math.min(img.naturalHeight - sourceY, crop.height * scaleFactorY);
+    const sourceX = Math.max(0, Math.round(crop.x * scaleFactorX));
+    const sourceY = Math.max(0, Math.round(crop.y * scaleFactorY));
+    const sourceW = Math.min(img.naturalWidth - sourceX, Math.round(crop.width * scaleFactorX));
+    const sourceH = Math.min(img.naturalHeight - sourceY, Math.round(crop.height * scaleFactorY));
 
     if (sourceW <= 0 || sourceH <= 0) return;
 
-    // Target output dimensions (optimized to max 360px so dataUrl is ~25KB, never blowing browser localStorage quotas)
+    const isQr = cropType === "upi_qr";
+    const maxDim = isQr ? 1024 : 360;
     const cropAspect = sourceW / sourceH;
-    let targetW = Math.min(360, Math.max(120, Math.round(sourceW)));
+    let targetW = isQr
+      ? Math.min(maxDim, sourceW)
+      : Math.min(maxDim, Math.max(120, Math.round(sourceW)));
     let targetH = Math.round(targetW / cropAspect);
-    if (targetH > 360) {
-      targetH = 360;
+    if (targetH > maxDim) {
+      targetH = maxDim;
       targetW = Math.round(targetH * cropAspect);
     }
 
@@ -315,8 +319,14 @@ export function ImageCropperModal({
     const ctx = canvas.getContext("2d");
 
     if (ctx) {
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
+      if (isQr) {
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, targetW, targetH);
+        ctx.imageSmoothingEnabled = false;
+      } else {
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+      }
 
       ctx.drawImage(
         img,

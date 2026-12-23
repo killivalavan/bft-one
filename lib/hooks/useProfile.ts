@@ -2,11 +2,19 @@ import { useEffect, useState } from 'react';
 import { supabaseClient } from '@/lib/supabaseClient';
 import { useUser } from './useUser';
 
+export type OnboardingState = {
+    completedAt: string | null;
+    firstLoginCohort: boolean;
+    pageTipsDismissed: boolean;
+    seenPages: string[];
+};
+
 export type UserFlags = {
     isAdmin: boolean;
     isStockManager: boolean;
     isSuperAdmin: boolean;
     businessId: string | null;
+    onboarding?: OnboardingState | null;
 };
 
 // Module-level in-memory cache shared across all useProfile() hook invocations
@@ -34,8 +42,48 @@ export function setVerifiedProfileCache(userId: string, flags: UserFlags) {
                     business_id: flags.businessId,
                 })
             );
+            if (flags.onboarding) {
+                localStorage.setItem(
+                    `bftone_onboarding_${userId}`,
+                    JSON.stringify(flags.onboarding)
+                );
+            }
         } catch {}
     }
+}
+
+export function updateCachedOnboarding(userId: string, next: OnboardingState) {
+    if (cachedProfileUserId === userId && cachedProfileFlags) {
+        cachedProfileFlags = { ...cachedProfileFlags, onboarding: next };
+    }
+    if (typeof window !== 'undefined') {
+        try {
+            localStorage.setItem(`bftone_onboarding_${userId}`, JSON.stringify(next));
+        } catch {}
+    }
+}
+
+export function readCachedOnboarding(userId: string): OnboardingState | null {
+    if (cachedProfileUserId === userId && cachedProfileFlags?.onboarding) {
+        return cachedProfileFlags.onboarding;
+    }
+    if (typeof window !== 'undefined') {
+        try {
+            const raw = localStorage.getItem(`bftone_onboarding_${userId}`);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object') {
+                    return {
+                        completedAt: typeof parsed.completedAt === 'string' ? parsed.completedAt : null,
+                        firstLoginCohort: Boolean(parsed.firstLoginCohort),
+                        pageTipsDismissed: Boolean(parsed.pageTipsDismissed),
+                        seenPages: Array.isArray(parsed.seenPages) ? parsed.seenPages : [],
+                    };
+                }
+            }
+        } catch {}
+    }
+    return null;
 }
 
 export function useProfile() {
@@ -65,7 +113,7 @@ export function useProfile() {
                 if (typeof window !== 'undefined') {
                     for (let i = localStorage.length - 1; i >= 0; i--) {
                         const k = localStorage.key(i);
-                        if (k && k.startsWith('bftone_flags')) {
+                        if (k && (k.startsWith('bftone_flags') || k.startsWith('bftone_onboarding_'))) {
                             localStorage.removeItem(k);
                         }
                     }
@@ -98,11 +146,29 @@ export function useProfile() {
                         if (res.ok) {
                             const payload = await res.json();
                             if (payload?.flags && !isCancelled) {
+                                const rawOnboarding = payload?.onboarding;
+                                const parsedOnboarding: OnboardingState | null =
+                                    rawOnboarding && typeof rawOnboarding === 'object'
+                                        ? {
+                                              completedAt:
+                                                  typeof rawOnboarding.completedAt === 'string'
+                                                      ? rawOnboarding.completedAt
+                                                      : null,
+                                              firstLoginCohort: Boolean(rawOnboarding.firstLoginCohort),
+                                              pageTipsDismissed: Boolean(rawOnboarding.pageTipsDismissed),
+                                              seenPages: Array.isArray(rawOnboarding.seenPages)
+                                                  ? rawOnboarding.seenPages.filter(
+                                                        (p: unknown): p is string => typeof p === 'string'
+                                                    )
+                                                  : [],
+                                          }
+                                        : readCachedOnboarding(currentUserId);
                                 const apiFlags: UserFlags = {
                                     isAdmin: Boolean(payload.flags.isAdmin),
                                     isStockManager: Boolean(payload.flags.isStockManager),
                                     isSuperAdmin: Boolean(payload.flags.isSuperAdmin),
                                     businessId: payload.flags.businessId || null,
+                                    onboarding: parsedOnboarding,
                                 };
                                 setVerifiedProfileCache(currentUserId, apiFlags);
                                 setFlags(apiFlags);

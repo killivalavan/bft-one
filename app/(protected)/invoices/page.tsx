@@ -21,7 +21,7 @@ import {
   Percent, ShieldCheck, Check, X, Save, Upload, Crop,
   CreditCard, ChevronUp, ChevronDown, ShieldAlert, Loader2, UserCheck, Users,
   Tag, Receipt, PlusCircle, Sparkles, ArrowRightLeft, TrendingUp, BarChart3,
-  PieChart, Coins, Award, ExternalLink, Calendar, HelpCircle, PackageCheck, Boxes
+  PieChart, Coins, Award, ExternalLink, Calendar, HelpCircle, PackageCheck, Boxes, QrCode
 } from "lucide-react";
 import { SyncStatusBadge } from "@/components/offline/SyncStatusBadge";
 import {
@@ -34,6 +34,7 @@ import {
 } from "@/lib/offline/db";
 import { enqueueSyncOperation } from "@/lib/offline/syncEngine";
 import { getAuthHeaders } from "@/lib/auth/clientAuth";
+import { extractQrFromImage } from "@/lib/utils/qrExtractor";
 
 export type InvoiceRow = {
   id: string;
@@ -84,7 +85,7 @@ export type SavedInvoice = {
   source?: string;
   notes?: string;
   bankDetails?: { bankName: string; accountNo: string; ifsc: string; branch: string };
-  upiDetails?: { upiId: string; payeeName: string };
+  upiDetails?: { upiId: string; payeeName: string; qrUrl?: string };
   createdAt: string;
 };
 
@@ -139,6 +140,7 @@ export default function InvoicesPage() {
   const [view, setView] = useState<"list" | "builder">("list");
   // Sub-tabs in List View: "invoices" | "analytics" | "profit"
   const [listTab, setListTab] = useState<"invoices" | "analytics" | "profit">("invoices");
+  const [expandedStoreKey, setExpandedStoreKey] = useState<string | null>(null);
   const [profitPeriod, setProfitPeriod] = useState<"month" | "all">("month");
   const [expensesTotal, setExpensesTotal] = useState<number>(0);
   const [salariesTotal, setSalariesTotal] = useState<number>(0);
@@ -216,14 +218,14 @@ export default function InvoicesPage() {
   // Bank & UPI details
   const [bankDetails, setBankDetails] = useState({ bankName: "", accountNo: "", ifsc: "", branch: "" });
   const [showBankDetails, setShowBankDetails] = useState(false);
-  const [upiDetails, setUpiDetails] = useState({ upiId: "", payeeName: "" });
+  const [upiDetails, setUpiDetails] = useState<{ upiId: string; payeeName: string; qrUrl?: string }>({ upiId: "", payeeName: "", qrUrl: "" });
   const [showUpiDetails, setShowUpiDetails] = useState(false);
 
   // Cropper Modal
   const [cropperState, setCropperState] = useState<{
     isOpen: boolean;
     imageSrc: string;
-    cropType: "logo" | "signature";
+    cropType: "logo" | "signature" | "upi_qr";
     aspectRatio: number;
     title: string;
     minSize: number;
@@ -244,13 +246,49 @@ export default function InvoicesPage() {
     }
     const bizId = business.id;
 
-    // Load saved customers
+    // Load saved customers from local cache first
+    let localCachedCustomers: SavedCustomer[] = INITIAL_DEFAULT_CUSTOMERS;
     try {
       const storedCusts = localStorage.getItem(`bftone_customers_${bizId}`);
       if (storedCusts) {
-        setSavedCustomers(JSON.parse(storedCusts));
+        const parsed = JSON.parse(storedCusts);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          localCachedCustomers = parsed;
+          setSavedCustomers(parsed);
+        }
       }
     } catch {}
+
+    // Helper: merge customers by lowercase trimmed name, preferring non-empty details
+    const mergeCustomers = (lists: SavedCustomer[][]): SavedCustomer[] => {
+      const byName = new Map<string, SavedCustomer>();
+      for (const list of lists) {
+        for (const c of list) {
+          const name = (c.name || "").trim();
+          if (!name) continue;
+          const key = name.toLowerCase();
+          const prev = byName.get(key);
+          if (!prev) {
+            byName.set(key, {
+              id: c.id || crypto.randomUUID(),
+              name,
+              address: (c.address || "").trim(),
+              phone: (c.phone || "").trim(),
+              gstin: (c.gstin || "").trim(),
+            });
+          } else {
+            byName.set(key, {
+              id: prev.id || c.id || crypto.randomUUID(),
+              name: prev.name,
+              address: prev.address || (c.address || "").trim(),
+              phone: prev.phone || (c.phone || "").trim(),
+              gstin: prev.gstin || (c.gstin || "").trim(),
+            });
+          }
+        }
+      }
+      return Array.from(byName.values());
+    };
 
     // Helper to normalize invoices strictly for corporate tax invoices
     const normalizeInvoiceItem = (inv: any): SavedInvoice => {
@@ -318,6 +356,49 @@ export default function InvoicesPage() {
 
             setInvoices(finalMerged);
             localStorage.setItem(`bftone_pos_invoices_${bizId}`, JSON.stringify(finalMerged));
+
+            // Derive clients from billed invoices + cloud external_contacts so the directory never misses clients
+            const invoiceDerivedCustomers: SavedCustomer[] = finalMerged
+              .filter(inv => inv.customerName && inv.customerName.trim().toLowerCase() !== "corporate client")
+              .map(inv => ({
+                id: crypto.randomUUID(),
+                name: inv.customerName.trim(),
+                address: inv.customerAddress || "",
+                phone: inv.customerPhone || "",
+                gstin: inv.customerGstin || "",
+              }));
+
+            let cloudCustomers: SavedCustomer[] = [];
+            try {
+              const { data: extContacts } = await supabaseClient
+                .from("external_contacts")
+                .select("*")
+                .eq("business_id", bizId);
+              if (Array.isArray(extContacts)) {
+                cloudCustomers = extContacts
+                  .filter((c: any) => {
+                    const r = (c.role || "").trim().toLowerCase();
+                    return r === "customer" || r === "client" || r === "";
+                  })
+                  .map((c: any) => ({
+                    id: c.id,
+                    name: c.name || "",
+                    address: c.address || "",
+                    phone: c.phone || "",
+                    gstin: c.gstin || "",
+                  }));
+              }
+            } catch {}
+
+            const mergedCustomers = mergeCustomers([
+              localCachedCustomers,
+              cloudCustomers,
+              invoiceDerivedCustomers,
+            ]);
+            setSavedCustomers(mergedCustomers);
+            try {
+              localStorage.setItem(`bftone_customers_${bizId}`, JSON.stringify(mergedCustomers));
+            } catch {}
 
             // If there were unsynced local invoices, eagerly push them to cloud
             if (unsyncedLocal.length > 0) {
@@ -534,12 +615,19 @@ export default function InvoicesPage() {
     });
   }
 
-  // Persist & Save Customer (Offline-First IndexedDB + Sync Queue)
-  function saveCustomerToDirectory(name: string, address: string, phone: string, gstin: string) {
+  // Persist & Save Customer (Direct Supabase upsert + Offline-First IndexedDB & Sync Queue)
+  async function saveCustomerToDirectory(name: string, address: string, phone: string, gstin: string, editId?: string) {
     if (!name.trim()) return;
     const bizId = business?.id || "default";
     const isUuid = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
-    const existingIndex = savedCustomers.findIndex(c => c.name.toLowerCase().trim() === name.toLowerCase().trim());
+
+    const matchById = editId && editId !== "__new__" && editId !== "__custom__"
+      ? savedCustomers.findIndex(c => c.id === editId)
+      : -1;
+    const existingIndex = matchById >= 0
+      ? matchById
+      : savedCustomers.findIndex(c => c.name.toLowerCase().trim() === name.toLowerCase().trim());
+
     let nextList: SavedCustomer[];
     let targetCust: SavedCustomer;
 
@@ -548,9 +636,10 @@ export default function InvoicesPage() {
       targetCust = {
         ...existing,
         id: isUuid(existing.id) ? existing.id : crypto.randomUUID(),
-        address,
-        phone,
-        gstin,
+        name: name.trim(),
+        address: address.trim(),
+        phone: phone.trim(),
+        gstin: gstin.trim(),
       };
       nextList = savedCustomers.map((c, i) => i === existingIndex ? targetCust : c);
     } else {
@@ -563,7 +652,9 @@ export default function InvoicesPage() {
       };
       nextList = [targetCust, ...savedCustomers];
     }
+
     setSavedCustomers(nextList);
+    setSelectedCustomerId(targetCust.id);
     try {
       localStorage.setItem(`bftone_customers_${bizId}`, JSON.stringify(nextList));
     } catch {}
@@ -579,19 +670,101 @@ export default function InvoicesPage() {
       updated_at: new Date().toISOString(),
     };
     putItem<LocalCustomer>(STORES.customers, localCust).catch(() => {});
+
+    const coreSupaPayload = {
+      id: localCust.id,
+      business_id: localCust.business_id,
+      name: localCust.name,
+      phone: localCust.phone,
+      role: localCust.role,
+    };
+
+    const fullSupaPayload = {
+      ...coreSupaPayload,
+      address: localCust.address,
+      gstin: localCust.gstin,
+    };
+
+    const isRealBiz = bizId !== "default" && isUuid(bizId);
+    if (isRealBiz && (typeof navigator === "undefined" || navigator.onLine)) {
+      const { error } = await supabaseClient
+        .from("external_contacts")
+        .upsert(fullSupaPayload, { onConflict: "id" });
+      if (!error) return;
+
+      // Fallback when external_contacts doesn't have address/gstin columns yet
+      if (error.code === "PGRST204" || error.code === "42703" || /column.*schema cache/i.test(error.message)) {
+        const { error: coreErr } = await supabaseClient
+          .from("external_contacts")
+          .upsert(coreSupaPayload, { onConflict: "id" });
+        if (!coreErr) return;
+        console.warn("Direct Supabase core client upsert failed, queueing offline:", coreErr.message);
+      } else {
+        console.warn("Direct Supabase client upsert failed, queueing offline:", error.message);
+      }
+    }
+
     enqueueSyncOperation({
       businessId: bizId,
       tableName: "external_contacts",
-      action: "INSERT",
-      payload: {
-        id: localCust.id,
-        business_id: localCust.business_id,
-        name: localCust.name,
-        phone: localCust.phone,
-        role: localCust.role,
-      },
+      action: existingIndex >= 0 ? "UPDATE" : "INSERT",
+      payload: coreSupaPayload,
       customId: localCust.id,
     }).catch(() => {});
+  }
+
+  // Delete Customer from Supabase, IndexedDB, and Local Directory
+  async function deleteCustomerFromDirectory(cust: SavedCustomer) {
+    const ok = await confirm({
+      title: "Delete Client",
+      description: `Remove "${cust.name}" from your saved client directory? Existing invoices will not be deleted.`,
+      confirmLabel: "Delete Client",
+      variant: "danger",
+    });
+    if (!ok) return;
+
+    const bizId = business?.id || "default";
+    const isUuid = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+    const nextList = savedCustomers.filter(c => c.id !== cust.id);
+    setSavedCustomers(nextList);
+    try {
+      localStorage.setItem(`bftone_customers_${bizId}`, JSON.stringify(nextList));
+    } catch {}
+    idbDeleteItem(STORES.customers, cust.id).catch(() => {});
+
+    if (selectedCustomerId === cust.id) {
+      setSelectedCustomerId("");
+      setBilledToName("");
+      setBilledToAddress("");
+      setBilledToPhone("");
+      setBilledToGstin("");
+      setIsEditingBilledTo(false);
+    }
+
+    const isRealBiz = bizId !== "default" && isUuid(bizId);
+    if (isRealBiz && isUuid(cust.id)) {
+      if (typeof navigator === "undefined" || navigator.onLine) {
+        const { error } = await supabaseClient
+          .from("external_contacts")
+          .delete()
+          .eq("id", cust.id)
+          .eq("business_id", bizId);
+        if (!error) {
+          toast({ title: "Client Deleted", description: `${cust.name} removed from Supabase.`, variant: "success" });
+          return;
+        }
+        console.warn("Direct Supabase client delete failed, queueing offline:", error.message);
+      }
+      enqueueSyncOperation({
+        businessId: bizId,
+        tableName: "external_contacts",
+        action: "DELETE",
+        payload: { id: cust.id, business_id: bizId },
+        customId: cust.id,
+      }).catch(() => {});
+    }
+
+    toast({ title: "Client Deleted", description: `${cust.name} removed from directory.`, variant: "success" });
   }
 
   // Live Subtotal & Total Calculations
@@ -743,6 +916,12 @@ export default function InvoicesPage() {
     setAdjustments([]);
     setEnableGst(false);
     setInvoiceStatus("unpaid");
+    setShowUpiDetails(false);
+    setUpiDetails({
+      upiId: business?.upi_id || "",
+      payeeName: billedByName || business?.name || "",
+      qrUrl: business?.upi_qr_url || "",
+    });
     setView("builder");
   }
 
@@ -789,8 +968,19 @@ export default function InvoicesPage() {
       setShowBankDetails(true);
     }
     if (inv.upiDetails) {
-      setUpiDetails(inv.upiDetails);
+      setUpiDetails({
+        upiId: inv.upiDetails.upiId || "",
+        payeeName: inv.upiDetails.payeeName || "",
+        qrUrl: inv.upiDetails.qrUrl || "",
+      });
       setShowUpiDetails(true);
+    } else {
+      setUpiDetails({
+        upiId: business?.upi_id || "",
+        payeeName: billedByName || business?.name || "",
+        qrUrl: business?.upi_qr_url || "",
+      });
+      setShowUpiDetails(false);
     }
     setView("builder");
   }
@@ -976,6 +1166,7 @@ export default function InvoicesPage() {
       itemQuantities: Record<string, number>;
       topItemName: string;
       lastDate: string;
+      invoices: SavedInvoice[];
     }> = {};
 
     const itemsMap: Record<string, {
@@ -1000,11 +1191,13 @@ export default function InvoicesPage() {
           itemQuantities: {},
           topItemName: "-",
           lastDate: inv.date,
+          invoices: [],
         };
       }
 
       const st = storesMap[storeKey];
       st.invoiceCount += 1;
+      st.invoices.push(inv);
       st.totalAmount += inv.totalAmount || 0;
       if (inv.status === "paid") st.paidAmount += inv.totalAmount || 0;
       else st.unpaidAmount += inv.totalAmount || 0;
@@ -1038,8 +1231,9 @@ export default function InvoicesPage() {
       });
     });
 
-    // Determine top item for each store
+    // Determine top item for each store and sort bills newest first
     Object.values(storesMap).forEach(st => {
+      st.invoices.sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.createdAt || "").localeCompare(a.createdAt || ""));
       let topName = "-";
       let maxQty = -1;
       Object.entries(st.itemQuantities).forEach(([iName, qty]) => {
@@ -1598,50 +1792,191 @@ export default function InvoicesPage() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#E2E8F0] text-xs">
-                          {storeAnalytics.storesList.map(st => (
-                            <tr key={st.name} className="hover:bg-slate-50/70 transition-colors">
-                              <td className="py-3.5 px-4 font-bold text-[#0F172A]">
-                                <div className="flex items-center gap-2">
-                                  <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center font-bold text-xs shrink-0">
-                                    {st.name.charAt(0).toUpperCase()}
-                                  </div>
-                                  <div>
-                                    <div className="font-bold text-[#0F172A]">{st.name}</div>
-                                    {st.phone && <div className="text-[11px] text-[#64748B] font-normal">{st.phone}</div>}
-                                  </div>
-                                </div>
-                              </td>
-                              <td className="py-3.5 px-4 font-semibold text-slate-700">{st.invoiceCount} bills</td>
-                              <td className="py-3.5 px-4">
-                                <span className="font-bold text-[#0F172A]">{st.totalUnits.toLocaleString()}</span>
-                                <span className="text-[11px] text-[#64748B] ml-1">pcs</span>
-                              </td>
-                              <td className="py-3.5 px-4">
-                                <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                                  {st.topItemName}
-                                </span>
-                              </td>
-                              <td className="py-3.5 px-4 font-bold text-[#0F172A]">
-                                ₹{st.totalAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                              </td>
-                              <td className="py-3.5 px-4">
-                                {st.unpaidAmount > 0 ? (
-                                  <div className="inline-flex flex-col">
-                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 w-fit">
-                                      ₹{st.unpaidAmount.toLocaleString("en-IN", { minimumFractionDigits: 0 })} Due
+                          {storeAnalytics.storesList.map(st => {
+                            const isExpanded = expandedStoreKey === st.name;
+                            return (
+                              <React.Fragment key={st.name}>
+                                <tr
+                                  onClick={() => setExpandedStoreKey(prev => prev === st.name ? null : st.name)}
+                                  className={cn(
+                                    "hover:bg-slate-50/80 transition-colors cursor-pointer",
+                                    isExpanded && "bg-indigo-50/40"
+                                  )}
+                                >
+                                  <td className="py-3.5 px-4 font-bold text-[#0F172A]">
+                                    <div className="flex items-center gap-2">
+                                      <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center font-bold text-xs shrink-0">
+                                        {st.name.charAt(0).toUpperCase()}
+                                      </div>
+                                      <div>
+                                        <div className="font-bold text-[#0F172A]">{st.name}</div>
+                                        {st.phone && <div className="text-[11px] text-[#64748B] font-normal">{st.phone}</div>}
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td className="py-3.5 px-4">
+                                    <span className="inline-flex items-center gap-1 font-semibold text-[#2563EB] hover:text-[#1D4ED8]">
+                                      <span>{st.invoiceCount} {st.invoiceCount === 1 ? "bill" : "bills"}</span>
+                                      {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                                     </span>
-                                    <span className="text-[10px] text-emerald-700 font-semibold mt-0.5">
-                                      ₹{st.paidAmount.toLocaleString("en-IN", { minimumFractionDigits: 0 })} Paid
+                                  </td>
+                                  <td className="py-3.5 px-4">
+                                    <span className="font-bold text-[#0F172A]">{st.totalUnits.toLocaleString()}</span>
+                                    <span className="text-[11px] text-[#64748B] ml-1">pcs</span>
+                                  </td>
+                                  <td className="py-3.5 px-4">
+                                    <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                                      {st.topItemName}
                                     </span>
-                                  </div>
-                                ) : (
-                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                                    All Paid (₹{st.paidAmount.toLocaleString("en-IN", { minimumFractionDigits: 0 })})
-                                  </span>
+                                  </td>
+                                  <td className="py-3.5 px-4 font-bold text-[#0F172A]">
+                                    ₹{st.totalAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                                  </td>
+                                  <td className="py-3.5 px-4">
+                                    {st.unpaidAmount > 0 ? (
+                                      <div className="inline-flex flex-col">
+                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 w-fit">
+                                          ₹{st.unpaidAmount.toLocaleString("en-IN", { minimumFractionDigits: 0 })} Due
+                                        </span>
+                                        <span className="text-[10px] text-emerald-700 font-semibold mt-0.5">
+                                          ₹{st.paidAmount.toLocaleString("en-IN", { minimumFractionDigits: 0 })} Paid
+                                        </span>
+                                      </div>
+                                    ) : (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                        All Paid (₹{st.paidAmount.toLocaleString("en-IN", { minimumFractionDigits: 0 })})
+                                      </span>
+                                    )}
+                                  </td>
+                                </tr>
+                                {isExpanded && (
+                                  <tr className="bg-[#F8FAFC]">
+                                    <td colSpan={6} className="px-4 py-3 sm:px-6">
+                                      <div className="rounded-lg border border-[#E2E8F0] bg-white overflow-hidden">
+                                        <div className="px-3.5 py-2.5 bg-[#F1F5F9]/70 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
+                                          <span className="text-[11px] font-bold text-[#0F172A]">
+                                            Bills for {st.name} ({st.invoices.length})
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setSearchQuery(st.name);
+                                              setStatusFilter("all");
+                                              setListTab("invoices");
+                                            }}
+                                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] hover:text-[#1D4ED8] cursor-pointer"
+                                          >
+                                            <span>Open in Invoice History</span>
+                                            <ExternalLink className="w-3 h-3" />
+                                          </button>
+                                        </div>
+                                        <div className="divide-y divide-[#E2E8F0]">
+                                          {st.invoices.map(inv => (
+                                            <div
+                                              key={inv.id}
+                                              className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50/70"
+                                            >
+                                              <div className="flex flex-wrap items-center gap-3 min-w-0">
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleEditInvoice(inv)}
+                                                  className="font-bold text-[#2563EB] hover:text-[#1D4ED8] hover:underline cursor-pointer"
+                                                >
+                                                  {inv.invoiceNumber}
+                                                </button>
+                                                <span className="text-[11px] text-[#64748B]">
+                                                  {inv.date} {inv.dueDate ? `• Due ${inv.dueDate}` : ""}
+                                                </span>
+                                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold border border-slate-200">
+                                                  {inv.items.length} {inv.items.length === 1 ? "item" : "items"}
+                                                </span>
+                                              </div>
+                                              <div className="flex items-center gap-3">
+                                                <span className="font-bold text-[#0F172A]">
+                                                  ₹{inv.totalAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                                                </span>
+                                                <span
+                                                  className={cn(
+                                                    "inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase border",
+                                                    inv.status === "paid"
+                                                      ? "bg-[#F0FDF4] text-[#15803D] border-[#BBF7D0]"
+                                                      : "bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]"
+                                                  )}
+                                                >
+                                                  {inv.status}
+                                                </span>
+                                                <div className="flex items-center gap-1">
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => toggleInvoiceStatus(inv.id)}
+                                                    title={inv.status === "paid" ? "Mark as Unpaid" : "Mark as Paid"}
+                                                    className={cn(
+                                                      "p-1 rounded-md transition-colors cursor-pointer",
+                                                      inv.status === "paid"
+                                                        ? "text-[#16A34A] hover:bg-[#F0FDF4]"
+                                                        : "text-slate-400 hover:text-[#2563EB] hover:bg-[#EFF6FF]"
+                                                    )}
+                                                  >
+                                                    {inv.status === "paid" ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handleEditInvoice(inv)}
+                                                    title="Edit Invoice"
+                                                    className="p-1 text-slate-600 hover:text-[#2563EB] hover:bg-[#EFF6FF] rounded-md transition-colors cursor-pointer"
+                                                  >
+                                                    <Edit2 className="w-3.5 h-3.5" />
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                      generateBillPdf({
+                                                        orderId: inv.invoiceNumber,
+                                                        items: inv.items,
+                                                        subtotal: inv.subtotal,
+                                                        taxAmount: inv.taxAmount,
+                                                        taxRate: inv.taxRate,
+                                                        customAdjustments: inv.adjustments || [
+                                                          ...(inv.tdsAmount ? [{ label: "TDS Deduction", amount: inv.tdsAmount, type: "deduction" as const }] : []),
+                                                          ...(inv.discountAmount ? [{ label: "Discount", amount: inv.discountAmount, type: "deduction" as const }] : []),
+                                                          ...(inv.additionalCharges ? [{ label: "Additional Charges", amount: inv.additionalCharges, type: "addition" as const }] : []),
+                                                        ],
+                                                        totalAmount: inv.totalAmount,
+                                                        customerName: inv.customerName,
+                                                        customerPhone: inv.customerPhone,
+                                                        customerAddress: inv.customerAddress,
+                                                        customerGstin: inv.customerGstin,
+                                                        date: inv.date,
+                                                        dueDate: inv.dueDate,
+                                                        invoiceTitle: inv.title,
+                                                        businessName: billedByName,
+                                                        businessAddress: billedByAddress,
+                                                        businessPhone: billedByPhone,
+                                                        businessGstin: billedByGstin,
+                                                        bankDetails: inv.bankDetails,
+                                                        upiDetails: inv.upiDetails,
+                                                        logoUrl: logoUrl || undefined,
+                                                        signatureUrl: signatureUrl,
+                                                        currencySymbol: "₹",
+                                                      });
+                                                    }}
+                                                    title="Download PDF"
+                                                    className="p-1 text-slate-600 hover:text-[#2563EB] hover:bg-[#EFF6FF] rounded-md transition-colors cursor-pointer"
+                                                  >
+                                                    <Download className="w-3.5 h-3.5" />
+                                                  </button>
+                                                </div>
+                                              </div>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    </td>
+                                  </tr>
                                 )}
-                              </td>
-                            </tr>
-                          ))}
+                              </React.Fragment>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -2315,31 +2650,67 @@ export default function InvoicesPage() {
                             Saved Client Directory
                           </div>
                           <div className="py-1 space-y-0.5">
-                            {savedCustomers.map(cust => (
-                              <button
-                                key={cust.id}
-                                type="button"
-                                onClick={() => {
-                                  setSelectedCustomerId(cust.id);
-                                  setBilledToName(cust.name);
-                                  setBilledToAddress(cust.address || "");
-                                  setBilledToPhone(cust.phone || "");
-                                  setBilledToGstin(cust.gstin || "");
-                                  setIsEditingBilledTo(false);
-                                  setOpenCustomerDropdown(false);
-                                }}
-                                className={cn(
-                                  "w-full text-left px-3 py-2 rounded-lg text-xs font-medium flex items-center justify-between transition-colors cursor-pointer",
-                                  selectedCustomerId === cust.id ? "bg-blue-50 text-[#1E3A8A] font-bold border-l-2 border-[#2563EB]" : "text-slate-800 hover:bg-blue-50/50"
-                                )}
-                              >
-                                <div>
-                                  <div className="font-bold text-[#0F172A]">{cust.name}</div>
-                                  {cust.phone && <div className="text-[10px] text-slate-400">{cust.phone}</div>}
+                            {savedCustomers.length === 0 ? (
+                              <div className="px-3 py-3 text-[11px] text-slate-400 text-center">
+                                No saved clients yet. Click &quot;Add New Client&quot; below.
+                              </div>
+                            ) : (
+                              savedCustomers.map(cust => (
+                                <div
+                                  key={cust.id}
+                                  onClick={() => {
+                                    setSelectedCustomerId(cust.id);
+                                    setBilledToName(cust.name);
+                                    setBilledToAddress(cust.address || "");
+                                    setBilledToPhone(cust.phone || "");
+                                    setBilledToGstin(cust.gstin || "");
+                                    setIsEditingBilledTo(false);
+                                    setOpenCustomerDropdown(false);
+                                  }}
+                                  className={cn(
+                                    "w-full text-left px-3 py-2 rounded-lg text-xs font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer group",
+                                    selectedCustomerId === cust.id ? "bg-blue-50 text-[#1E3A8A] font-bold border-l-2 border-[#2563EB]" : "text-slate-800 hover:bg-blue-50/50"
+                                  )}
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-bold text-[#0F172A] truncate">{cust.name}</div>
+                                    {cust.phone && <div className="text-[10px] text-slate-400 truncate">{cust.phone}</div>}
+                                  </div>
+                                  <div className="flex items-center gap-0.5 shrink-0">
+                                    {selectedCustomerId === cust.id && <Check className="w-3.5 h-3.5 text-[#2563EB] mr-0.5" />}
+                                    <button
+                                      type="button"
+                                      title={`Edit ${cust.name}`}
+                                      onClick={e => {
+                                        e.stopPropagation();
+                                        setSelectedCustomerId(cust.id);
+                                        setBilledToName(cust.name);
+                                        setBilledToAddress(cust.address || "");
+                                        setBilledToPhone(cust.phone || "");
+                                        setBilledToGstin(cust.gstin || "");
+                                        setIsEditingBilledTo(true);
+                                        setOpenCustomerDropdown(false);
+                                      }}
+                                      className="p-1 rounded-md text-slate-400 hover:text-[#2563EB] hover:bg-blue-100/70 transition-colors cursor-pointer"
+                                    >
+                                      <Edit2 className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      title={`Delete ${cust.name}`}
+                                      onClick={e => {
+                                        e.stopPropagation();
+                                        setOpenCustomerDropdown(false);
+                                        deleteCustomerFromDirectory(cust);
+                                      }}
+                                      className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  </div>
                                 </div>
-                                {selectedCustomerId === cust.id && <Check className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />}
-                              </button>
-                            ))}
+                              ))
+                            )}
                           </div>
                           <div className="pt-1.5 space-y-1">
                             <button
@@ -2407,20 +2778,38 @@ export default function InvoicesPage() {
                     </div>
                   ) : (
                     <div className="rounded-xl border border-blue-200 bg-white p-4 space-y-3 shadow-2xs">
-                      <div className="flex items-center justify-between border-b border-blue-100 pb-2">
-                        <span className="text-xs font-bold text-[#1E3A8A]">Edit Client Details</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsEditingBilledTo(false);
-                            if (billedToName.trim()) {
-                              saveCustomerToDirectory(billedToName, billedToAddress, billedToPhone, billedToGstin);
-                            }
-                          }}
-                          className="px-3 py-1 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
-                        >
-                          Done
-                        </button>
+                      <div className="flex items-center justify-between border-b border-blue-100 pb-2 gap-2">
+                        <span className="text-xs font-bold text-[#1E3A8A]">
+                          {selectedCustomerId === "__new__" ? "Add New Client" : "Edit Client Details"}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {selectedCustomerId && selectedCustomerId !== "__new__" && selectedCustomerId !== "__custom__" && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const target = savedCustomers.find(c => c.id === selectedCustomerId);
+                                if (target) deleteCustomerFromDirectory(target);
+                              }}
+                              className="px-2.5 py-1 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Delete</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setIsEditingBilledTo(false);
+                              if (billedToName.trim()) {
+                                await saveCustomerToDirectory(billedToName, billedToAddress, billedToPhone, billedToGstin, selectedCustomerId);
+                                toast({ title: "Client Saved", description: `${billedToName.trim()} synced to Supabase.`, variant: "success" });
+                              }
+                            }}
+                            className="px-3 py-1 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                          >
+                            Done
+                          </button>
+                        </div>
                       </div>
                       <div className="space-y-2">
                         <div>
@@ -2428,10 +2817,7 @@ export default function InvoicesPage() {
                           <input
                             type="text"
                             value={billedToName}
-                            onChange={e => {
-                              setBilledToName(e.target.value);
-                              setSelectedCustomerId("__custom__");
-                            }}
+                            onChange={e => setBilledToName(e.target.value)}
                             placeholder="Client / Company Name"
                             className="w-full mt-0.5 px-3 py-1.5 bg-white rounded-lg border border-slate-200 focus:border-[#2563EB] focus:ring-1 focus:ring-blue-500/20 text-xs font-semibold text-slate-900 outline-none"
                           />
@@ -2824,27 +3210,126 @@ export default function InvoicesPage() {
                       </div>
                       <button
                         type="button"
-                        onClick={() => setShowUpiDetails(!showUpiDetails)}
+                        onClick={() => {
+                          if (!showUpiDetails && !upiDetails.upiId && !upiDetails.qrUrl) {
+                            setUpiDetails({
+                              upiId: business?.upi_id || "",
+                              payeeName: upiDetails.payeeName || billedByName || business?.name || "",
+                              qrUrl: business?.upi_qr_url || "",
+                            });
+                          }
+                          setShowUpiDetails(!showUpiDetails);
+                        }}
                         className="text-xs font-bold text-[#8B5CF6] hover:underline cursor-pointer"
                       >
-                        {showUpiDetails ? "Hide" : "Add UPI ID"}
+                        {showUpiDetails ? "Hide" : "Add UPI & QR"}
                       </button>
                     </div>
 
                     {showUpiDetails && (
-                      <div className="grid grid-cols-2 gap-2 text-xs pt-1">
-                        <input
-                          placeholder="UPI ID (e.g. shop@okaxis)"
-                          value={upiDetails.upiId}
-                          onChange={e => setUpiDetails(p => ({ ...p, upiId: e.target.value }))}
-                          className="px-3 py-1.5 bg-white rounded-[8px] border border-zinc-200 text-xs"
-                        />
-                        <input
-                          placeholder="Payee Name"
-                          value={upiDetails.payeeName}
-                          onChange={e => setUpiDetails(p => ({ ...p, payeeName: e.target.value }))}
-                          className="px-3 py-1.5 bg-white rounded-[8px] border border-zinc-200 text-xs"
-                        />
+                      <div className="space-y-3 pt-1">
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          <input
+                            placeholder="UPI ID (e.g. shop@okaxis)"
+                            value={upiDetails.upiId}
+                            onChange={e => setUpiDetails(p => ({ ...p, upiId: e.target.value }))}
+                            className="px-3 py-1.5 bg-white rounded-[8px] border border-zinc-200 text-xs"
+                          />
+                          <input
+                            placeholder="Payee Name"
+                            value={upiDetails.payeeName}
+                            onChange={e => setUpiDetails(p => ({ ...p, payeeName: e.target.value }))}
+                            className="px-3 py-1.5 bg-white rounded-[8px] border border-zinc-200 text-xs"
+                          />
+                        </div>
+
+                        {/* Optional UPI QR Code */}
+                        <div className="p-3 rounded-[10px] bg-white border border-zinc-200 flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-14 h-14 rounded-lg bg-zinc-50 border border-zinc-200 flex items-center justify-center overflow-hidden shrink-0">
+                              {upiDetails.qrUrl ? (
+                                <img
+                                  src={upiDetails.qrUrl}
+                                  alt="UPI Payment QR"
+                                  className="w-full h-full object-contain p-1"
+                                />
+                              ) : (
+                                <QrCode className="w-6 h-6 text-zinc-300" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-zinc-900">UPI Payment QR Code</div>
+                              <p className="text-[11px] text-zinc-500">
+                                {upiDetails.qrUrl
+                                  ? "Included in invoice PDF for quick scan & pay."
+                                  : "Optional — use your store QR or upload one."}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                            {!upiDetails.qrUrl && business?.upi_qr_url && (
+                              <button
+                                type="button"
+                                onClick={() => setUpiDetails(p => ({ ...p, qrUrl: business.upi_qr_url || "" }))}
+                                className="px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1D4ED8] border border-[#BFDBFE] text-[11px] font-bold transition cursor-pointer"
+                              >
+                                Use Store QR
+                              </button>
+                            )}
+                            <label className="px-2.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer">
+                              <Upload className="w-3 h-3" />
+                              <span>{upiDetails.qrUrl ? "Change" : "Upload QR"}</span>
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/jpg,image/webp"
+                                className="hidden"
+                                onChange={e => {
+                                  const file = e.target.files?.[0];
+                                  if (!file) return;
+                                  const reader = new FileReader();
+                                  reader.onload = async ev => {
+                                    const src = ev.target?.result as string;
+                                    if (!src) return;
+                                    const extracted = await extractQrFromImage(src);
+                                    if (extracted.detected && extracted.croppedDataUrl) {
+                                      setUpiDetails(p => ({
+                                        upiId: p.upiId || extracted.upiId || "",
+                                        payeeName: p.payeeName || extracted.payeeName || billedByName || business?.name || "",
+                                        qrUrl: extracted.croppedDataUrl!,
+                                      }));
+                                      toast({
+                                        title: "QR Auto-Cropped! 📲",
+                                        description: "Extracted only the clean QR code with original pixel sharpness.",
+                                        variant: "success",
+                                      });
+                                      return;
+                                    }
+                                    setCropperState({
+                                      isOpen: true,
+                                      imageSrc: src,
+                                      cropType: "upi_qr",
+                                      aspectRatio: 1,
+                                      title: "Crop Payment QR Code (1:1 Square)",
+                                      minSize: 80,
+                                    });
+                                  };
+                                  reader.readAsDataURL(file);
+                                  e.target.value = "";
+                                }}
+                              />
+                            </label>
+                            {upiDetails.qrUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setUpiDetails(p => ({ ...p, qrUrl: "" }))}
+                                className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                                title="Remove QR from this invoice"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -3264,6 +3749,7 @@ export default function InvoicesPage() {
         onClose={() => setCropperState(prev => ({ ...prev, isOpen: false }))}
         onCropComplete={croppedUrl => {
           if (cropperState.cropType === "logo") setLogoUrl(croppedUrl);
+          else if (cropperState.cropType === "upi_qr") setUpiDetails(p => ({ ...p, qrUrl: croppedUrl }));
           else setSignatureUrl(croppedUrl);
         }}
       />

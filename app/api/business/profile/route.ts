@@ -47,6 +47,7 @@ export async function POST(request: Request) {
       phone,
       gstin,
       upi_id,
+      upi_qr_url,
       timesheet_enabled,
       loyalty_config,
       geofence_lat,
@@ -93,7 +94,7 @@ export async function POST(request: Request) {
       updatePayload.gstin = typeof gstin === "string" ? gstin.trim().slice(0, 32) : "";
     }
 
-    if (upi_id !== undefined || timesheet_enabled !== undefined || loyalty_config !== undefined) {
+    if (upi_id !== undefined || upi_qr_url !== undefined || timesheet_enabled !== undefined || loyalty_config !== undefined) {
       const { data: currentBiz } = await supa
         .from("businesses")
         .select("enabled_modules")
@@ -106,6 +107,13 @@ export async function POST(request: Request) {
 
       if (upi_id !== undefined) {
         nextModules.upi_id = typeof upi_id === "string" ? upi_id.trim().slice(0, 100) : "";
+      }
+      if (upi_qr_url !== undefined) {
+        const qrCheck = sanitizeAssetUrl(upi_qr_url, "");
+        if (!qrCheck.ok) {
+          return NextResponse.json({ error: qrCheck.error }, { status: 400 });
+        }
+        nextModules.upi_qr_url = qrCheck.value;
       }
       if (timesheet_enabled !== undefined) {
         nextModules.timesheet = Boolean(timesheet_enabled);

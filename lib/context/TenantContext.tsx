@@ -15,6 +15,7 @@ export interface Business {
   phone?: string | null;
   gstin?: string | null;
   upi_id?: string | null;
+  upi_qr_url?: string | null;
   currency_symbol: string;
   timezone: string;
   geofence_lat: number | null;
@@ -42,6 +43,7 @@ export const NEUTRAL_BUSINESS: Business = {
   phone: "",
   gstin: "",
   upi_id: "",
+  upi_qr_url: "",
   currency_symbol: "₹",
   timezone: "Asia/Kolkata",
   geofence_lat: null,
@@ -617,6 +619,11 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         (raw.enabled_modules?.upi_id as string) ||
         localExtra.upi_id ||
         "",
+      upi_qr_url:
+        (raw.upi_qr_url as string) ||
+        (raw.enabled_modules?.upi_qr_url as string) ||
+        localExtra.upi_qr_url ||
+        "",
       currency_symbol: raw.currency_symbol || "₹",
       timezone: raw.timezone || "Asia/Kolkata",
       geofence_lat: resolvedLat,
@@ -663,6 +670,13 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
           existingExtra.upi_id ||
           "";
 
+        const preservedUpiQr =
+          (biz as any).upi_qr_url !== undefined
+            ? (biz as any).upi_qr_url || ""
+            : (biz as any).enabled_modules?.upi_qr_url ||
+              existingExtra.upi_qr_url ||
+              "";
+
         const entry: TenantCacheEntry = {
           ownerUserId,
           hostname: window.location.hostname.toLowerCase(),
@@ -671,6 +685,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
             logo_url: preservedLogo,
             signature_url: preservedSig,
             upi_id: preservedUpi,
+            upi_qr_url: preservedUpiQr,
           },
           cachedAt: Date.now(),
         };
@@ -687,6 +702,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
               phone: biz.phone || existingExtra.phone || "",
               gstin: biz.gstin || existingExtra.gstin || "",
               upi_id: preservedUpi,
+              upi_qr_url: preservedUpiQr,
               geofence_lat: biz.geofence_lat,
               geofence_lng: biz.geofence_lng,
               geofence_radius_meters: biz.geofence_radius_meters,

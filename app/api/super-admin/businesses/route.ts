@@ -500,15 +500,33 @@ export async function POST(request: Request) {
       newUserId = userAuth.user.id;
     }
 
-    // 3. Create Admin Profile in profiles table with business_id and contact_email
-    const { error: profErr } = await supa.from("profiles").upsert({
+    // 3. Create Admin Profile in profiles table with business_id, contact_email, and fresh first-login onboarding state
+    const baseProfilePayload = {
       id: newUserId,
       email: normalizedEmail,
       contact_email: contactEmail,
       is_admin: true,
       is_stock_manager: true,
       business_id: businessId,
+    };
+    let { error: profErr } = await supa.from("profiles").upsert({
+      ...baseProfilePayload,
+      onboarding_completed_at: null,
+      onboarding_state: {
+        first_login_cohort: true,
+        page_tips_dismissed: false,
+        seen_pages: [],
+      },
     });
+
+    if (
+      profErr &&
+      (profErr.message?.toLowerCase().includes("onboarding_completed_at") ||
+        profErr.message?.toLowerCase().includes("onboarding_state"))
+    ) {
+      const fallbackRes = await supa.from("profiles").upsert(baseProfilePayload);
+      profErr = fallbackRes.error;
+    }
 
     if (profErr) {
       // Rollback auth user and business record so no orphaned tenant remains

@@ -29,18 +29,33 @@ export async function GET(request: NextRequest) {
 
     let { data: profile, error } = await supa
       .from("profiles")
-      .select("id, email, full_name, is_admin, is_stock_manager, is_super_admin, business_id, status")
+      .select("id, email, full_name, is_admin, is_stock_manager, is_super_admin, business_id, status, onboarding_completed_at, onboarding_state")
       .eq("id", userId)
       .maybeSingle();
 
-    if (error && error.message?.toLowerCase().includes("status")) {
-      const fallbackRes = await supa
+    if (
+      error &&
+      (error.message?.toLowerCase().includes("status") ||
+        error.message?.toLowerCase().includes("onboarding_completed_at") ||
+        error.message?.toLowerCase().includes("onboarding_state"))
+    ) {
+      const fallbackWithStatus = await supa
         .from("profiles")
-        .select("id, email, full_name, is_admin, is_stock_manager, is_super_admin, business_id")
+        .select("id, email, full_name, is_admin, is_stock_manager, is_super_admin, business_id, status")
         .eq("id", userId)
         .maybeSingle();
-      profile = fallbackRes.data as typeof profile;
-      error = fallbackRes.error;
+      if (fallbackWithStatus.error && fallbackWithStatus.error.message?.toLowerCase().includes("status")) {
+        const fallbackRes = await supa
+          .from("profiles")
+          .select("id, email, full_name, is_admin, is_stock_manager, is_super_admin, business_id")
+          .eq("id", userId)
+          .maybeSingle();
+        profile = fallbackRes.data as typeof profile;
+        error = fallbackRes.error;
+      } else {
+        profile = fallbackWithStatus.data as typeof profile;
+        error = fallbackWithStatus.error;
+      }
     }
 
     if (error) {
@@ -90,6 +105,28 @@ export async function GET(request: NextRequest) {
       effectiveEmail === SOLE_SUPER_ADMIN_EMAIL &&
       String(profile?.email || "").toLowerCase() === SOLE_SUPER_ADMIN_EMAIL;
 
+    const rawOnboardingState =
+      profile &&
+      "onboarding_state" in profile &&
+      profile.onboarding_state &&
+      typeof profile.onboarding_state === "object"
+        ? (profile.onboarding_state as Record<string, unknown>)
+        : {};
+    const hasOnboardingColumns = Boolean(
+      profile && ("onboarding_completed_at" in profile || "onboarding_state" in profile)
+    );
+    const onboarding = hasOnboardingColumns
+      ? {
+          completedAt:
+            (profile as { onboarding_completed_at?: string | null }).onboarding_completed_at ?? null,
+          firstLoginCohort: Boolean(rawOnboardingState.first_login_cohort),
+          pageTipsDismissed: Boolean(rawOnboardingState.page_tips_dismissed),
+          seenPages: Array.isArray(rawOnboardingState.seen_pages)
+            ? rawOnboardingState.seen_pages.filter((p): p is string => typeof p === "string")
+            : [],
+        }
+      : null;
+
     return NextResponse.json(
       {
         user: {
@@ -100,6 +137,7 @@ export async function GET(request: NextRequest) {
         profile: profile ? { ...profile, is_super_admin: verifiedSuperAdmin } : null,
         homeBusiness,
         business: fullBusiness,
+        onboarding,
         flags: {
           isAdmin: Boolean(profile?.is_admin),
           isStockManager: Boolean(profile?.is_stock_manager),

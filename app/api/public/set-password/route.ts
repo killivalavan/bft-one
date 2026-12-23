@@ -123,7 +123,7 @@ export async function POST(request: Request) {
 
     const { data: targetProfile } = await adminSupa
       .from("profiles")
-      .select("is_super_admin")
+      .select("is_admin, is_super_admin")
       .eq("id", otpData.user.id)
       .maybeSingle();
 
@@ -147,6 +147,25 @@ export async function POST(request: Request) {
         { error: updateErr.message || "Unable to save your password." },
         { status: 500 }
       );
+    }
+
+    // Mark newly setup Store Admins for the first-login welcome & interactive workspace demo
+    if (targetProfile?.is_admin && !targetProfile?.is_super_admin) {
+      try {
+        await adminSupa
+          .from("profiles")
+          .update({
+            onboarding_completed_at: null,
+            onboarding_state: {
+              first_login_cohort: true,
+              page_tips_dismissed: false,
+              seen_pages: [],
+            },
+          })
+          .eq("id", otpData.user.id);
+      } catch {
+        // Non-blocking fallback when onboarding columns are not yet migrated
+      }
     }
 
     const clientMeta = extractClientMetadata(request);
