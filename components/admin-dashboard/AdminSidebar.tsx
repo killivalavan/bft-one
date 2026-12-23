@@ -784,6 +784,16 @@ export function AdminSidebar({
       colorScheme: "blue",
     },
     {
+      id: "b2c-smart-import",
+      label: "Smart Import",
+      href: "/smart-import?channel=b2c",
+      icon: Sparkles,
+      category: "MANAGEMENT",
+      adminOnly: true,
+      badge: "AI",
+      colorScheme: "blue",
+    },
+    {
       id: "b2c-profile",
       label: "Business Profile",
       href: "/admin/store",
@@ -941,7 +951,7 @@ export function AdminSidebar({
     if ((item.id === "admin-store" || item.id === "baker-profile") && (pathname === "/admin/store" || pathname === "/b2b/store")) return true;
     if ((item.id === "fill-timesheet" || item.id === "baker-fill-timesheet") && pathname === "/admin/fill-timesheet") return true;
     if ((item.id === "timesheet" || item.id === "baker-timesheet") && pathname === "/timesheet") return true;
-    if ((item.id === "smart-import" || item.id === "baker-smart-import") && (pathname.startsWith("/smart-import") || pathname.startsWith("/b2b/smart-import") || pathname.startsWith("/baker/smart-import"))) return true;
+    if ((item.id === "smart-import" || item.id === "baker-smart-import" || item.id === "b2c-smart-import") && (pathname.startsWith("/smart-import") || pathname.startsWith("/b2b/smart-import") || pathname.startsWith("/baker/smart-import"))) return true;
     if (item.id === "baker-support" && (pathname === "/b2b/support" || pathname === "/baker/support" || pathname === "/admin/support")) return true;
     return pathname === item.href;
   };

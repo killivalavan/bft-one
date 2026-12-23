@@ -35,6 +35,7 @@ import {
   resolveB2CContainerLabel,
   type B2CProduct,
 } from "@/lib/services/b2cEngine";
+import { SmartImportTriggerButton } from "@/components/smart-import/SmartImportTriggerButton";
 import { cn } from "@/lib/utils/cn";
 import { Plus, RotateCcw, Edit3, Trash2, X, Loader2, Package, Eye } from "lucide-react";
 
@@ -230,6 +231,12 @@ export default function B2CProductsPage() {
             bizId={bizId}
             channel="b2c"
             isInventoryOn={isInventoryOn}
+          />
+          <SmartImportTriggerButton
+            segment="products"
+            channel="b2c"
+            label="Import"
+            className="h-10 sm:h-11"
           />
           <button
             type="button"

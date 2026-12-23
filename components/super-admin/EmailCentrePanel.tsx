@@ -89,7 +89,12 @@ export function EmailCentrePanel() {
       try {
         if (tab === "overview") {
           const res = await authFetch("/api/super-admin/email/overview?days=14");
-          if (res.ok) setOverview(await res.json());
+          if (res.ok) {
+            setOverview(await res.json());
+          } else {
+            const err = await res.json().catch(() => ({}));
+            toast({ title: "Email Overview Failed", description: err.error || `HTTP ${res.status}`, variant: "error" });
+          }
         } else if (tab === "logs" || tab === "scheduled") {
           const params = new URLSearchParams();
           if (tab === "scheduled") params.set("scheduledOnly", "true");
@@ -100,13 +105,19 @@ export function EmailCentrePanel() {
           if (res.ok) {
             const d = await res.json();
             setLogs(d.logs || []);
+          } else {
+            const err = await res.json().catch(() => ({}));
+            toast({ title: "Email Logs Failed", description: err.error || `HTTP ${res.status}`, variant: "error" });
           }
         } else if (tab === "templates") {
           const res = await authFetch("/api/super-admin/email/templates");
           if (res.ok) {
             const d = await res.json();
             setTemplates(d.templates || []);
-            if (!selectedTpl && d.templates?.length) setSelectedTpl(d.templates[0]);
+            setSelectedTpl((prev: any) => prev || (d.templates?.length ? d.templates[0] : null));
+          } else {
+            const err = await res.json().catch(() => ({}));
+            toast({ title: "Templates Load Failed", description: err.error || `HTTP ${res.status}`, variant: "error" });
           }
         } else if (tab === "campaigns") {
           const [cRes, aRes] = await Promise.all([
@@ -115,20 +126,37 @@ export function EmailCentrePanel() {
               `/api/super-admin/email/campaigns?previewAudience=true&category=${campForm.category}&target=${campForm.target}`
             ),
           ]);
-          if (cRes.ok) setCampaigns((await cRes.json()).campaigns || []);
+          if (cRes.ok) {
+            setCampaigns((await cRes.json()).campaigns || []);
+          } else {
+            const err = await cRes.json().catch(() => ({}));
+            toast({ title: "Campaigns Load Failed", description: err.error || `HTTP ${cRes.status}`, variant: "error" });
+          }
           if (aRes.ok) setAudiencePreview(await aRes.json());
         } else if (tab === "settings") {
           const res = await authFetch("/api/super-admin/email/settings");
-          if (res.ok) setSettings((await res.json()).settings);
+          if (res.ok) {
+            setSettings((await res.json()).settings);
+          } else {
+            const err = await res.json().catch(() => ({}));
+            toast({ title: "Email Settings Failed", description: err.error || `HTTP ${res.status}`, variant: "error" });
+          }
         } else if (tab === "audit") {
           const res = await authFetch("/api/super-admin/email/audit");
-          if (res.ok) setAuditLogs((await res.json()).auditLogs || []);
+          if (res.ok) {
+            setAuditLogs((await res.json()).auditLogs || []);
+          } else {
+            const err = await res.json().catch(() => ({}));
+            toast({ title: "Email Audit Failed", description: err.error || `HTTP ${res.status}`, variant: "error" });
+          }
         }
+      } catch (err: any) {
+        toast({ title: "Network Error", description: err?.message || "Could not load email data.", variant: "error" });
       } finally {
         setLoading(false);
       }
     },
-    [authFetch, logCategory, logStatus, logSearch, selectedTpl, campForm.category, campForm.target]
+    [authFetch, logCategory, logStatus, logSearch, campForm.category, campForm.target, toast]
   );
 
   useEffect(() => {

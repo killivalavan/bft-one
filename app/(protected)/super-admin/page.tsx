@@ -2,13 +2,14 @@
 
 import { useEffect, useState, useMemo, useRef } from "react";
 import { supabaseClient } from "@/lib/supabaseClient";
+import { waitForSupportHandoff } from "@/lib/hooks/useUser";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/Toast";
 import { sanitizeCsvCell } from "@/lib/utils/csv";
 import {
-  Globe, Plus, Shield, Users, CheckCircle, XCircle, ExternalLink,
+  Globe, Plus, Shield, ShieldCheck, Users, CheckCircle, XCircle, ExternalLink,
   Loader2, Building2, Sliders, Lock, Sparkles, AlertTriangle, ArrowLeft,
   TrendingUp, Wallet, ArrowRightLeft, Search, Filter, RefreshCw, Copy,
   Check, Edit3, Coffee, Receipt, CalendarCheck2, Boxes, Contact, Eye, EyeOff,
@@ -39,7 +40,27 @@ import { RenewalRequestsPanel } from "@/components/super-admin/RenewalRequestsPa
 import { ManageMfaModal } from "@/components/super-admin/ManageMfaModal";
 import { EmailCentrePanel } from "@/components/super-admin/EmailCentrePanel";
 import { SubscriptionAlertsPanel } from "@/components/super-admin/SubscriptionAlertsPanel";
+import {
+  KpiStripShimmer,
+  StoreCardsShimmer,
+  StoreTableShimmer,
+  TopRefreshShimmerBar,
+} from "@/components/super-admin/SuperAdminShimmer";
 import { validatePasswordPolicy } from "@/lib/utils/passwordPolicy";
+
+const LOCKED_SUPER_ADMIN_EMAIL = "support@countercub.com";
+const IDLE_WARNING_MS = 14 * 60 * 1000;
+const IDLE_LOCK_MS = 15 * 60 * 1000;
+
+function maskEmailAddress(rawEmail: string): string {
+  const trimmed = (rawEmail || "").trim();
+  const atIdx = trimmed.indexOf("@");
+  if (atIdx <= 0) return "•••";
+  const local = trimmed.slice(0, atIdx);
+  const domain = trimmed.slice(atIdx + 1);
+  const visiblePrefix = local.length <= 2 ? local.slice(0, 1) : local.slice(0, 2);
+  return `${visiblePrefix}•••@${domain}`;
+}
 
 export interface SupportTicket {
   id: string;
@@ -74,11 +95,8 @@ export interface ClientBusiness {
   geofence_radius_meters?: number;
   geofence_enabled?: boolean;
   enabled_modules: Record<string, any>;
+  b2c_vendor_preset?: string | null;
   created_at: string;
-  total_sales?: number;
-  total_expenses?: number;
-  net_profit?: number;
-  order_count?: number;
   open_issues_count?: number;
   total_issues_count?: number;
   subscription?: TenantSubscription | null;
@@ -87,10 +105,6 @@ export interface ClientBusiness {
 }
 
 interface PlatformAnalytics {
-  totalSales: number;
-  totalExpenses: number;
-  netProfit: number;
-  totalOrders: number;
   totalUsers: number;
   totalBusinesses: number;
   activeTenants: number;
@@ -311,11 +325,19 @@ export default function SuperAdminPage() {
   const { toast } = useToast();
 
   const [viewState, setViewState] = useState<SuperAdminView>(SuperAdminView.Loading);
+  const [isInitialDataLoading, setIsInitialDataLoading] = useState<boolean>(true);
   const [businesses, setBusinesses] = useState<ClientBusiness[]>([]);
   const [deletedBusinesses, setDeletedBusinesses] = useState<DeletedBusinessRecord[]>([]);
   const [allTickets, setAllTickets] = useState<SupportTicket[]>([]);
   const [analytics, setAnalytics] = useState<PlatformAnalytics | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+
+  // Privacy Shield (Default Masked PII) & Idle Auto-Lock State
+  const [piiMasked, setPiiMasked] = useState<boolean>(true);
+  const [revealedEmails, setRevealedEmails] = useState<Record<string, boolean>>({});
+  const [idleWarningSeconds, setIdleWarningSeconds] = useState<number | null>(null);
+  const lastActivityRef = useRef<number>(Date.now());
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   // View Layout: Table or Cards
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
@@ -324,7 +346,7 @@ export default function SuperAdminPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [planFilter, setPlanFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [sortBy, setSortBy] = useState<string>("revenue");
+  const [sortBy, setSortBy] = useState<string>("newest");
 
   // Onboard modal state
   const [showAddModal, setShowAddModal] = useState(false);
@@ -335,6 +357,7 @@ export default function SuperAdminPage() {
   const [showChangePassModal, setShowChangePassModal] = useState(false);
   const [saNewPassword, setSaNewPassword] = useState("");
   const [saConfirmPassword, setSaConfirmPassword] = useState("");
+  const [saChangePassTotp, setSaChangePassTotp] = useState("");
   const [isUpdatingSaPass, setIsUpdatingSaPass] = useState(false);
   const [showManageMfaModal, setShowManageMfaModal] = useState(false);
 
@@ -356,6 +379,7 @@ export default function SuperAdminPage() {
     b2cVendorPreset: B2CVendorPresetKey | "custom";
     seedB2cPresetProducts: boolean;
     newAdminPassword?: string;
+    tenantResetTotp?: string;
   }>({
     name: "",
     slug: "",
@@ -371,12 +395,14 @@ export default function SuperAdminPage() {
     b2cVendorPreset: "water_can",
     seedB2cPresetProducts: false,
     newAdminPassword: "",
+    tenantResetTotp: "",
   });
   const [isEditSubmitting, setIsEditSubmitting] = useState(false);
 
   // Danger Zone: Delete Store Modal state
   const [deletingBiz, setDeletingBiz] = useState<ClientBusiness | null>(null);
   const [confirmDeleteInput, setConfirmDeleteInput] = useState("");
+  const [deleteTotpCode, setDeleteTotpCode] = useState("");
   const [isDeleting, setIsDeleting] = useState(false);
 
   // Status Toggle Confirmation Modal state (Suspend / Reactivate)
@@ -734,6 +760,66 @@ export default function SuperAdminPage() {
     }
   }
 
+  // Auto re-enable Privacy Shield 2 minutes after global reveal so PII is never left exposed
+  useEffect(() => {
+    if (piiMasked) return;
+    const timer = window.setTimeout(() => {
+      setPiiMasked(true);
+      setRevealedEmails({});
+    }, 2 * 60 * 1000);
+    return () => window.clearTimeout(timer);
+  }, [piiMasked]);
+
+  // 15-Minute Idle Auto-Lock for unattended Super Admin sessions + '/' or Ctrl+K search shortcut
+  useEffect(() => {
+    if (viewState !== SuperAdminView.Ready || typeof window === "undefined") return;
+
+    const bumpActivity = () => {
+      lastActivityRef.current = Date.now();
+      setIdleWarningSeconds((prev) => (prev !== null ? null : prev));
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      bumpActivity();
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+      if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") || (!isTyping && e.key === "/")) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+
+    window.addEventListener("pointerdown", bumpActivity, { passive: true });
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("scroll", bumpActivity, { passive: true });
+    window.addEventListener("touchstart", bumpActivity, { passive: true });
+
+    const interval = window.setInterval(() => {
+      const idleMs = Date.now() - lastActivityRef.current;
+      if (idleMs >= IDLE_LOCK_MS) {
+        window.clearInterval(interval);
+        void supabaseClient.auth.signOut({ scope: "local" }).catch(() => {});
+        window.location.href = "/super-admin-login";
+      } else if (idleMs >= IDLE_WARNING_MS) {
+        const remaining = Math.max(1, Math.ceil((IDLE_LOCK_MS - idleMs) / 1000));
+        setIdleWarningSeconds(remaining);
+      }
+    }, 1000);
+
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("pointerdown", bumpActivity);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", bumpActivity);
+      window.removeEventListener("touchstart", bumpActivity);
+    };
+  }, [viewState]);
+
   async function handleUpdateSuperAdminPassword(e: React.FormEvent) {
     e.preventDefault();
     if (saNewPassword !== saConfirmPassword) {
@@ -745,14 +831,43 @@ export default function SuperAdminPage() {
       toast({ title: "Weak Password", description: check.errors[0], variant: "error" });
       return;
     }
+    const cleanTotp = saChangePassTotp.replace(/\D/g, "");
+    if (cleanTotp.length !== 6) {
+      toast({
+        title: "2FA Code Required",
+        description: "Enter the 6-digit code from your Authenticator app to confirm.",
+        variant: "error",
+      });
+      return;
+    }
     setIsUpdatingSaPass(true);
     try {
-      const { error } = await supabaseClient.auth.updateUser({ password: saNewPassword });
-      if (error) throw error;
-      toast({ title: "Password Updated", description: "Your Super Admin password has been changed.", variant: "success" });
+      const { data: { session } } = await supabaseClient.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch("/api/super-admin/account/password", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          newPassword: saNewPassword,
+          totpCode: cleanTotp,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || "Could not update Super Admin password.");
+      }
+      toast({
+        title: "Password Updated",
+        description: "Your Super Admin password was updated with 2FA verification.",
+        variant: "success",
+      });
       setShowChangePassModal(false);
       setSaNewPassword("");
       setSaConfirmPassword("");
+      setSaChangePassTotp("");
     } catch (err: any) {
       toast({ title: "Update Failed", description: err?.message || "Could not update password.", variant: "error" });
     } finally {
@@ -760,7 +875,7 @@ export default function SuperAdminPage() {
     }
   }
 
-  // Export full platform overview as CSV
+  // Export privacy-safe SaaS tenant inventory CSV (zero private merchant sales/expenses/profits)
   function handleExportCSV() {
     if (!businesses.length) {
       toast({ title: "No client data to export", variant: "error" });
@@ -768,31 +883,31 @@ export default function SuperAdminPage() {
     }
 
     const headers = [
-      "Client Name",
-      "Slug / Subdomain",
+      "Workspace Name",
+      "Store ID",
+      "Subdomain",
       "Status",
       "Plan Tier",
-      "Staff Seats",
-      "Admin Email",
-      "Total Sales (₹)",
-      "Total Expenses (₹)",
-      "Net Profit (₹)",
-      "Total Orders",
-      "Open Issues",
+      "Seats Used",
+      "Seat Limit",
+      "Plan Expiry",
+      "Admin Contact",
+      "Open Tickets",
       "Created Date",
     ];
 
     const rows = businesses.map((b) => [
       sanitizeCsvCell(b.name),
-      sanitizeCsvCell(b.slug),
+      sanitizeCsvCell(getBusinessStoreId(b).storeId),
+      sanitizeCsvCell(`${b.slug}.countercub.com`),
       b.is_active ? "Active" : "Suspended",
       b.plan_type.toUpperCase(),
       b.user_count,
-      sanitizeCsvCell(b.admin_email),
-      b.total_sales || 0,
-      b.total_expenses || 0,
-      b.net_profit || 0,
-      b.order_count || 0,
+      b.max_users,
+      b.subscription?.expiry_date
+        ? new Date(b.subscription.expiry_date).toLocaleDateString()
+        : "No Expiry",
+      sanitizeCsvCell(piiMasked ? maskEmailAddress(b.admin_email) : b.admin_email),
       b.open_issues_count || 0,
       new Date(b.created_at).toLocaleDateString(),
     ]);
@@ -801,14 +916,14 @@ export default function SuperAdminPage() {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `countercub_clients_report_${new Date().toISOString().split("T")[0]}.csv`);
+    link.setAttribute("download", `countercub_workspaces_${new Date().toISOString().split("T")[0]}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
 
     toast({
       title: "Export Successful",
-      description: `Downloaded report for ${businesses.length} client businesses.`,
+      description: `Downloaded SaaS inventory for ${businesses.length} workspaces${piiMasked ? " (emails masked)" : ""}.`,
       variant: "success",
     });
   }
@@ -819,41 +934,70 @@ export default function SuperAdminPage() {
     try {
       const { data: { session } } = await supabaseClient.auth.getSession();
       const token = session?.access_token;
-      const userEmail = session?.user?.email || "admin@countercub.com";
+      const userEmail = session?.user?.email || "support@countercub.com";
 
       // 0. Prefer authoritative server API (/api/super-admin/businesses) which aggregates across all tenants
+      let bizApiError: string | null = null;
+      let bizApiStatus: number | null = null;
       const [apiBizRes, ticketsRes, impersonationRes, plansRes, subsRes] = await Promise.all([
         fetch("/api/super-admin/businesses", {
-          headers: { Authorization: `Bearer ${token || ""}` },
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
           cache: "no-store",
         })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
+          .then(async (r) => {
+            if (!r.ok) {
+              bizApiStatus = r.status;
+              const errBody = await r.json().catch(() => ({}));
+              bizApiError = errBody?.error || `HTTP ${r.status}`;
+              return null;
+            }
+            return r.json();
+          })
+          .catch((e) => {
+            bizApiError = e?.message || "Network error";
+            return null;
+          }),
         fetch("/api/support/tickets", {
-          headers: { Authorization: `Bearer ${token || ""}` },
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
           cache: "no-store",
         })
-          .then((r) => r.json())
+          .then((r) => (r.ok ? r.json() : { tickets: [] }))
           .catch(() => ({ tickets: [] })),
         fetch("/api/super-admin/impersonation", {
-          headers: { Authorization: `Bearer ${token || ""}` },
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
           cache: "no-store",
         })
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null),
         fetch("/api/super-admin/plans", {
-          headers: { Authorization: `Bearer ${token || ""}` },
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
           cache: "no-store",
         })
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null),
         fetch("/api/super-admin/subscriptions", {
-          headers: { Authorization: `Bearer ${token || ""}` },
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
           cache: "no-store",
         })
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null),
       ]);
+
+      if (bizApiStatus === 401) {
+        void supabaseClient.auth.signOut({ scope: "local" }).catch(() => {});
+        if (typeof window !== "undefined") {
+          window.location.href = "/super-admin-login";
+        }
+        return;
+      }
+
+      if (bizApiError && !apiBizRes) {
+        toast({
+          title: "Failed to Load Workspaces",
+          description: bizApiError,
+          variant: "error",
+        });
+      }
 
       if (plansRes?.plans && Array.isArray(plansRes.plans) && plansRes.plans.length > 0) {
         setSubscriptionPlans(plansRes.plans);
@@ -891,7 +1035,7 @@ export default function SuperAdminPage() {
         setDeletedBusinesses(apiBizRes.deletedBusinesses);
       }
 
-      if (apiBizRes && Array.isArray(apiBizRes.businesses) && apiBizRes.businesses.length > 0) {
+      if (apiBizRes && Array.isArray(apiBizRes.businesses)) {
         const enriched: ClientBusiness[] = apiBizRes.businesses.map((b: any) => ({
           id: b.id,
           name: b.name || "Client Shop",
@@ -907,6 +1051,7 @@ export default function SuperAdminPage() {
           is_active: b.is_active !== false,
           user_count: Number(b.user_count) || 1,
           admin_email: b.admin_email && b.admin_email !== "None" ? b.admin_email : userEmail,
+          b2c_vendor_preset: b.b2c_vendor_preset || b.enabled_modules?._b2c_data?.vendorPreset || null,
           enabled_modules: b.enabled_modules || {
             billing: true,
             invoices: true,
@@ -918,179 +1063,18 @@ export default function SuperAdminPage() {
             contacts: true,
           },
           created_at: b.created_at || new Date().toISOString(),
-          total_sales: Number(b.total_sales) || 0,
-          total_expenses: Number(b.total_expenses) || 0,
-          net_profit: Number(b.net_profit) || 0,
-          order_count: Number(b.order_count) || 0,
+          subscription: b.subscription || null,
+          active_products_count: Number(b.active_products_count) || 0,
+          employee_seats_count: Number(b.employee_seats_count) || 0,
           open_issues_count: openIssuesByBiz[b.id] || 0,
           total_issues_count: totalIssuesByBiz[b.id] || 0,
         }));
 
         setBusinesses(enriched);
         setAnalytics({
-          totalSales: Number(apiBizRes.analytics?.totalSales) || 0,
-          totalExpenses: Number(apiBizRes.analytics?.totalExpenses) || 0,
-          netProfit: Number(apiBizRes.analytics?.netProfit) || 0,
-          totalOrders: Number(apiBizRes.analytics?.totalOrders) || 0,
           totalUsers: Number(apiBizRes.analytics?.totalUsers) || enriched.length,
           totalBusinesses: enriched.length,
           activeTenants: enriched.filter((b) => b.is_active).length,
-          totalIssues: platformTotalIssues,
-          openIssues: platformOpenIssues,
-        });
-        return;
-      }
-
-      // 1. Fallback: Fetch businesses directly from Supabase client
-      const { data: bizList } = await supabaseClient
-        .from("businesses")
-        .select("*")
-        .order("created_at", { ascending: false });
-
-      // 2. Fetch sales, expenses, and profiles in parallel
-      const [salesRes, expensesRes, ordersRes, profilesRes] = await Promise.all([
-        supabaseClient.from("daily_sales").select("business_id, total_cash_cents, upi_amount_cents"),
-        supabaseClient.from("daily_expenses").select("business_id, price_cents"),
-        supabaseClient.from("orders").select("business_id, total_amount, status"),
-        supabaseClient.from("profiles").select("id, email, is_admin, business_id"),
-      ]);
-
-      const salesByBiz: Record<string, number> = {};
-      let platformTotalSales = 0;
-      (salesRes.data || []).forEach((s: any) => {
-        const bId = s.business_id || "a0000000-0000-0000-0000-000000000001";
-        const amount = ((s.total_cash_cents || 0) + (s.upi_amount_cents || 0)) / 100;
-        salesByBiz[bId] = (salesByBiz[bId] || 0) + amount;
-        platformTotalSales += amount;
-      });
-
-      const expensesByBiz: Record<string, number> = {};
-      let platformTotalExpenses = 0;
-      (expensesRes.data || []).forEach((e: any) => {
-        const bId = e.business_id || "a0000000-0000-0000-0000-000000000001";
-        const amount = (e.price_cents || 0) / 100;
-        expensesByBiz[bId] = (expensesByBiz[bId] || 0) + amount;
-        platformTotalExpenses += amount;
-      });
-
-      const ordersByBiz: Record<string, number> = {};
-      let platformTotalOrders = 0;
-      (ordersRes.data || []).forEach((o: any) => {
-        const bId = o.business_id || "a0000000-0000-0000-0000-000000000001";
-        ordersByBiz[bId] = (ordersByBiz[bId] || 0) + 1;
-        platformTotalOrders += 1;
-      });
-
-      const countsByBiz: Record<string, { totalUsers: number; adminEmail?: string }> = {};
-      let platformTotalUsers = 0;
-      (profilesRes.data || []).forEach((p: any) => {
-        const bId = p.business_id || "a0000000-0000-0000-0000-000000000001";
-        if (!countsByBiz[bId]) countsByBiz[bId] = { totalUsers: 0 };
-        countsByBiz[bId].totalUsers += 1;
-        platformTotalUsers += 1;
-        if (p.is_admin && !countsByBiz[bId].adminEmail) {
-          countsByBiz[bId].adminEmail = p.email;
-        }
-      });
-
-      if (bizList && bizList.length > 0) {
-        const enriched: ClientBusiness[] = bizList.map((b: any) => {
-          const totalSales = salesByBiz[b.id] || 0;
-          const totalExpenses = expensesByBiz[b.id] || 0;
-          return {
-            id: b.id,
-            name: b.name || "Client Shop",
-            slug: b.slug || "shop",
-            plan_type: b.plan_type || "pro",
-            max_users: b.max_users || 25,
-            currency_symbol: b.currency_symbol || "₹",
-            timezone: b.timezone || "Asia/Kolkata",
-            geofence_lat: b.geofence_lat !== null ? Number(b.geofence_lat) : null,
-            geofence_lng: b.geofence_lng !== null ? Number(b.geofence_lng) : null,
-            geofence_radius_meters: b.geofence_radius_meters ? Number(b.geofence_radius_meters) : 150,
-            geofence_enabled: b.geofence_enabled !== false,
-            is_active: b.is_active !== false,
-            user_count: countsByBiz[b.id]?.totalUsers || 1,
-            admin_email: countsByBiz[b.id]?.adminEmail || userEmail,
-            enabled_modules: b.enabled_modules || {
-              billing: true,
-              invoices: true,
-              sales: true,
-              expenses: true,
-              timesheet: true,
-              stock: true,
-              salary: true,
-              contacts: true,
-            },
-            created_at: b.created_at || new Date().toISOString(),
-            total_sales: totalSales,
-            total_expenses: totalExpenses,
-            net_profit: totalSales - totalExpenses,
-            order_count: ordersByBiz[b.id] || 0,
-            open_issues_count: openIssuesByBiz[b.id] || 0,
-            total_issues_count: totalIssuesByBiz[b.id] || 0,
-          };
-        });
-
-        setBusinesses(enriched);
-        setAnalytics({
-          totalSales: platformTotalSales,
-          totalExpenses: platformTotalExpenses,
-          netProfit: platformTotalSales - platformTotalExpenses,
-          totalOrders: platformTotalOrders,
-          totalUsers: platformTotalUsers || enriched.length,
-          totalBusinesses: enriched.length,
-          activeTenants: enriched.filter((b) => b.is_active).length,
-          totalIssues: platformTotalIssues,
-          openIssues: platformOpenIssues,
-        });
-      } else {
-        // Fallback default business if table is not yet populated
-        const defaultBiz: ClientBusiness[] = [
-          {
-            id: "a0000000-0000-0000-0000-000000000001",
-            name: "BFT Navalur",
-            slug: "bft-navalur",
-            plan_type: "pro",
-            max_users: 50,
-            currency_symbol: "₹",
-            timezone: "Asia/Kolkata",
-            geofence_lat: 12.8439,
-            geofence_lng: 80.2268,
-            geofence_radius_meters: 150,
-            geofence_enabled: true,
-            is_active: true,
-            user_count: platformTotalUsers || 1,
-            admin_email: userEmail,
-            enabled_modules: {
-              billing: true,
-              invoices: true,
-              sales: true,
-              expenses: true,
-              timesheet: true,
-              stock: true,
-              salary: true,
-              contacts: true,
-            },
-            created_at: new Date().toISOString(),
-            total_sales: platformTotalSales,
-            total_expenses: platformTotalExpenses,
-            net_profit: platformTotalSales - platformTotalExpenses,
-            order_count: platformTotalOrders,
-            open_issues_count: openIssuesByBiz["a0000000-0000-0000-0000-000000000001"] || 0,
-            total_issues_count: totalIssuesByBiz["a0000000-0000-0000-0000-000000000001"] || 0,
-          },
-        ];
-
-        setBusinesses(defaultBiz);
-        setAnalytics({
-          totalSales: platformTotalSales,
-          totalExpenses: platformTotalExpenses,
-          netProfit: platformTotalSales - platformTotalExpenses,
-          totalOrders: platformTotalOrders,
-          totalUsers: platformTotalUsers || 1,
-          totalBusinesses: 1,
-          activeTenants: 1,
           totalIssues: platformTotalIssues,
           openIssues: platformOpenIssues,
         });
@@ -1098,6 +1082,7 @@ export default function SuperAdminPage() {
     } catch (e: any) {
       console.error("Failed to load platform data:", e);
     } finally {
+      setIsInitialDataLoading(false);
       setIsRefreshing(false);
     }
   }
@@ -1108,6 +1093,7 @@ export default function SuperAdminPage() {
 
     async function initAuth() {
       try {
+        await waitForSupportHandoff();
         const { data: { session } } = await supabaseClient.auth.getSession();
         const currentUser = session?.user;
 
@@ -1406,7 +1392,7 @@ export default function SuperAdminPage() {
   function openEditModal(biz: ClientBusiness) {
     setEditingBiz(biz);
     setEditTab("profile");
-    const existingPreset = biz.enabled_modules?._b2c_data?.vendorPreset;
+    const existingPreset = biz.b2c_vendor_preset || biz.enabled_modules?._b2c_data?.vendorPreset;
     const resolvedEditPreset: B2CVendorPresetKey | "custom" =
       existingPreset === "water_can" || existingPreset === "home_food" || existingPreset === "milk_daily"
         ? existingPreset
@@ -1426,6 +1412,7 @@ export default function SuperAdminPage() {
       geofence_radius_meters: biz.geofence_radius_meters || 150,
       geofence_enabled: biz.geofence_enabled !== false,
       newAdminPassword: "",
+      tenantResetTotp: "",
       b2cVendorPreset: resolvedEditPreset,
       seedB2cPresetProducts: false,
       enabled_modules: {
@@ -1448,6 +1435,30 @@ export default function SuperAdminPage() {
   async function handleSaveClientSettings(e: React.FormEvent) {
     e.preventDefault();
     if (!editingBiz) return;
+
+    const wantsPasswordReset = Boolean(
+      editFormData.newAdminPassword && editFormData.newAdminPassword.trim().length > 0
+    );
+    const cleanResetTotp = (editFormData.tenantResetTotp || "").replace(/\D/g, "");
+    if (wantsPasswordReset) {
+      const pwPolicy = validatePasswordPolicy(editFormData.newAdminPassword!.trim(), "admin");
+      if (!pwPolicy.valid) {
+        toast({
+          title: "Weak Store Admin Password",
+          description: pwPolicy.errors[0],
+          variant: "error",
+        });
+        return;
+      }
+      if (cleanResetTotp.length !== 6) {
+        toast({
+          title: "2FA Code Required",
+          description: "Enter your 6-digit Authenticator code to reset the Store Admin password.",
+          variant: "error",
+        });
+        return;
+      }
+    }
 
     setIsEditSubmitting(true);
     try {
@@ -1488,8 +1499,8 @@ export default function SuperAdminPage() {
         throw new Error(errData.error || "Failed to update business configuration.");
       }
 
-      // 2. If password reset requested
-      if (editFormData.newAdminPassword && editFormData.newAdminPassword.trim().length >= 6) {
+      // 2. If password reset requested (2FA step-up verified)
+      if (wantsPasswordReset) {
         const resetRes = await fetch("/api/super-admin/reset-password", {
           method: "POST",
           headers: {
@@ -1498,7 +1509,8 @@ export default function SuperAdminPage() {
           },
           body: JSON.stringify({
             businessId: editingBiz.id,
-            newPassword: editFormData.newAdminPassword.trim(),
+            newPassword: editFormData.newAdminPassword!.trim(),
+            totpCode: cleanResetTotp,
           }),
         });
 
@@ -1593,6 +1605,16 @@ export default function SuperAdminPage() {
       return;
     }
 
+    const cleanDeleteTotp = deleteTotpCode.replace(/\D/g, "");
+    if (cleanDeleteTotp.length !== 6) {
+      toast({
+        title: "2FA Code Required",
+        description: "Enter your 6-digit Authenticator code to confirm permanent store deletion.",
+        variant: "error",
+      });
+      return;
+    }
+
     setIsDeleting(true);
     try {
       const { data: { session } } = await supabaseClient.auth.getSession();
@@ -1606,6 +1628,8 @@ export default function SuperAdminPage() {
         },
         body: JSON.stringify({
           businessId: deletingBiz.id,
+          confirmName: confirmDeleteInput.trim(),
+          totpCode: cleanDeleteTotp,
         }),
       });
 
@@ -1623,6 +1647,7 @@ export default function SuperAdminPage() {
 
       setDeletingBiz(null);
       setConfirmDeleteInput("");
+      setDeleteTotpCode("");
       await loadBusinessesData(true);
     } catch (err: any) {
       toast({
@@ -1656,13 +1681,14 @@ export default function SuperAdminPage() {
         return matchesQuery && matchesPlan && matchesStatus;
       })
       .sort((a, b) => {
-        if (sortBy === "revenue") return (b.total_sales || 0) - (a.total_sales || 0);
-        if (sortBy === "profit") return (b.net_profit || 0) - (a.net_profit || 0);
+        if (sortBy === "plan") {
+          const rank: Record<string, number> = { enterprise: 4, business: 4, pro: 3, basic: 2, starter: 2, free: 1 };
+          return (rank[b.plan_type] || 0) - (rank[a.plan_type] || 0);
+        }
         if (sortBy === "users") return (b.user_count || 0) - (a.user_count || 0);
         if (sortBy === "issues") return (b.open_issues_count || 0) - (a.open_issues_count || 0);
         if (sortBy === "name") return a.name.localeCompare(b.name);
-        if (sortBy === "newest") return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
-        return 0;
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
       });
   }, [businesses, searchQuery, planFilter, statusFilter, sortBy]);
 
@@ -1693,12 +1719,21 @@ export default function SuperAdminPage() {
 
   if (viewState === SuperAdminView.Loading) {
     return (
-      <div className="min-h-[70vh] flex flex-col items-center justify-center gap-3 text-zinc-500">
-        <div className="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shadow-sm">
-          <Loader2 className="animate-spin" size={26} />
+      <div className="w-full space-y-5 pb-12">
+        <div className="rounded-xl bg-[#0B132B] border border-slate-800 px-5 py-4 flex items-center justify-between gap-4">
+          <div className="space-y-2">
+            <div className="h-4 w-48 rounded bg-slate-800 animate-pulse" />
+            <div className="h-6 w-56 rounded bg-slate-800 animate-pulse" />
+          </div>
+          <div className="hidden sm:flex items-center gap-2">
+            <div className="h-9 w-24 rounded-lg bg-slate-800 animate-pulse" />
+            <div className="h-9 w-36 rounded-lg bg-blue-900/50 animate-pulse" />
+          </div>
         </div>
-        <span className="text-sm font-semibold text-zinc-700">Connecting to CounterCub Command Center...</span>
-        <span className="text-xs text-zinc-400">Loading live platform metrics & client workspaces</span>
+        <KpiStripShimmer />
+        <Card className="border border-[#E2E8F0] shadow-2xs bg-white rounded-xl overflow-hidden">
+          <StoreTableShimmer rows={5} />
+        </Card>
       </div>
     );
   }
@@ -1733,13 +1768,51 @@ export default function SuperAdminPage() {
 
   const totalUsers = analytics?.totalUsers ?? businesses.reduce((acc, b) => acc + (b.user_count || 0), 0);
   const activeClients = analytics?.activeTenants ?? businesses.filter((b) => b.is_active).length;
-  const totalSales = analytics?.totalSales || 0;
-  const totalExpenses = analytics?.totalExpenses || 0;
-  const netProfit = analytics?.netProfit || 0;
-  const totalOrders = analytics?.totalOrders || 0;
   const totalIssues = analytics?.totalIssues || 0;
   const openIssues = analytics?.openIssues || 0;
-  const profitMarginPercent = totalSales > 0 ? ((netProfit / totalSales) * 100).toFixed(1) : "0.0";
+
+  // Compute CounterCub's own SaaS Subscription KPIs (zero merchant GMV/cost/profit exposure)
+  const planPriceLookup = new Map<string, number>();
+  for (const p of subscriptionPlans) {
+    planPriceLookup.set(String(p.plan_key || "").toLowerCase(), Number(p.monthly_price) || 0);
+  }
+  let paidWorkspacesCount = 0;
+  let estimatedMonthlyMrr = 0;
+  let expiringWithin7DaysCount = 0;
+  const nowMs = Date.now();
+  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+
+  for (const b of businesses) {
+    if (!b.is_active) continue;
+    const planKey = String(
+      b.subscription?.plan_key_snapshot || b.plan_type || "free"
+    ).toLowerCase();
+    const subPrice =
+      b.subscription && typeof b.subscription.price_snapshot === "number"
+        ? b.subscription.price_snapshot
+        : planPriceLookup.get(planKey) ?? 0;
+    if (planKey !== "free" && subPrice > 0) {
+      paidWorkspacesCount += 1;
+      estimatedMonthlyMrr += subPrice;
+    }
+    if (b.subscription?.expiry_date) {
+      const expMs = Date.parse(b.subscription.expiry_date);
+      if (Number.isFinite(expMs) && expMs >= nowMs && expMs - nowMs <= sevenDaysMs) {
+        expiringWithin7DaysCount += 1;
+      }
+    }
+  }
+  const freeWorkspacesCount = Math.max(0, activeClients - paidWorkspacesCount);
+  const pendingRenewalCount = subscriptionRequests.filter((r) => r.request_status === "pending").length;
+
+  const formatAdminEmail = (idKey: string, emailStr: string) => {
+    if (!piiMasked || revealedEmails[idKey]) return emailStr;
+    return maskEmailAddress(emailStr);
+  };
+  const toggleRevealEmail = (idKey: string) => {
+    setRevealedEmails((prev) => ({ ...prev, [idKey]: !prev[idKey] }));
+  };
+
   const activeSupportBiz = activeSupportSession
     ? businesses.find((b) => b.id === activeSupportSession.targetBusinessId) || null
     : null;
@@ -1752,7 +1825,31 @@ export default function SuperAdminPage() {
     activeSupportSession?.targetBusinessSlug || activeSupportBiz?.slug || null;
 
   return (
-    <div className="w-full space-y-6 pb-20 animate-in fade-in duration-300">
+    <div className="w-full space-y-5 pb-16 animate-in fade-in duration-200">
+      {idleWarningSeconds !== null && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs font-semibold shadow-2xs"
+        >
+          <div className="flex items-center gap-2">
+            <Lock size={14} className="text-rose-600 shrink-0" />
+            <span>
+              Inactivity Security Lock: Your Super Admin session will auto-lock in{" "}
+              <strong className="font-mono">{idleWarningSeconds}s</strong>.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              lastActivityRef.current = Date.now();
+              setIdleWarningSeconds(null);
+            }}
+            className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors cursor-pointer"
+          >
+            Stay Signed In
+          </button>
+        </div>
+      )}
       {activeSupportSession && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 shadow-sm">
           <div className="flex items-start sm:items-center gap-3">
@@ -1802,232 +1899,239 @@ export default function SuperAdminPage() {
         </div>
       )}
 
-      {/* Executive SaaS Hero Header Banner */}
-      <div className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-[#0F172A] via-[#1E293B] to-[#1E3A8A] text-white shadow-xl border border-slate-700/80 p-6 sm:p-8 lg:p-10">
-        {/* Subtle Ambient Mesh Accents */}
-        <div className="absolute -right-20 -top-20 w-96 h-96 bg-blue-500/20 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute -left-20 -bottom-20 w-96 h-96 bg-sky-500/15 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/20 text-blue-200 text-xs font-bold uppercase tracking-wider border border-blue-400/30 backdrop-blur-md">
-                <Globe size={13} className="text-blue-300" />
+      {/* Compact Executive Command Header */}
+      <div className="relative rounded-xl overflow-hidden bg-gradient-to-r from-[#0B132B] via-[#0F172A] to-[#1E3A8A] text-white shadow-sm border border-slate-800 px-4 sm:px-6 py-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-blue-500/20 text-blue-200 text-[11px] font-bold uppercase tracking-wider border border-blue-400/30">
+                <Globe size={12} className="text-blue-300" />
                 <span>CounterCub Super Admin Portal</span>
-              </div>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-300 text-xs font-semibold border border-emerald-500/30">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span>Client Engine Online</span>
-              </div>
-              {openIssues > 0 && (
-                <div
-                  onClick={() => setShowAllTicketsModal(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold border border-amber-400/30 cursor-pointer hover:bg-amber-500/30 transition-colors"
-                >
-                  <LifeBuoy size={13} className="text-amber-400" />
-                  <span>{openIssues} Pending Support Tickets</span>
-                </div>
-              )}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[11px] font-semibold border border-emerald-500/30">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                <span>{LOCKED_SUPER_ADMIN_EMAIL}</span>
+                <Lock size={10} className="text-emerald-300/80" />
+              </span>
             </div>
-
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-white">
-              SaaS Command Center
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
+              Platform Command Center
             </h1>
-            <p className="text-slate-300 text-sm sm:text-base max-w-3xl leading-relaxed">
-              Centrally manage client stores, track live platform financial volume, review and resolve client bug tickets with screenshots, and switch seamlessly into any client workspace.
-            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <Button
-              variant="outline"
+          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setPiiMasked((prev) => !prev);
+                setRevealedEmails({});
+              }}
+              className={cn(
+                "h-9 px-2.5 sm:px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap",
+                piiMasked
+                  ? "bg-slate-800/90 hover:bg-slate-800 text-emerald-300 border-slate-700"
+                  : "bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border-amber-400/40"
+              )}
+              title={
+                piiMasked
+                  ? "Privacy Shield On: Client admin emails are masked. Click to reveal for 2 minutes."
+                  : "Client emails visible (auto-masks in 2m). Click to re-mask immediately."
+              }
+            >
+              {piiMasked ? <EyeOff size={14} /> : <Eye size={14} />}
+              <span>{piiMasked ? "PII Masked" : "PII Visible"}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowAllTicketsModal(true)}
-              className="bg-slate-800/80 hover:bg-slate-700 text-amber-300 border-slate-700 text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl transition-all flex items-center gap-2"
+              className={cn(
+                "h-9 px-2.5 sm:px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap",
+                openIssues > 0
+                  ? "bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border-amber-400/40"
+                  : "bg-slate-800/90 hover:bg-slate-800 text-slate-200 border-slate-700"
+              )}
             >
-              <LifeBuoy size={15} className="text-amber-400" />
-              <span>Issues Inbox ({openIssues})</span>
-            </Button>
+              <LifeBuoy size={14} className={openIssues > 0 ? "text-amber-300" : "text-slate-400"} />
+              <span>Tickets ({openIssues})</span>
+            </button>
 
-            <Button
-              variant="outline"
+            <button
+              type="button"
               onClick={handleExportCSV}
-              className="bg-slate-800/80 hover:bg-slate-700 text-slate-200 border-slate-700 text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl transition-all flex items-center gap-2"
+              className="h-9 px-2.5 sm:px-3 rounded-lg bg-slate-800/90 hover:bg-slate-800 text-slate-200 border border-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              title="Export sanitized SaaS workspace inventory CSV"
             >
-              <Download size={15} className="text-sky-400" />
-              <span>Export CSV</span>
-            </Button>
+              <Download size={14} className="text-sky-400" />
+              <span className="hidden sm:inline">Export</span>
+            </button>
 
-            <Button
-              variant="outline"
+            <button
+              type="button"
               onClick={() => loadBusinessesData(true)}
               disabled={isRefreshing}
-              className="bg-slate-800/80 hover:bg-slate-700 text-slate-200 border-slate-700 text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl transition-all flex items-center gap-2"
+              className="h-9 px-2.5 sm:px-3 rounded-lg bg-slate-800/90 hover:bg-slate-800 text-slate-200 border border-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              title="Refresh platform workspaces"
             >
-              <RefreshCw size={15} className={cn(isRefreshing && "animate-spin text-blue-400")} />
-              <span>{isRefreshing ? "Refreshing..." : "Refresh"}</span>
-            </Button>
+              <RefreshCw size={14} className={cn(isRefreshing && "animate-spin text-blue-400")} />
+              <span className="hidden sm:inline">{isRefreshing ? "Syncing" : "Refresh"}</span>
+            </button>
 
             <Button
               onClick={() => setShowAddModal(true)}
-              className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs sm:text-sm px-5 py-2.5 rounded-xl shadow-lg shadow-blue-600/30 transition-all flex items-center gap-2 cursor-pointer"
+              className="h-9 w-full sm:w-auto justify-center bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs px-4 rounded-lg shadow-sm transition-all inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <Plus size={18} />
-              <span>Onboard New Client</span>
+              <Plus size={15} />
+              <span>Onboard Store</span>
             </Button>
           </div>
         </div>
       </div>
 
-      {/* 6-Column Platform KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
-        {/* Gross Revenue */}
-        <Card className="border border-[#E2E8F0] shadow-xs bg-white rounded-2xl p-5 hover:shadow-md transition-shadow">
-          <div className="flex items-start justify-between">
-            <div className="space-y-1">
-              <p className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider">Gross Platform Sales</p>
-              <h3 className="text-xl font-black text-[#16A34A] tracking-tight font-mono">
-                ₹{totalSales.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+      {/* 4 Concise SaaS Control-Plane KPI Cards (with Shimmer Skeleton on initial load) */}
+      {isInitialDataLoading ? (
+        <KpiStripShimmer />
+      ) : (
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
+          {/* 1. Active Workspaces */}
+          <Card className="border border-[#E2E8F0] shadow-2xs bg-white rounded-xl p-3 sm:p-4 flex items-start justify-between gap-2 min-w-0">
+            <div className="space-y-0.5 sm:space-y-1 min-w-0">
+              <p className="text-[10px] sm:text-[11px] font-bold text-[#64748B] uppercase tracking-wider truncate">Active Workspaces</p>
+              <h3 className="text-base sm:text-xl font-black text-[#0F172A] tracking-tight font-mono">
+                {activeClients} <span className="text-[11px] sm:text-xs font-semibold text-[#64748B]">/ {businesses.length}</span>
               </h3>
-              <p className="text-[10px] text-[#64748B] font-medium">Across {totalOrders} orders</p>
-            </div>
-            <div className="p-2.5 bg-[#F0FDF4] text-[#15803D] rounded-xl border border-[#BBF7D0]">
-              <TrendingUp size={20} />
-            </div>
-          </div>
-        </Card>
-
-        {/* Expenses */}
-        <Card className="border border-[#E2E8F0] shadow-xs bg-white rounded-2xl p-5 hover:shadow-md transition-shadow">
-          <div className="flex items-start justify-between">
-            <div className="space-y-1">
-              <p className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider">Total Combined Costs</p>
-              <h3 className="text-xl font-black text-[#DC2626] tracking-tight font-mono">
-                ₹{totalExpenses.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-              </h3>
-              <p className="text-[10px] text-[#64748B] font-medium">Purchases &amp; expenses</p>
-            </div>
-            <div className="p-2.5 bg-[#FEF2F2] text-[#DC2626] rounded-xl border border-[#FECACA]">
-              <Wallet size={20} />
-            </div>
-          </div>
-        </Card>
-
-        {/* Net Profit Margin */}
-        <Card className="border border-[#E2E8F0] shadow-xs bg-white rounded-2xl p-5 hover:shadow-md transition-shadow">
-          <div className="flex items-start justify-between">
-            <div className="space-y-1">
-              <p className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider">Net Platform Margin</p>
-              <h3 className={cn(
-                "text-xl font-black tracking-tight font-mono",
-                netProfit >= 0 ? "text-[#2563EB]" : "text-[#D97706]"
-              )}>
-                ₹{netProfit.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-              </h3>
-              <p className="text-[10px] text-[#64748B] font-medium">{profitMarginPercent}% net margin rate</p>
-            </div>
-            <div className="p-2.5 bg-[#EFF6FF] text-[#2563EB] rounded-xl border border-[#DBEAFE]">
-              <BarChart3 size={20} />
-            </div>
-          </div>
-        </Card>
-
-        {/* Active Clients */}
-        <Card className="border border-[#E2E8F0] shadow-xs bg-white rounded-2xl p-5 hover:shadow-md transition-shadow">
-          <div className="flex items-start justify-between">
-            <div className="space-y-1">
-              <p className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider">Active Stores</p>
-              <h3 className="text-xl font-black text-[#0F172A] tracking-tight font-mono">
-                {activeClients} <span className="text-xs font-semibold text-[#64748B]">/ {businesses.length}</span>
-              </h3>
-              <p className="text-[10px] text-[#16A34A] font-semibold">
-                {businesses.length > 0 ? `${((activeClients / businesses.length) * 100).toFixed(0)}% online` : "No stores"}
+              <p className="text-[10px] sm:text-[11px] text-[#16A34A] font-semibold truncate">
+                {businesses.length > 0
+                  ? `${((activeClients / businesses.length) * 100).toFixed(0)}% online`
+                  : "No workspaces"}
               </p>
             </div>
-            <div className="p-2.5 bg-[#EFF6FF] text-[#1E3A8A] rounded-xl border border-[#DBEAFE]">
-              <Building2 size={20} />
+            <div className="p-1.5 sm:p-2 bg-[#EFF6FF] text-[#2563EB] rounded-lg border border-[#DBEAFE] shrink-0">
+              <Building2 size={16} className="sm:w-[18px] sm:h-[18px]" />
             </div>
-          </div>
-        </Card>
+          </Card>
 
-        {/* Total Staff Users */}
-        <Card className="border border-[#E2E8F0] shadow-xs bg-white rounded-2xl p-5 hover:shadow-md transition-shadow">
-          <div className="flex items-start justify-between">
-            <div className="space-y-1">
-              <p className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider">Platform Staff Seats</p>
-              <h3 className="text-xl font-black text-[#0F172A] tracking-tight font-mono">
-                {totalUsers}
+          {/* 2. Paid Plans & Est. SaaS MRR */}
+          <Card
+            onClick={() => setSuperAdminSection("plans")}
+            className="border border-[#E2E8F0] shadow-2xs bg-white rounded-xl p-3 sm:p-4 flex items-start justify-between gap-2 min-w-0 hover:border-blue-200 transition-colors cursor-pointer"
+          >
+            <div className="space-y-0.5 sm:space-y-1 min-w-0">
+              <p className="text-[10px] sm:text-[11px] font-bold text-[#64748B] uppercase tracking-wider truncate">SaaS Subscriptions</p>
+              <h3 className="text-base sm:text-xl font-black text-[#0F172A] tracking-tight font-mono leading-tight">
+                {paidWorkspacesCount} Paid{" "}
+                <span className="text-[11px] sm:text-xs font-semibold text-[#64748B] block sm:inline">· {freeWorkspacesCount} Free</span>
               </h3>
-              <p className="text-[10px] text-[#64748B] font-medium">Across all store accounts</p>
+              <p className="text-[10px] sm:text-[11px] text-[#2563EB] font-semibold font-mono truncate">
+                Est. ₹{estimatedMonthlyMrr.toLocaleString()}/mo MRR
+              </p>
             </div>
-            <div className="p-2.5 bg-[#EFF6FF] text-[#2563EB] rounded-xl border border-[#DBEAFE]">
-              <Users size={20} />
+            <div className="p-1.5 sm:p-2 bg-[#F0FDF4] text-[#15803D] rounded-lg border border-[#BBF7D0] shrink-0">
+              <Sparkles size={16} className="sm:w-[18px] sm:h-[18px]" />
             </div>
-          </div>
-        </Card>
+          </Card>
 
-        {/* Client Support Issues & Bugs KPI Card */}
-        <Card
-          onClick={() => setShowAllTicketsModal(true)}
-          className={cn(
-            "border shadow-xs rounded-2xl p-5 hover:shadow-md transition-all cursor-pointer",
-            openIssues > 0 ? "border-[#FDE68A] bg-[#FFFBEB]" : "border-[#E2E8F0] bg-white"
-          )}
-        >
-          <div className="flex items-start justify-between">
-            <div className="space-y-1">
-              <p className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider">Reported Issues</p>
-              <h3 className={cn(
-                "text-xl font-black tracking-tight font-mono flex items-center gap-1.5",
-                openIssues > 0 ? "text-[#B45309]" : "text-[#0F172A]"
-              )}>
+          {/* 3. Provisioned Seats & Upcoming Renewals */}
+          <Card
+            onClick={() => (expiringWithin7DaysCount > 0 ? setSuperAdminSection("alerts") : undefined)}
+            className={cn(
+              "border border-[#E2E8F0] shadow-2xs bg-white rounded-xl p-3 sm:p-4 flex items-start justify-between gap-2 min-w-0",
+              expiringWithin7DaysCount > 0 && "cursor-pointer hover:border-amber-300"
+            )}
+          >
+            <div className="space-y-0.5 sm:space-y-1 min-w-0">
+              <p className="text-[10px] sm:text-[11px] font-bold text-[#64748B] uppercase tracking-wider truncate">Seats &amp; Renewals</p>
+              <h3 className="text-base sm:text-xl font-black text-[#0F172A] tracking-tight font-mono">
+                {totalUsers} <span className="text-[11px] sm:text-xs font-semibold text-[#64748B] font-sans">users</span>
+              </h3>
+              <p
+                className={cn(
+                  "text-[10px] sm:text-[11px] font-semibold truncate",
+                  expiringWithin7DaysCount > 0 || pendingRenewalCount > 0
+                    ? "text-[#B45309]"
+                    : "text-[#64748B]"
+                )}
+              >
+                {expiringWithin7DaysCount > 0
+                  ? `${expiringWithin7DaysCount} expiring in 7d`
+                  : pendingRenewalCount > 0
+                    ? `${pendingRenewalCount} renewal pending`
+                    : "All healthy"}
+              </p>
+            </div>
+            <div className="p-1.5 sm:p-2 bg-[#EFF6FF] text-[#1E3A8A] rounded-lg border border-[#DBEAFE] shrink-0">
+              <Users size={16} className="sm:w-[18px] sm:h-[18px]" />
+            </div>
+          </Card>
+
+          {/* 4. Support Queue */}
+          <Card
+            onClick={() => setShowAllTicketsModal(true)}
+            className={cn(
+              "border shadow-2xs rounded-xl p-3 sm:p-4 flex items-start justify-between gap-2 min-w-0 transition-colors cursor-pointer",
+              openIssues > 0
+                ? "border-[#FDE68A] bg-[#FFFBEB]"
+                : "border-[#E2E8F0] bg-white hover:border-slate-300"
+            )}
+          >
+            <div className="space-y-0.5 sm:space-y-1 min-w-0">
+              <p className="text-[10px] sm:text-[11px] font-bold text-[#64748B] uppercase tracking-wider truncate">Support Queue</p>
+              <h3
+                className={cn(
+                  "text-base sm:text-xl font-black tracking-tight font-mono flex items-baseline gap-1",
+                  openIssues > 0 ? "text-[#B45309]" : "text-[#0F172A]"
+                )}
+              >
                 <span>{openIssues} Open</span>
-                <span className="text-xs font-semibold text-[#64748B] font-sans">/ {totalIssues}</span>
+                <span className="text-[11px] sm:text-xs font-semibold text-[#64748B] font-sans">/ {totalIssues}</span>
               </h3>
-              <p className="text-[10px] text-[#2563EB] font-bold flex items-center gap-0.5">
-                <span>View All Tickets</span>
+              <p className="text-[10px] sm:text-[11px] text-[#2563EB] font-semibold inline-flex items-center gap-0.5">
+                <span>Open inbox</span>
                 <ChevronRight size={12} />
               </p>
             </div>
-            <div className={cn(
-              "p-2.5 rounded-xl border",
-              openIssues > 0
-                ? "bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]"
-                : "bg-slate-50 text-[#64748B] border-[#E2E8F0]"
-            )}>
-              <LifeBuoy size={20} className={cn(openIssues > 0 && "animate-spin-slow")} />
+            <div
+              className={cn(
+                "p-1.5 sm:p-2 rounded-lg border shrink-0",
+                openIssues > 0
+                  ? "bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]"
+                  : "bg-slate-50 text-[#64748B] border-[#E2E8F0]"
+              )}
+            >
+              <LifeBuoy size={16} className="sm:w-[18px] sm:h-[18px]" />
             </div>
-          </div>
-        </Card>
-      </div>
+          </Card>
+        </div>
+      )}
 
       {/* Super Admin Section Tabs */}
-      <div className="flex items-center gap-2 border-b border-[#E2E8F0] pb-3">
+      <div className="flex items-center gap-1.5 border-b border-[#E2E8F0] pb-2.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <button
           type="button"
           onClick={() => setSuperAdminSection("tenants")}
           className={cn(
-            "px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer",
+            "px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer",
             superAdminSection === "tenants"
-              ? "bg-[#2563EB] text-white shadow-xs"
+              ? "bg-[#2563EB] text-white shadow-2xs"
               : "bg-white text-[#64748B] border border-[#E2E8F0] hover:text-[#0F172A]"
           )}
         >
-          Stores &amp; Tenants ({businesses.length})
+          Workspaces ({businesses.length})
         </button>
         <button
           type="button"
           onClick={() => setSuperAdminSection("plans")}
           className={cn(
-            "px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2",
+            "px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5",
             superAdminSection === "plans"
-              ? "bg-[#2563EB] text-white shadow-xs"
+              ? "bg-[#2563EB] text-white shadow-2xs"
               : "bg-white text-[#64748B] border border-[#E2E8F0] hover:text-[#0F172A]"
           )}
         >
           <span>Plans &amp; Subscriptions</span>
-          {subscriptionRequests.filter((r) => r.request_status === "pending").length > 0 && (
-            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-amber-950">
-              {subscriptionRequests.filter((r) => r.request_status === "pending").length}
+          {pendingRenewalCount > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-amber-400 text-amber-950">
+              {pendingRenewalCount}
             </span>
           )}
         </button>
@@ -2035,26 +2139,26 @@ export default function SuperAdminPage() {
           type="button"
           onClick={() => setSuperAdminSection("alerts")}
           className={cn(
-            "px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2",
+            "px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5",
             superAdminSection === "alerts"
-              ? "bg-[#2563EB] text-white shadow-xs"
+              ? "bg-[#2563EB] text-white shadow-2xs"
               : "bg-white text-[#64748B] border border-[#E2E8F0] hover:text-[#0F172A]"
           )}
         >
-          <AlertTriangle size={14} />
+          <AlertTriangle size={13} />
           <span>Subscription Alerts</span>
         </button>
         <button
           type="button"
           onClick={() => setSuperAdminSection("email")}
           className={cn(
-            "px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2",
+            "px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5",
             superAdminSection === "email"
-              ? "bg-[#2563EB] text-white shadow-xs"
+              ? "bg-[#2563EB] text-white shadow-2xs"
               : "bg-white text-[#64748B] border border-[#E2E8F0] hover:text-[#0F172A]"
           )}
         >
-          <Send size={14} />
+          <Send size={13} />
           <span>Email Centre</span>
         </button>
       </div>
@@ -2077,442 +2181,469 @@ export default function SuperAdminPage() {
 
       {/* Main Client Table & Cards Section */}
       {superAdminSection === "tenants" && (
-        <Card className="border border-[#E2E8F0] shadow-xs bg-white rounded-2xl overflow-hidden">
-          {/* Table Toolbar / Filters */}
-          <div className="p-5 sm:p-6 border-b border-[#E2E8F0] space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div>
-                <h2 className="text-lg sm:text-xl font-extrabold text-[#0F172A] flex items-center gap-2">
-                  <span>Client Organizations &amp; Workspaces</span>
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#EFF6FF] text-[#1E3A8A] border border-[#DBEAFE]">
-                    {filteredBusinesses.length} {filteredBusinesses.length === 1 ? "store" : "stores"}
-                  </span>
+        <Card className="border border-[#E2E8F0] shadow-2xs bg-white rounded-xl overflow-hidden">
+          <TopRefreshShimmerBar active={isRefreshing && !isInitialDataLoading} />
+
+          {/* Compact Single-Block Toolbar */}
+          <div className="p-4 sm:px-5 sm:py-4 border-b border-[#E2E8F0] space-y-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-extrabold text-[#0F172A]">
+                  Client Workspaces
                 </h2>
-                <p className="text-xs text-[#64748B] mt-0.5">
-                  Every store is fully isolated with dedicated POS, daily ledgers, products, staff roster, GPS geofencing, and permissions.
-                </p>
+                {!isInitialDataLoading && (
+                  <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-[#EFF6FF] text-[#1E3A8A] border border-[#DBEAFE]">
+                    {statusFilter === "deleted"
+                      ? `${filteredDeletedBusinesses.length} archived`
+                      : `${filteredBusinesses.length} ${filteredBusinesses.length === 1 ? "store" : "stores"}`}
+                  </span>
+                )}
               </div>
 
-              <div className="flex items-center gap-3">
-                {/* View Switcher Toggle */}
-                <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-[#E2E8F0]">
-                  <button
-                    onClick={() => setViewMode("table")}
-                    className={cn(
-                      "p-1.5 rounded-lg transition-all text-xs font-bold flex items-center gap-1.5 cursor-pointer",
-                      viewMode === "table" ? "bg-white text-[#0F172A] shadow-xs" : "text-[#64748B] hover:text-[#0F172A]"
-                    )}
-                    title="Table View"
-                  >
-                    <List size={16} />
-                    <span className="hidden sm:inline">Table</span>
-                  </button>
-                  <button
-                    onClick={() => setViewMode("cards")}
-                    className={cn(
-                      "p-1.5 rounded-lg transition-all text-xs font-bold flex items-center gap-1.5 cursor-pointer",
-                      viewMode === "cards" ? "bg-white text-[#0F172A] shadow-xs" : "text-[#64748B] hover:text-[#0F172A]"
-                    )}
-                    title="Grid Cards View"
-                  >
-                    <LayoutGrid size={16} />
-                    <span className="hidden sm:inline">Cards</span>
-                  </button>
-                </div>
-
-                {/* Quick Search */}
-                <div className="relative w-full sm:w-72">
-                  <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8]" />
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full lg:w-auto">
+                {/* Quick Search (/ or Ctrl+K) */}
+                <div className="relative w-full sm:w-64">
+                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#94A3B8]" />
                   <input
+                    ref={searchInputRef}
                     type="text"
-                    placeholder="Search store name, slug, email..."
+                    placeholder="Search store, slug, ID… (/)"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2 text-xs sm:text-sm bg-white border border-[#E2E8F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] transition-all text-[#0F172A] placeholder:text-[#94A3B8]"
+                    className="w-full h-9 sm:h-8.5 pl-8.5 pr-7 text-xs bg-white border border-[#E2E8F0] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] transition-all text-[#0F172A] placeholder:text-[#94A3B8]"
                   />
                   {searchQuery && (
                     <button
+                      type="button"
                       onClick={() => setSearchQuery("")}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#0F172A] text-xs font-bold cursor-pointer"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#0F172A] text-xs font-bold cursor-pointer"
+                      aria-label="Clear search"
                     >
                       ✕
                     </button>
                   )}
                 </div>
+
+                <div className="flex items-center gap-2">
+                  {/* Sort Dropdown */}
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value)}
+                    aria-label="Sort workspaces"
+                    className="h-9 sm:h-8.5 flex-1 sm:flex-none bg-white border border-[#E2E8F0] rounded-lg px-2.5 text-xs font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] cursor-pointer"
+                  >
+                    <option value="newest">Newest First</option>
+                    <option value="plan">Plan Tier</option>
+                    <option value="issues">Open Tickets</option>
+                    <option value="users">Seats Used</option>
+                    <option value="name">Name (A–Z)</option>
+                  </select>
+
+                  {/* View Switcher Toggle (desktop only; mobile always uses Cards) */}
+                  <div className="hidden md:inline-flex rounded-lg bg-slate-100 p-0.5 border border-[#E2E8F0]">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("table")}
+                    className={cn(
+                      "px-2 py-1 rounded-md transition-all text-xs font-bold flex items-center gap-1 cursor-pointer",
+                      viewMode === "table" ? "bg-white text-[#0F172A] shadow-2xs" : "text-[#64748B] hover:text-[#0F172A]"
+                    )}
+                    title="Table View"
+                  >
+                    <List size={14} />
+                    <span className="hidden sm:inline">Table</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("cards")}
+                    className={cn(
+                      "px-2 py-1 rounded-md transition-all text-xs font-bold flex items-center gap-1 cursor-pointer",
+                      viewMode === "cards" ? "bg-white text-[#0F172A] shadow-2xs" : "text-[#64748B] hover:text-[#0F172A]"
+                    )}
+                    title="Cards View"
+                  >
+                    <LayoutGrid size={14} />
+                    <span className="hidden sm:inline">Cards</span>
+                  </button>
+                </div>
+                </div>
               </div>
             </div>
 
-            {/* Filter Pills Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-[#64748B] mr-1">
-                  <Filter size={13} />
-                  <span>Filters:</span>
-                </div>
-
-                {/* Plan Filter */}
-                <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-[#E2E8F0] text-xs">
-                  {["all", "free", "basic", "pro", "business"].map((plan) => (
-                    <button
-                      key={plan}
-                      onClick={() => setPlanFilter(plan)}
-                      className={cn(
-                        "px-2.5 py-1 rounded-lg font-semibold capitalize transition-all cursor-pointer",
-                        planFilter === plan
-                          ? "bg-white text-[#0F172A] shadow-xs"
-                          : "text-[#64748B] hover:text-[#0F172A]"
-                      )}
-                    >
-                      {plan}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Status Filter */}
-                <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-[#E2E8F0] text-xs">
-                  {[
-                    { key: "all", label: "All Status" },
-                    { key: "active", label: "Active" },
-                    { key: "suspended", label: "Suspended" },
-                    {
-                      key: "deleted",
-                      label: deletedBusinesses.length > 0 ? `Deleted (${deletedBusinesses.length})` : "Deleted",
-                    },
-                  ].map((st) => (
-                    <button
-                      key={st.key}
-                      onClick={() => setStatusFilter(st.key)}
-                      className={cn(
-                        "px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer",
-                        statusFilter === st.key
-                          ? "bg-white text-[#0F172A] shadow-xs"
-                          : "text-[#64748B] hover:text-[#0F172A]"
-                      )}
-                    >
-                      {st.label}
-                    </button>
-                  ))}
-                </div>
+            {/* Compact Segmented Filters */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-lg bg-slate-100 p-0.5 border border-[#E2E8F0] text-[11px]">
+                {["all", "free", "basic", "pro", "business"].map((plan) => (
+                  <button
+                    key={plan}
+                    type="button"
+                    onClick={() => setPlanFilter(plan)}
+                    className={cn(
+                      "px-2.5 py-1 rounded-md font-semibold capitalize whitespace-nowrap shrink-0 transition-all cursor-pointer",
+                      planFilter === plan
+                        ? "bg-white text-[#0F172A] shadow-2xs"
+                        : "text-[#64748B] hover:text-[#0F172A]"
+                    )}
+                  >
+                    {plan === "all" ? "All Plans" : plan}
+                  </button>
+                ))}
               </div>
 
-              {/* Sort Dropdown */}
-              <div className="flex items-center gap-2 text-xs">
-                <span className="font-bold text-[#64748B]">Sort By:</span>
-                <select
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value)}
-                  className="bg-white border border-[#E2E8F0] rounded-xl px-3 py-1.5 font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] cursor-pointer"
-                >
-                  <option value="revenue">Gross Sales (Highest)</option>
-                  <option value="profit">Net Profit (Highest)</option>
-                  <option value="issues">Open Issues (Highest)</option>
-                  <option value="users">Staff Count</option>
-                  <option value="newest">Newly Created</option>
-                  <option value="name">Store Name (A-Z)</option>
-                </select>
+              <div className="inline-flex max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-lg bg-slate-100 p-0.5 border border-[#E2E8F0] text-[11px]">
+                {[
+                  { key: "all", label: "All Status" },
+                  { key: "active", label: "Active" },
+                  { key: "suspended", label: "Suspended" },
+                  {
+                    key: "deleted",
+                    label: deletedBusinesses.length > 0 ? `Archived (${deletedBusinesses.length})` : "Archived",
+                  },
+                ].map((st) => (
+                  <button
+                    key={st.key}
+                    type="button"
+                    onClick={() => setStatusFilter(st.key)}
+                    className={cn(
+                      "px-2.5 py-1 rounded-md font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer",
+                      statusFilter === st.key
+                        ? "bg-white text-[#0F172A] shadow-2xs"
+                        : "text-[#64748B] hover:text-[#0F172A]"
+                    )}
+                  >
+                    {st.label}
+                  </button>
+                ))}
               </div>
             </div>
           </div>
 
-          {/* VIEW 0: DELETED STORES ARCHIVE (READ-ONLY REFERENCE) */}
-          {statusFilter === "deleted" ? (
-            <div className="p-6">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-50 border border-[#E2E8F0] px-4 py-3">
-                <div className="text-xs text-[#475569]">
-                  <span className="font-bold text-[#0F172A]">Deleted Stores Archive (Read-Only Reference):</span>{" "}
-                  Historical log of offboarded stores. Subdomain slugs &amp; emails remain free to re-register anytime.
-                </div>
-                <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-200/80 text-slate-700">
-                  {filteredDeletedBusinesses.length} {filteredDeletedBusinesses.length === 1 ? "record" : "records"}
-                </span>
-              </div>
-
+          {/* SHIMMER LOADING SKELETON FOR STORE LIST */}
+          {isInitialDataLoading ? (
+            viewMode === "table" ? (
+              <StoreTableShimmer rows={5} />
+            ) : (
+              <StoreCardsShimmer count={6} />
+            )
+          ) : statusFilter === "deleted" ? (
+            <div className="p-5">
               {filteredDeletedBusinesses.length === 0 ? (
-                <div className="py-12 text-center text-[#64748B] text-sm">
-                  No deleted stores found in archive.
+                <div className="py-10 text-center text-[#64748B] text-xs font-medium">
+                  No archived stores match your filter.
                 </div>
               ) : (
                 <div className="table-scroll-container">
-                  <table className="w-full text-left border-collapse min-w-[780px]">
+                  <table className="w-full text-left border-collapse min-w-[760px]">
                     <thead>
-                      <tr className="bg-slate-100 text-slate-600 text-[11px] uppercase tracking-wider font-bold border-b border-[#E2E8F0]">
-                        <th className="py-3 px-4">Store Name &amp; ID</th>
+                      <tr className="bg-[#F8FAFC] text-[#475569] text-[11px] uppercase tracking-wider font-bold border-b border-[#E2E8F0]">
+                        <th className="py-3 px-4">Workspace &amp; ID</th>
                         <th className="py-3 px-4">Former Subdomain</th>
-                        <th className="py-3 px-4">Admin Email</th>
+                        <th className="py-3 px-4">Admin Contact</th>
                         <th className="py-3 px-4">Plan</th>
-                        <th className="py-3 px-4">Deleted By</th>
-                        <th className="py-3 px-4">Deleted At</th>
+                        <th className="py-3 px-4">Offboarded At</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#E2E8F0] text-sm">
-                      {filteredDeletedBusinesses.map((d) => (
-                        <tr key={d.id} className="hover:bg-slate-50/80">
-                          <td className="py-3.5 px-4 font-bold text-[#0F172A]">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span>{d.name}</span>
-                              {d.store_id && (
-                                <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                                  ID: {d.store_id}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-4 font-mono text-xs text-slate-600">
-                            {d.slug ? `${d.slug}.countercub.com` : "—"}
-                          </td>
-                          <td className="py-3.5 px-4 text-xs text-slate-700">{d.admin_email}</td>
-                          <td className="py-3.5 px-4">
-                            <span className="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-slate-100 text-slate-700">
-                              {d.plan_type}
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-4 text-xs text-slate-600">{d.deleted_by}</td>
-                          <td className="py-3.5 px-4 text-xs text-slate-500">
-                            {d.deleted_at ? new Date(d.deleted_at).toLocaleString() : "—"}
-                          </td>
-                        </tr>
-                      ))}
+                    <tbody className="divide-y divide-[#E2E8F0] text-xs">
+                      {filteredDeletedBusinesses.map((d) => {
+                        const archiveKey = `del_${d.id}`;
+                        return (
+                          <tr key={d.id} className="hover:bg-slate-50/80">
+                            <td className="py-3 px-4 font-bold text-[#0F172A]">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span>{d.name}</span>
+                                {d.store_id && (
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                                    {d.store_id}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 font-mono text-slate-600">
+                              {d.slug ? `${d.slug}.countercub.com` : "—"}
+                            </td>
+                            <td className="py-3 px-4 font-mono text-slate-700">
+                              <div className="inline-flex items-center gap-1.5">
+                                <span>{formatAdminEmail(archiveKey, d.admin_email)}</span>
+                                {piiMasked && d.admin_email.includes("@") && (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleRevealEmail(archiveKey)}
+                                    className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                                    title={revealedEmails[archiveKey] ? "Hide email" : "Reveal email"}
+                                  >
+                                    {revealedEmails[archiveKey] ? <EyeOff size={12} /> : <Eye size={12} />}
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-3 px-4">
+                              <span className="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-slate-100 text-slate-700">
+                                {d.plan_type}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 text-slate-500">
+                              {d.deleted_at ? new Date(d.deleted_at).toLocaleDateString() : "—"}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
               )}
             </div>
-          ) : viewMode === "table" ? (
-            <div className="table-scroll-container">
-              <table className="w-full text-left border-collapse min-w-[920px]">
+          ) : filteredBusinesses.length === 0 ? (
+            <div className="py-14 px-4 text-center space-y-2">
+              <p className="text-sm font-bold text-[#0F172A]">No matching workspaces</p>
+              <p className="text-xs text-[#64748B]">
+                Adjust your search or filter criteria, or onboard a new client store.
+              </p>
+            </div>
+          ) : (
+            <>
+              {viewMode === "table" && (
+                <div className="hidden md:block table-scroll-container">
+              <table className="w-full text-left border-collapse min-w-[880px]">
                 <thead>
-                  <tr className="bg-[#EFF6FF] text-[#1E3A8A] text-[11px] uppercase tracking-wider font-bold border-b border-[#DBEAFE]">
-                    <th className="py-3.5 px-6">Store &amp; Subdomain</th>
-                    <th className="py-3.5 px-4">Plan &amp; Seats</th>
-                    <th className="py-3.5 px-4">Admin Email</th>
-                    <th className="py-3.5 px-4">Financial Volume</th>
-                    <th className="py-3.5 px-4">Reported Issues</th>
-                    <th className="py-3.5 px-4">Active Modules</th>
-                    <th className="py-3.5 px-4 text-center">Status</th>
-                    <th className="py-3.5 px-6 text-right">Actions</th>
+                  <tr className="bg-[#F8FAFC] text-[#475569] text-[11px] uppercase tracking-wider font-bold border-b border-[#E2E8F0]">
+                    <th className="py-3 px-5">Workspace</th>
+                    <th className="py-3 px-4">Plan &amp; Seats</th>
+                    <th className="py-3 px-4">Store Admin</th>
+                    <th className="py-3 px-4">Modules &amp; Tickets</th>
+                    <th className="py-3 px-4 text-center">Status</th>
+                    <th className="py-3 px-5 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E2E8F0] text-xs sm:text-sm bg-white">
+                <tbody className="divide-y divide-[#E2E8F0] text-xs bg-white">
                   {filteredBusinesses.map((biz) => {
                     const isProtectedRoot = biz.id === "a0000000-0000-0000-0000-000000000001";
-                    const enabledCount = Object.entries(biz.enabled_modules || {}).filter(([k, v]) => !k.startsWith('_') && Boolean(v)).length;
-                    const totalModules = MODULE_DEFINITIONS.length;
                     const openCount = biz.open_issues_count || 0;
                     const totalCount = biz.total_issues_count || 0;
+                    const emailKey = `biz_${biz.id}`;
+                    const isEmailRevealed = !piiMasked || Boolean(revealedEmails[emailKey]);
+                    const expiryLabel = biz.subscription?.expiry_date
+                      ? new Date(biz.subscription.expiry_date).toLocaleDateString("en-IN", {
+                          day: "2-digit",
+                          month: "short",
+                          year: "2-digit",
+                        })
+                      : null;
 
                     return (
-                      <tr key={biz.id} className="hover:bg-[#F8FAFC] transition-colors group border-b border-[#E2E8F0]">
-
-                        {/* Store & Subdomain */}
-                        <td className="py-4 px-6">
+                      <tr key={biz.id} className="hover:bg-[#F8FAFC] transition-colors">
+                        {/* 1. Workspace */}
+                        <td className="py-3.5 px-5">
                           <div className="flex items-center gap-3">
-                            <div className={cn(
-                              "w-10 h-10 rounded-2xl flex items-center justify-center font-black text-sm text-white shrink-0 shadow-xs",
-                              biz.is_active
-                                ? "bg-[#2563EB]"
-                                : "bg-slate-400"
-                            )}>
+                            <div
+                              className={cn(
+                                "w-9 h-9 rounded-lg flex items-center justify-center font-black text-xs text-white shrink-0",
+                                biz.is_active ? "bg-[#2563EB]" : "bg-slate-400"
+                              )}
+                            >
                               {biz.name[0]?.toUpperCase() || "S"}
                             </div>
-                            <div>
-                              <div className="font-extrabold text-[#0F172A] flex items-center gap-1.5 flex-wrap">
-                                <span>{biz.name}</span>
-                                <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-extrabold bg-blue-50 text-blue-700 border border-blue-200">
-                                  ID: {getBusinessStoreId(biz).storeId}
+                            <div className="min-w-0">
+                              <div className="font-bold text-[13px] text-[#0F172A] flex items-center gap-1.5 flex-wrap">
+                                <span className="truncate">{biz.name}</span>
+                                <span className="px-1.5 py-0.2 rounded text-[10px] font-mono font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                                  {getBusinessStoreId(biz).storeId}
                                 </span>
                                 {isProtectedRoot && (
-                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#FFFBEB] text-[#B45309] border border-[#FDE68A]">
-                                    Default Root
+                                  <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-[#FFFBEB] text-[#B45309] border border-[#FDE68A]">
+                                    Root
                                   </span>
                                 )}
                               </div>
-                              <div className="flex items-center gap-1 text-xs text-[#64748B] mt-0.5 font-mono">
+                              <div className="flex items-center gap-1 text-[11px] text-[#64748B] mt-0.5 font-mono">
                                 <span>{biz.slug}.countercub.com</span>
                                 <button
-                                  onClick={() => copyToClipboard(`${biz.slug}.countercub.com`, `sub_${biz.id}`, "Subdomain")}
+                                  type="button"
+                                  onClick={() =>
+                                    copyToClipboard(`${biz.slug}.countercub.com`, `sub_${biz.id}`, "Subdomain")
+                                  }
                                   className="hover:text-[#0F172A] p-0.5 cursor-pointer"
                                   title="Copy Subdomain"
                                 >
-                                  {copiedKey === `sub_${biz.id}` ? <Check size={12} className="text-[#16A34A]" /> : <Copy size={12} />}
+                                  {copiedKey === `sub_${biz.id}` ? (
+                                    <Check size={11} className="text-[#16A34A]" />
+                                  ) : (
+                                    <Copy size={11} />
+                                  )}
                                 </button>
                               </div>
                             </div>
                           </div>
                         </td>
 
-                        {/* Plan & Users */}
-                        <td className="py-4 px-4">
+                        {/* 2. Plan & Seats */}
+                        <td className="py-3.5 px-4">
                           <div className="space-y-1">
-                            <span className={cn(
-                              "inline-block px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider",
-                              biz.plan_type === "enterprise" ? "bg-[#EFF6FF] text-[#1E3A8A] border border-[#DBEAFE]" :
-                                biz.plan_type === "pro" ? "bg-[#EFF6FF] text-[#1E3A8A] border border-[#DBEAFE]" :
-                                  "bg-slate-100 text-[#64748B] border border-[#E2E8F0]"
-                            )}>
-                              {biz.plan_type}
-                            </span>
-                            <div className="text-xs text-[#64748B] flex items-center gap-1 font-medium">
-                              <Users size={12} className="text-[#94A3B8]" />
-                              <span>{biz.user_count} / {biz.max_users} seats</span>
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  "inline-block px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider border",
+                                  biz.plan_type === "free"
+                                    ? "bg-slate-100 text-[#64748B] border-[#E2E8F0]"
+                                    : "bg-[#EFF6FF] text-[#1E40AF] border-[#DBEAFE]"
+                                )}
+                              >
+                                {biz.plan_type}
+                              </span>
+                              {expiryLabel && (
+                                <span className="text-[10px] text-[#64748B] font-mono">
+                                  exp {expiryLabel}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-[#64748B] font-medium">
+                              {biz.user_count} / {biz.max_users} seats
                             </div>
                           </div>
                         </td>
 
-                        {/* Admin Email */}
-                        <td className="py-4 px-4">
-                          <div className="font-mono text-xs text-[#0F172A] max-w-[180px] truncate flex items-center gap-1">
-                            <span className="truncate">{biz.admin_email}</span>
+                        {/* 3. Store Admin (Masked by Default) */}
+                        <td className="py-3.5 px-4">
+                          <div className="font-mono text-xs text-[#0F172A] max-w-[210px] flex items-center gap-1.5">
+                            <span className="truncate">{formatAdminEmail(emailKey, biz.admin_email)}</span>
+                            {piiMasked && (
+                              <button
+                                type="button"
+                                onClick={() => toggleRevealEmail(emailKey)}
+                                className="text-[#94A3B8] hover:text-[#0F172A] shrink-0 cursor-pointer"
+                                title={isEmailRevealed ? "Mask email" : "Reveal email"}
+                                aria-label={isEmailRevealed ? "Mask email" : "Reveal email"}
+                              >
+                                {isEmailRevealed ? <EyeOff size={12} /> : <Eye size={12} />}
+                              </button>
+                            )}
                             <button
+                              type="button"
                               onClick={() => copyToClipboard(biz.admin_email, `email_${biz.id}`, "Admin Email")}
                               className="text-[#94A3B8] hover:text-[#0F172A] shrink-0 cursor-pointer"
-                              title="Copy Email"
+                              title="Copy Admin Email"
                             >
-                              {copiedKey === `email_${biz.id}` ? <Check size={12} className="text-[#16A34A]" /> : <Copy size={12} />}
+                              {copiedKey === `email_${biz.id}` ? (
+                                <Check size={12} className="text-[#16A34A]" />
+                              ) : (
+                                <Copy size={12} />
+                              )}
                             </button>
                           </div>
-                          <div className="text-[11px] text-[#64748B] mt-0.5 flex items-center gap-1">
-                            <KeyRound size={11} className="text-[#94A3B8]" />
-                            <span>Standard Password Policy</span>
-                          </div>
                         </td>
 
-                        {/* Financials */}
-                        <td className="py-4 px-4">
-                          <div className="space-y-0.5">
-                            <div className="font-bold text-[#16A34A] font-mono text-xs">
-                              ₹{(biz.total_sales || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                            </div>
-                            <div className="text-[11px] text-[#64748B] font-mono">
-                              Cost: ₹{(biz.total_expenses || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                            </div>
-                            <div className={cn(
-                              "text-[10px] font-bold font-mono",
-                              (biz.net_profit || 0) >= 0 ? "text-[#2563EB]" : "text-[#D97706]"
-                            )}>
-                              Net: ₹{(biz.net_profit || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                            </div>
-                          </div>
-                        </td>
-
-                        {/* Reported Issues Badge */}
-                        <td className="py-4 px-4">
-                          <button
-                            onClick={() => {
-                              setSelectedBizForIssues(biz);
-                              setTicketStatusFilter("all");
-                            }}
-                            className={cn(
-                              "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold transition-all border cursor-pointer",
-                              openCount > 0
-                                ? "bg-[#FFFBEB] text-[#B45309] hover:bg-[#FEF3C7] border-[#FDE68A]"
-                                : totalCount > 0
-                                  ? "bg-slate-100 text-[#64748B] hover:bg-slate-200 border-[#E2E8F0]"
-                                  : "bg-[#F0FDF4] text-[#15803D] hover:bg-[#DCFCE7] border-[#BBF7D0]"
+                        {/* 4. Modules & Tickets */}
+                        <td className="py-3.5 px-4">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {biz.enabled_modules?.billing !== false && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                                POS
+                              </span>
                             )}
-                            title="Click to view all reported tickets for this store"
-                          >
-                            {openCount > 0 ? (
-                              <>
-                                <LifeBuoy size={13} className="text-[#B45309] animate-spin-slow" />
-                                <span>{openCount} Open ({totalCount})</span>
-                              </>
-                            ) : (
-                              <>
-                                <CheckCircle size={13} className="text-[#16A34A]" />
-                                <span>{totalCount > 0 ? `${totalCount} Solved` : "0 Issues"}</span>
-                              </>
+                            {Boolean(biz.enabled_modules?.baker_mode) && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                B2B
+                              </span>
                             )}
-                          </button>
-                        </td>
-
-                        {/* Active Modules */}
-                        <td className="py-4 px-4">
-                          <div className="space-y-1.5">
-                            <div className="flex items-center gap-1 text-xs font-bold text-[#0F172A]">
-                              <Sliders size={13} className="text-[#2563EB]" />
-                              <span>{enabledCount} / {totalModules} active</span>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1">
-                              {biz.enabled_modules?.billing !== false && (
-                                <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200">
-                                  POS
-                                </span>
+                            {Boolean(biz.enabled_modules?.b2c_mode) && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                {formatB2CModuleBadge(biz.b2c_vendor_preset)}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedBizForIssues(biz);
+                                setTicketStatusFilter("all");
+                              }}
+                              className={cn(
+                                "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border transition-colors cursor-pointer",
+                                openCount > 0
+                                  ? "bg-[#FFFBEB] text-[#B45309] hover:bg-[#FEF3C7] border-[#FDE68A]"
+                                  : "bg-slate-50 text-[#64748B] hover:bg-slate-100 border-[#E2E8F0]"
                               )}
-                              {Boolean(biz.enabled_modules?.baker_mode) && (
-                                <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">
-                                  B2B
-                                </span>
+                              title="View store support tickets"
+                            >
+                              {openCount > 0 ? (
+                                <>
+                                  <LifeBuoy size={11} className="text-[#B45309]" />
+                                  <span>{openCount} Open</span>
+                                </>
+                              ) : (
+                                <span>{totalCount > 0 ? `${totalCount} Resolved` : "0 Tickets"}</span>
                               )}
-                              {Boolean(biz.enabled_modules?.b2c_mode) && (
-                                <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                                  {formatB2CModuleBadge(biz.enabled_modules?._b2c_data?.vendorPreset)}
-                                </span>
-                              )}
-                            </div>
+                            </button>
                           </div>
                         </td>
 
-                        {/* Status Toggle */}
-                        <td className="py-4 px-4 text-center">
+                        {/* 5. Status */}
+                        <td className="py-3.5 px-4 text-center">
                           <button
+                            type="button"
                             onClick={() => setStatusConfirmBiz(biz)}
                             className={cn(
-                              "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold transition-all cursor-pointer",
+                              "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold transition-all cursor-pointer border",
                               biz.is_active
-                                ? "bg-[#F0FDF4] text-[#15803D] hover:bg-[#DCFCE7] border border-[#BBF7D0]"
-                                : "bg-[#FFF1F2] text-[#BE123C] hover:bg-[#FFE4E6] border border-[#FECDD3]"
+                                ? "bg-[#F0FDF4] text-[#15803D] hover:bg-[#DCFCE7] border-[#BBF7D0]"
+                                : "bg-[#FFF1F2] text-[#BE123C] hover:bg-[#FFE4E6] border-[#FECDD3]"
                             )}
-                            title="Click to toggle status"
+                            title="Toggle workspace status"
                           >
-                            <span className={cn("w-1.5 h-1.5 rounded-full", biz.is_active ? "bg-[#16A34A]" : "bg-[#E11D48]")} />
+                            <span
+                              className={cn(
+                                "w-1.5 h-1.5 rounded-full",
+                                biz.is_active ? "bg-[#16A34A]" : "bg-[#E11D48]"
+                              )}
+                            />
                             <span>{biz.is_active ? "Active" : "Suspended"}</span>
                           </button>
                         </td>
 
-                        {/* Action Buttons */}
-                        <td className="py-4 px-6 text-right">
+                        {/* 6. Concise Actions */}
+                        <td className="py-3.5 px-5 text-right">
                           <div className="flex items-center justify-end gap-1.5">
-                            {/* Manage Subscription */}
                             <button
-                              onClick={() => setManagingSubBiz(biz)}
-                              className="p-2 rounded-xl text-[#0F172A] hover:bg-blue-50 hover:text-[#2563EB] border border-[#E2E8F0] transition-all text-xs font-semibold flex items-center gap-1 cursor-pointer"
-                              title="Manage Plan, Expiry & Subscription History"
-                            >
-                              <Wallet size={14} />
-                              <span className="hidden xl:inline">Subscription</span>
-                            </button>
-
-                            {/* Audited Support Impersonation Launcher */}
-                            <button
+                              type="button"
                               onClick={() => handleSwitchWorkspace(biz.slug, biz.name, biz.id)}
-                              className="p-2 rounded-xl text-[#2563EB] hover:bg-[#EFF6FF] border border-transparent hover:border-[#DBEAFE] transition-all font-bold text-xs flex items-center gap-1 cursor-pointer"
+                              className="h-8 px-2.5 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1E40AF] border border-[#BFDBFE] transition-colors font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                               title={`Start audited support session for ${biz.name}`}
                             >
-                              <ArrowRightLeft size={14} />
-                              <span className="hidden xl:inline">Support Access</span>
+                              <ArrowRightLeft size={13} />
+                              <span>Support Access</span>
                             </button>
 
-                            {/* Configure / Edit */}
                             <button
+                              type="button"
+                              onClick={() => setManagingSubBiz(biz)}
+                              className="w-8 h-8 rounded-lg text-[#475569] hover:bg-slate-100 hover:text-[#2563EB] border border-[#E2E8F0] transition-colors inline-flex items-center justify-center cursor-pointer"
+                              title="Manage Subscription & Expiry"
+                              aria-label="Manage Subscription"
+                            >
+                              <Wallet size={14} />
+                            </button>
+
+                            <button
+                              type="button"
                               onClick={() => openEditModal(biz)}
-                              className="p-2 rounded-xl text-[#0F172A] hover:bg-slate-100 border border-[#E2E8F0] transition-all text-xs font-semibold flex items-center gap-1 cursor-pointer"
-                              title="Edit Settings & Modules"
+                              className="w-8 h-8 rounded-lg text-[#475569] hover:bg-slate-100 hover:text-[#0F172A] border border-[#E2E8F0] transition-colors inline-flex items-center justify-center cursor-pointer"
+                              title="Configure Workspace & Modules"
+                              aria-label="Configure Workspace"
                             >
                               <Edit3 size={14} />
-                              <span className="hidden xl:inline">Configure</span>
                             </button>
 
-                            {/* Delete Store (Danger Zone) */}
                             {!isProtectedRoot && (
                               <button
+                                type="button"
                                 onClick={() => {
                                   setDeletingBiz(biz);
                                   setConfirmDeleteInput("");
+                                  setDeleteTotpCode("");
                                 }}
-                                className="p-2 rounded-xl text-[#64748B] hover:text-[#DC2626] hover:bg-rose-50 border border-transparent hover:border-rose-100 transition-all text-xs cursor-pointer"
-                                title="Delete / Offboard Store"
+                                className="w-8 h-8 rounded-lg text-[#94A3B8] hover:text-[#DC2626] hover:bg-rose-50 border border-transparent hover:border-rose-200 transition-colors inline-flex items-center justify-center cursor-pointer"
+                                title="Delete / Offboard Store (Requires 2FA)"
+                                aria-label="Delete Store"
                               >
-                                <Trash2 size={15} />
+                                <Trash2 size={14} />
                               </button>
                             )}
                           </div>
@@ -2522,44 +2653,58 @@ export default function SuperAdminPage() {
                   })}
                 </tbody>
               </table>
-            </div>
-          ) : (
-            /* VIEW 2: CARDS GRID VIEW */
-            <div className="p-6 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+                </div>
+              )}
+
+              {/* CARDS GRID VIEW (Always shown on mobile < md; optional on desktop) */}
+              <div
+                className={cn(
+                  "p-3.5 sm:p-5 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4",
+                  viewMode === "table" && "md:hidden"
+                )}
+              >
               {filteredBusinesses.map((biz) => {
                 const isProtectedRoot = biz.id === "a0000000-0000-0000-0000-000000000001";
-                const enabledCount = Object.entries(biz.enabled_modules || {}).filter(([k, v]) => !k.startsWith('_') && Boolean(v)).length;
                 const openCount = biz.open_issues_count || 0;
+                const emailKey = `card_${biz.id}`;
+                const isEmailRevealed = !piiMasked || Boolean(revealedEmails[emailKey]);
 
                 return (
                   <div
                     key={biz.id}
-                    className="rounded-2xl border border-[#E2E8F0] p-5 bg-white hover:shadow-md transition-all space-y-4 relative group"
+                    className="rounded-xl border border-[#E2E8F0] p-4 bg-white hover:border-slate-300 transition-all space-y-3.5"
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <div className="w-12 h-12 rounded-2xl bg-[#2563EB] text-white font-black text-base flex items-center justify-center shadow-xs">
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className={cn(
+                            "w-10 h-10 rounded-lg text-white font-black text-sm flex items-center justify-center shrink-0",
+                            biz.is_active ? "bg-[#2563EB]" : "bg-slate-400"
+                          )}
+                        >
                           {biz.name[0]?.toUpperCase() || "S"}
                         </div>
-                        <div>
-                          <h3 className="font-extrabold text-base text-[#0F172A] flex items-center gap-1.5 flex-wrap">
-                            <span>{biz.name}</span>
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-extrabold bg-blue-50 text-blue-700 border border-blue-200">
-                              ID: {getBusinessStoreId(biz).storeId}
+                        <div className="min-w-0">
+                          <h3 className="font-bold text-sm text-[#0F172A] flex items-center gap-1.5 flex-wrap">
+                            <span className="truncate">{biz.name}</span>
+                            <span className="px-1.5 py-0.2 rounded text-[10px] font-mono font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                              {getBusinessStoreId(biz).storeId}
                             </span>
-                            {isProtectedRoot && (
-                              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#FFFBEB] text-[#B45309] border border-[#FDE68A]">Root</span>
-                            )}
                           </h3>
-                          <p className="text-xs text-[#64748B] font-mono">{biz.slug}.countercub.com</p>
+                          <p className="text-[11px] text-[#64748B] font-mono truncate">
+                            {biz.slug}.countercub.com
+                          </p>
                         </div>
                       </div>
 
                       <button
+                        type="button"
                         onClick={() => setStatusConfirmBiz(biz)}
                         className={cn(
-                          "px-2.5 py-1 rounded-full text-xs font-bold transition-all flex items-center gap-1 cursor-pointer border",
-                          biz.is_active ? "bg-[#F0FDF4] text-[#15803D] border-[#BBF7D0]" : "bg-[#FFF1F2] text-[#BE123C] border-[#FECDD3]"
+                          "px-2 py-0.5 rounded-full text-[11px] font-bold flex items-center gap-1 cursor-pointer border shrink-0",
+                          biz.is_active
+                            ? "bg-[#F0FDF4] text-[#15803D] border-[#BBF7D0]"
+                            : "bg-[#FFF1F2] text-[#BE123C] border-[#FECDD3]"
                         )}
                       >
                         <span className={cn("w-1.5 h-1.5 rounded-full", biz.is_active ? "bg-[#16A34A]" : "bg-[#E11D48]")} />
@@ -2567,81 +2712,100 @@ export default function SuperAdminPage() {
                       </button>
                     </div>
 
-                    {/* Financials Row */}
-                    <div className="grid grid-cols-3 gap-2 p-3 bg-slate-50 rounded-xl border border-[#E2E8F0] text-center font-mono">
+                    {/* SaaS Plan & Seat Summary (replaces private store sales/expenses/profit) */}
+                    <div className="grid grid-cols-2 gap-2 p-2.5 bg-slate-50 rounded-lg border border-[#E2E8F0] text-xs">
                       <div>
-                        <span className="text-[10px] text-[#64748B] font-sans block uppercase font-bold">Sales</span>
-                        <span className="font-bold text-xs text-[#16A34A]">₹{(biz.total_sales || 0).toLocaleString()}</span>
+                        <span className="text-[10px] text-[#64748B] block uppercase font-bold">Plan</span>
+                        <span className="font-extrabold uppercase text-[#0F172A]">{biz.plan_type}</span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-[#64748B] font-sans block uppercase font-bold">Expenses</span>
-                        <span className="font-bold text-xs text-[#DC2626]">₹{(biz.total_expenses || 0).toLocaleString()}</span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-[#64748B] font-sans block uppercase font-bold">Profit</span>
-                        <span className="font-bold text-xs text-[#2563EB]">₹{(biz.net_profit || 0).toLocaleString()}</span>
+                        <span className="text-[10px] text-[#64748B] block uppercase font-bold">Seats</span>
+                        <span className="font-bold font-mono text-[#0F172A]">
+                          {biz.user_count} / {biz.max_users}
+                        </span>
                       </div>
                     </div>
 
-                    {/* Issues & Staff Info */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#64748B] pt-1">
-                      <div className="flex items-center gap-1.5 font-medium">
-                        <Users size={14} className="text-[#94A3B8]" />
-                        <span>{biz.user_count} / {biz.max_users} seats</span>
+                    {/* Masked Admin Email & Tickets */}
+                    <div className="flex items-center justify-between gap-2 text-xs text-[#64748B]">
+                      <div className="font-mono truncate flex items-center gap-1.5 min-w-0">
+                        <span className="truncate">{formatAdminEmail(emailKey, biz.admin_email)}</span>
+                        {piiMasked && (
+                          <button
+                            type="button"
+                            onClick={() => toggleRevealEmail(emailKey)}
+                            className="text-[#94A3B8] hover:text-[#0F172A] shrink-0 cursor-pointer"
+                          >
+                            {isEmailRevealed ? <EyeOff size={12} /> : <Eye size={12} />}
+                          </button>
+                        )}
                       </div>
 
                       <button
+                        type="button"
                         onClick={() => {
                           setSelectedBizForIssues(biz);
                           setTicketStatusFilter("all");
                         }}
                         className={cn(
-                          "flex items-center gap-1 font-bold px-2 py-0.5 rounded-lg border text-[11px] cursor-pointer",
+                          "flex items-center gap-1 font-bold px-2 py-0.5 rounded-full border text-[10px] shrink-0 cursor-pointer",
                           openCount > 0
                             ? "bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]"
                             : "bg-slate-100 text-[#64748B] border-[#E2E8F0]"
                         )}
                       >
-                        <LifeBuoy size={12} className={openCount > 0 ? "text-[#B45309]" : "text-[#94A3B8]"} />
-                        <span>{openCount} Open Issues</span>
+                        <span>{openCount} Open</span>
                       </button>
                     </div>
 
                     {/* Action Bar */}
-                    <div className="pt-3 border-t border-[#E2E8F0] flex items-center justify-between gap-2">
+                    <div className="pt-2.5 border-t border-[#E2E8F0] flex items-center gap-1.5">
                       <Button
                         onClick={() => handleSwitchWorkspace(biz.slug, biz.name, biz.id)}
-                        className="h-9 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs rounded-xl flex-1 flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                        className="h-8 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs rounded-lg flex-1 flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        <ArrowRightLeft size={14} />
+                        <ArrowRightLeft size={13} />
                         <span>Support Access</span>
                       </Button>
 
-                      <Button
-                        variant="outline"
+                      <button
+                        type="button"
+                        onClick={() => setManagingSubBiz(biz)}
+                        className="w-8 h-8 rounded-lg border border-[#E2E8F0] text-[#475569] hover:text-[#2563EB] hover:bg-slate-50 inline-flex items-center justify-center cursor-pointer"
+                        title="Manage Subscription"
+                      >
+                        <Wallet size={14} />
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => openEditModal(biz)}
-                        className="h-9 bg-white hover:bg-slate-50 text-[#0F172A] border-[#E2E8F0] text-xs font-semibold rounded-xl px-3 cursor-pointer"
+                        className="w-8 h-8 rounded-lg border border-[#E2E8F0] text-[#475569] hover:text-[#0F172A] hover:bg-slate-50 inline-flex items-center justify-center cursor-pointer"
+                        title="Configure Workspace"
                       >
                         <Edit3 size={14} />
-                      </Button>
+                      </button>
 
                       {!isProtectedRoot && (
                         <button
+                          type="button"
                           onClick={() => {
                             setDeletingBiz(biz);
                             setConfirmDeleteInput("");
+                            setDeleteTotpCode("");
                           }}
-                          className="p-2 rounded-xl text-[#64748B] hover:text-[#DC2626] hover:bg-rose-50 transition-colors cursor-pointer"
+                          className="w-8 h-8 rounded-lg text-[#94A3B8] hover:text-[#DC2626] hover:bg-rose-50 inline-flex items-center justify-center cursor-pointer"
                           title="Delete Store"
                         >
-                          <Trash2 size={16} />
+                          <Trash2 size={14} />
                         </button>
                       )}
                     </div>
                   </div>
                 );
               })}
-            </div>
+              </div>
+            </>
           )}
         </Card>
       )}
@@ -3808,7 +3972,9 @@ export default function SuperAdminPage() {
                             selectedPreset={editFormData.b2cVendorPreset}
                             onSelectPreset={(preset) => {
                               const currentSavedPreset =
-                                editingBiz?.enabled_modules?._b2c_data?.vendorPreset || null;
+                                editingBiz?.b2c_vendor_preset ||
+                                editingBiz?.enabled_modules?._b2c_data?.vendorPreset ||
+                                null;
                               setEditFormData((prev) => ({
                                 ...prev,
                                 b2cVendorPreset: preset,
@@ -3912,13 +4078,13 @@ export default function SuperAdminPage() {
               {/* TAB 4: RESET STORE ADMIN PASSWORD */}
               {editTab === "password" && (
                 <div className="space-y-4 animate-in fade-in duration-200">
-                  <div className="p-3.5 rounded-2xl bg-[#EFF6FF] border border-[#DBEAFE] text-[#1E3A8A] text-xs space-y-1">
+                  <div className="p-3.5 rounded-xl bg-[#EFF6FF] border border-[#DBEAFE] text-[#1E3A8A] text-xs space-y-1">
                     <p className="font-bold flex items-center gap-1.5">
-                      <KeyRound size={15} className="text-[#2563EB]" />
-                      <span>Direct Master Password Reset</span>
+                      <ShieldCheck size={15} className="text-[#2563EB]" />
+                      <span>2FA-Protected Store Admin Password Reset</span>
                     </p>
                     <p className="text-[11px] text-[#1E3A8A] leading-relaxed">
-                      If the store owner forgot their credentials, you can directly assign a new password without requiring email verification.
+                      Assigning a new Store Admin password requires a live 6-digit code from your Super Admin Authenticator app and is recorded in the immutable audit log.
                     </p>
                   </div>
 
@@ -3941,6 +4107,28 @@ export default function SuperAdminPage() {
                       className="h-10 bg-white border-[#E2E8F0] text-[#0F172A] focus:border-[#2563EB] font-mono text-xs"
                     />
                   </div>
+
+                  {Boolean(editFormData.newAdminPassword && editFormData.newAdminPassword.trim().length > 0) && (
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-[#0F172A]">
+                        Your 6-Digit Super Admin 2FA Code *
+                      </label>
+                      <Input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        placeholder="123456"
+                        value={editFormData.tenantResetTotp || ""}
+                        onChange={(e) =>
+                          setEditFormData((prev) => ({
+                            ...prev,
+                            tenantResetTotp: e.target.value.replace(/\D/g, "").slice(0, 6),
+                          }))
+                        }
+                        className="h-10 bg-white border-[#E2E8F0] text-[#0F172A] focus:border-[#2563EB] font-mono text-center tracking-widest text-sm"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -3989,17 +4177,34 @@ export default function SuperAdminPage() {
               </div>
             </div>
 
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-[#0F172A] block text-center">
-                Type <span className="text-rose-600 font-mono font-bold">"{deletingBiz.name}"</span> below to confirm:
-              </label>
-              <Input
-                type="text"
-                placeholder={deletingBiz.name}
-                value={confirmDeleteInput}
-                onChange={(e) => setConfirmDeleteInput(e.target.value)}
-                className="h-10 text-center font-bold text-xs bg-rose-50/50 border-rose-200 focus:bg-white text-[#0F172A]"
-              />
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#0F172A] block text-center">
+                  1. Type <span className="text-rose-600 font-mono font-bold">&ldquo;{deletingBiz.name}&rdquo;</span> to confirm:
+                </label>
+                <Input
+                  type="text"
+                  placeholder={deletingBiz.name}
+                  value={confirmDeleteInput}
+                  onChange={(e) => setConfirmDeleteInput(e.target.value)}
+                  className="h-10 text-center font-bold text-xs bg-rose-50/50 border-rose-200 focus:bg-white text-[#0F172A]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#0F172A] block text-center">
+                  2. Enter 6-Digit 2FA Authenticator Code:
+                </label>
+                <Input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="123456"
+                  value={deleteTotpCode}
+                  onChange={(e) => setDeleteTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  className="h-10 text-center font-mono font-bold tracking-widest text-sm bg-white border-[#E2E8F0] text-[#0F172A]"
+                />
+              </div>
             </div>
 
             <div className="flex items-center gap-3 pt-2">
@@ -4008,8 +4213,9 @@ export default function SuperAdminPage() {
                 onClick={() => {
                   setDeletingBiz(null);
                   setConfirmDeleteInput("");
+                  setDeleteTotpCode("");
                 }}
-                className="flex-1 rounded-xl border-[#E2E8F0] text-[#0F172A] hover:bg-slate-50 cursor-pointer"
+                className="flex-1 rounded-lg border-[#E2E8F0] text-[#0F172A] hover:bg-slate-50 cursor-pointer"
               >
                 Cancel
               </Button>
@@ -4017,11 +4223,12 @@ export default function SuperAdminPage() {
                 onClick={handleDeleteBusiness}
                 disabled={
                   isDeleting ||
-                  confirmDeleteInput.trim().toLowerCase() !== deletingBiz.name.trim().toLowerCase()
+                  confirmDeleteInput.trim().toLowerCase() !== deletingBiz.name.trim().toLowerCase() ||
+                  deleteTotpCode.replace(/\D/g, "").length !== 6
                 }
-                className="flex-1 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl shadow-lg shadow-rose-500/20 cursor-pointer"
+                className="flex-1 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg shadow-md cursor-pointer"
               >
-                {isDeleting ? <Loader2 className="animate-spin" /> : "Delete Store"}
+                {isDeleting ? <Loader2 className="animate-spin" /> : "Verify 2FA & Delete"}
               </Button>
             </div>
 
@@ -4282,6 +4489,22 @@ export default function SuperAdminPage() {
 
             <div className="space-y-3">
               <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-[#334155]">Super Admin Email</label>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">
+                    <Lock size={10} />
+                    <span>Immutable · Locked</span>
+                  </span>
+                </div>
+                <Input
+                  type="email"
+                  value={LOCKED_SUPER_ADMIN_EMAIL}
+                  disabled
+                  readOnly
+                  className="font-mono text-xs bg-slate-100 text-slate-600"
+                />
+              </div>
+              <div className="space-y-1">
                 <label className="text-xs font-semibold text-[#334155]">New Password</label>
                 <Input
                   type="password"
@@ -4301,6 +4524,21 @@ export default function SuperAdminPage() {
                   placeholder="Re-enter new password"
                 />
               </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[#334155]">
+                  6-Digit 2FA Authenticator Code *
+                </label>
+                <Input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  required
+                  value={saChangePassTotp}
+                  onChange={(e) => setSaChangePassTotp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="123456"
+                  className="font-mono text-center tracking-widest"
+                />
+              </div>
             </div>
 
             <div className="flex items-center gap-2 pt-1">
@@ -4311,17 +4549,18 @@ export default function SuperAdminPage() {
                   setShowChangePassModal(false);
                   setSaNewPassword("");
                   setSaConfirmPassword("");
+                  setSaChangePassTotp("");
                 }}
-                className="flex-1 rounded-xl border-[#E2E8F0] text-[#0F172A] hover:bg-slate-50 cursor-pointer"
+                className="flex-1 rounded-lg border-[#E2E8F0] text-[#0F172A] hover:bg-slate-50 cursor-pointer"
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
-                disabled={isUpdatingSaPass}
-                className="flex-1 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold rounded-xl shadow-md cursor-pointer"
+                disabled={isUpdatingSaPass || saChangePassTotp.replace(/\D/g, "").length !== 6}
+                className="flex-1 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold rounded-lg shadow-md cursor-pointer"
               >
-                {isUpdatingSaPass ? <Loader2 className="animate-spin" size={16} /> : "Save Password"}
+                {isUpdatingSaPass ? <Loader2 className="animate-spin" size={16} /> : "Verify 2FA & Save"}
               </Button>
             </div>
           </form>

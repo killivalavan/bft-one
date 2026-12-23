@@ -54,7 +54,9 @@ function buildImpersonationCookieHeader(
   sessionId: string,
   maxAgeSec: number
 ): string {
-  const isProd = process.env.NODE_ENV === "production";
+  const forwardedProto = (request.headers.get("x-forwarded-proto") || "").split(",")[0].trim().toLowerCase();
+  const urlProto = request.url.startsWith("https://") ? "https" : "http";
+  const isSecure = forwardedProto === "https" || (!forwardedProto && urlProto === "https");
   const cookieDomain = getImpersonationCookieDomain(request);
   return [
     `cc_impersonation_session=${encodeURIComponent(sessionId)}`,
@@ -63,7 +65,7 @@ function buildImpersonationCookieHeader(
     `Max-Age=${maxAgeSec}`,
     "HttpOnly",
     "SameSite=Lax",
-    ...(isProd ? ["Secure"] : []),
+    ...(isSecure ? ["Secure"] : []),
   ].join("; ");
 }
 
@@ -71,22 +73,107 @@ export async function GET(request: Request) {
   const auth = await authenticateRequest(request, {
     requireSuperAdmin: true,
     requireAAL2: false,
+    allowTenantHost: true,
   });
   if ("errorResponse" in auth) return auth.errorResponse;
 
-  const grant = await resolveImpersonationGrantFromRequest(
+  let grant = await resolveImpersonationGrantFromRequest(
     request,
     auth.user.id
   );
+  let shouldBindCookie = false;
 
-  if (!grant || grant.revokedAt || Date.parse(grant.expiresAt) <= Date.now()) {
-    return NextResponse.json({ active: false, session: null });
+  // Fallback: if the HttpOnly cookie wasn't sent yet (e.g. local *.localhost cookie scoping or
+  // fresh navigation), look up the caller's single active, non-revoked, non-expired grant in PostgreSQL
+  // and bind the cookie on this response.
+  if (!grant) {
+    try {
+      const nowIso = new Date().toISOString();
+      const { data: activeRow } = await auth.supa
+        .from("support_impersonation_sessions")
+        .select(
+          "id, super_admin_id, super_admin_email, target_business_id, reason, mfa_aal, created_at, expires_at, revoked_at"
+        )
+        .eq("super_admin_id", auth.user.id)
+        .is("revoked_at", null)
+        .gt("expires_at", nowIso)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (activeRow) {
+        grant = {
+          sessionId: activeRow.id,
+          superAdminId: activeRow.super_admin_id,
+          superAdminEmail: activeRow.super_admin_email || "",
+          targetBusinessId: activeRow.target_business_id,
+          reason: activeRow.reason,
+          mfaVerified: activeRow.mfa_aal === "aal2",
+          createdAt: activeRow.created_at,
+          expiresAt: activeRow.expires_at,
+          revokedAt: activeRow.revoked_at,
+        };
+        shouldBindCookie = true;
+      }
+    } catch {}
   }
 
-  return NextResponse.json({
-    active: true,
-    session: grant,
-  });
+  if (!grant || grant.revokedAt || Date.parse(grant.expiresAt) <= Date.now()) {
+    return NextResponse.json({ active: false, session: null, targetBusiness: null });
+  }
+
+  let targetBusiness: Record<string, unknown> | null = null;
+  if (grant.targetBusinessId) {
+    const { data: biz } = await auth.supa
+      .from("businesses")
+      .select("*")
+      .eq("id", grant.targetBusinessId)
+      .maybeSingle();
+
+    if (biz) {
+      const safeMods =
+        biz.enabled_modules && typeof biz.enabled_modules === "object"
+          ? { ...(biz.enabled_modules as Record<string, unknown>) }
+          : {};
+      delete safeMods._b2b_data;
+      delete safeMods._b2b_clients;
+      delete safeMods._b2c_data;
+      delete safeMods._b2c_clients;
+      delete safeMods._invoices;
+      delete safeMods._smart_imports;
+      targetBusiness = {
+        ...biz,
+        upi_id:
+          (biz as Record<string, unknown>).upi_id ||
+          (typeof safeMods.upi_id === "string" ? safeMods.upi_id : ""),
+        enabled_modules: safeMods,
+      };
+    }
+  }
+
+  const responseHeaders: Record<string, string> = {
+    "Cache-Control": "private, no-store",
+  };
+  if (shouldBindCookie) {
+    const remainingSec = Math.max(
+      1,
+      Math.floor((Date.parse(grant.expiresAt) - Date.now()) / 1000)
+    );
+    responseHeaders["Set-Cookie"] = buildImpersonationCookieHeader(
+      request,
+      grant.sessionId,
+      remainingSec
+    );
+  }
+
+  return NextResponse.json(
+    {
+      active: true,
+      session: grant,
+      targetBusiness,
+    },
+    { headers: responseHeaders }
+  );
 }
 
 export async function POST(request: Request) {
@@ -260,6 +347,7 @@ export async function PATCH(request: Request) {
   const auth = await authenticateRequest(request, {
     requireSuperAdmin: true,
     requireAAL2: true,
+    allowTenantHost: true,
   });
   if ("errorResponse" in auth) return auth.errorResponse;
 
@@ -314,14 +402,63 @@ export async function DELETE(request: Request) {
   const auth = await authenticateRequest(request, {
     requireSuperAdmin: true,
     requireAAL2: false,
+    allowTenantHost: true,
   });
   if ("errorResponse" in auth) return auth.errorResponse;
 
   const { user, supa } = auth;
-  const activeGrant = await resolveImpersonationGrantFromRequest(
+  let activeGrant = await resolveImpersonationGrantFromRequest(
     request,
     user.id
   );
+
+  // Also honor explicit ?sessionId= passed by Exit Support Session button
+  if (!activeGrant) {
+    const querySessionId = new URL(request.url).searchParams.get("sessionId")?.trim() || "";
+    if (querySessionId && isValidUuid(querySessionId)) {
+      const grantReq = new Request(request.url, {
+        headers: { "x-impersonation-session-id": querySessionId },
+      });
+      activeGrant = await resolveImpersonationGrantFromRequest(grantReq, user.id);
+    }
+  }
+
+  // Always revoke any remaining active session row for this Super Admin
+  if (!activeGrant) {
+    try {
+      const nowIso = new Date().toISOString();
+      const { data: activeRow } = await supa
+        .from("support_impersonation_sessions")
+        .select(
+          "id, super_admin_id, super_admin_email, target_business_id, reason, mfa_aal, created_at, expires_at, revoked_at"
+        )
+        .eq("super_admin_id", user.id)
+        .is("revoked_at", null)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (activeRow) {
+        activeGrant = {
+          sessionId: activeRow.id,
+          superAdminId: activeRow.super_admin_id,
+          superAdminEmail: activeRow.super_admin_email || "",
+          targetBusinessId: activeRow.target_business_id,
+          reason: activeRow.reason,
+          mfaVerified: activeRow.mfa_aal === "aal2",
+          createdAt: activeRow.created_at,
+          expiresAt: activeRow.expires_at,
+          revokedAt: activeRow.revoked_at,
+        };
+      } else {
+        await supa
+          .from("support_impersonation_sessions")
+          .update({ revoked_at: nowIso })
+          .eq("super_admin_id", user.id)
+          .is("revoked_at", null);
+      }
+    } catch {}
+  }
 
   if (activeGrant) {
     revokeImpersonationGrantInMemory(activeGrant.sessionId);
@@ -348,7 +485,9 @@ export async function DELETE(request: Request) {
     });
   }
 
-  const isProd = process.env.NODE_ENV === "production";
+  const forwardedProto = (request.headers.get("x-forwarded-proto") || "").split(",")[0].trim().toLowerCase();
+  const urlProto = request.url.startsWith("https://") ? "https" : "http";
+  const isSecure = forwardedProto === "https" || (!forwardedProto && urlProto === "https");
   const cookieDomain = getImpersonationCookieDomain(request);
   const clearCookie = [
     "cc_impersonation_session=",
@@ -357,7 +496,7 @@ export async function DELETE(request: Request) {
     "Max-Age=0",
     "HttpOnly",
     "SameSite=Lax",
-    ...(isProd ? ["Secure"] : []),
+    ...(isSecure ? ["Secure"] : []),
   ].join("; ");
 
   return NextResponse.json(

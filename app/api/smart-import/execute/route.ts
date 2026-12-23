@@ -4,8 +4,11 @@ import { authenticateRequest } from "@/lib/auth/serverAuth";
 import { B2B_PRODUCT_PUBLIC_COLUMNS } from "@/lib/auth/serverCostSheet";
 import { logAuditEvent, extractClientMetadata } from "@/lib/services/auditLogger";
 import { makeTenantRecordId, computeSourceFingerprint } from "@/lib/smart-import/validationEngine";
-import { DuplicateHandlingStrategy, ImportEntityType } from "@/lib/smart-import/types";
+import { DuplicateHandlingStrategy, ImportChannel, ImportEntityType } from "@/lib/smart-import/types";
 import { getEffectiveEntitlements } from "@/lib/subscription/plans";
+import { normalizeCustomerPhone } from "@/lib/services/customerLoyaltyEngine";
+import { suggestCategoryEmoji } from "@/lib/services/menuImageParser";
+import { extractMissingColumnFromPgrstError } from "@/lib/services/posOrderIntegrity";
 
 export const dynamic = "force-dynamic";
 
@@ -73,6 +76,8 @@ export async function POST(req: Request) {
 
     const importName = String(body.importName || `Smart Import – ${new Date().toLocaleDateString("en-IN")}`).trim();
     const sourceSoftware = String(body.sourceSoftware || "excel_sheets");
+    const targetChannel: ImportChannel =
+      body.targetChannel === "pos" || body.targetChannel === "b2c" ? body.targetChannel : "b2b";
     const duplicateStrategy: DuplicateHandlingStrategy = body.duplicateStrategy || "skip";
     const filesMeta: any[] = Array.isArray(body.files) ? body.files : [];
     const mappingConfigs: any[] = Array.isArray(body.mappingConfigs) ? body.mappingConfigs : [];
@@ -181,7 +186,26 @@ export async function POST(req: Request) {
       inventory_items: [],
       suppliers: [],
       purchase_orders: [],
+      pos_products: [],
+      pos_categories: [],
+      pos_customers: [],
     };
+    const posProductsQueue: Array<{
+      name: string;
+      selling_price: number;
+      making_cost: number;
+      category: string;
+      unit_label: string;
+      subtitle: string;
+      isMerge: boolean;
+    }> = [];
+    const posCustomersQueue: Array<{
+      name: string;
+      phone: string;
+      email: string;
+      notes: string;
+      isMerge: boolean;
+    }> = [];
     const updatedSnapshots: Record<string, any[]> = {
       invoices: [],
       b2b_dispatches: [],
@@ -396,6 +420,28 @@ export async function POST(req: Request) {
             bucket.skipped++;
             continue;
           }
+
+          if (targetChannel === "pos") {
+            const normPhone = normalizeCustomerPhone(String(norm.phone || ""));
+            if (!normPhone) {
+              // POS customer directory requires a phone number for upsert key
+              skippedCount++;
+              bucket.skipped++;
+              continue;
+            }
+            posCustomersQueue.push({
+              name,
+              phone: normPhone,
+              email: String(norm.email || "").trim(),
+              notes: String(norm.address || "").trim(),
+              isMerge,
+            });
+            importedCount++;
+            if (isMerge) bucket.merged++;
+            else bucket.imported++;
+            continue;
+          }
+
           const existingCust = existingClientsByName.get(custKey);
           if (existingCust && duplicateStrategy === "skip" && !isMerge) {
             skippedCount++;
@@ -411,14 +457,30 @@ export async function POST(req: Request) {
           if (isMerge && existingCust) updatedSnapshots.b2b_clients.push(existingCust);
           else createdIds.b2b_clients.push(clientId);
 
-          clientsToUpsert.set(custKey, {
+          const clientPayload: any = {
             id: clientId,
             business_id: businessId,
             name,
             phone: String(norm.phone || existingCust?.phone || "").trim(),
             address: String(norm.address || existingCust?.address || "").trim(),
             updated_at: new Date().toISOString(),
-          });
+          };
+          if (targetChannel === "b2c") {
+            clientPayload.channel = "b2c";
+            clientPayload.b2c_meta = {
+              ...(existingCust?.b2c_meta || {}),
+              flat_no: String(norm.flat_no || existingCust?.b2c_meta?.flat_no || "").trim(),
+              area_zone: String(norm.area_zone || existingCust?.b2c_meta?.area_zone || "").trim(),
+              empty_jars_held: Math.max(
+                0,
+                Number(norm.empty_jars_held ?? existingCust?.b2c_meta?.empty_jars_held ?? 0)
+              ),
+              schedule_type: existingCust?.b2c_meta?.schedule_type || "daily",
+              default_qty: Number(existingCust?.b2c_meta?.default_qty || 1),
+              is_paused: Boolean(existingCust?.b2c_meta?.is_paused),
+            };
+          }
+          clientsToUpsert.set(custKey, clientPayload);
 
           // If customer has an opening balance > 0, create an opening balance invoice so ledgers reflect it
           const openingBal = Number(norm.opening_balance || 0);
@@ -426,7 +488,7 @@ export async function POST(req: Request) {
             const obSlipNo = `OB-${name.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 6)}-${Date.now().toString().slice(-4)}`;
             const obId = makeTenantRecordId(businessId, "invoices", `ob:${custKey}`);
             createdIds.b2b_dispatches.push(obId);
-            dispatchesToUpsert.push({
+            const obDispatch: any = {
               id: obId,
               business_id: businessId,
               slip_number: obSlipNo,
@@ -445,7 +507,11 @@ export async function POST(req: Request) {
               delivery_status: "delivered",
               notes: `Opening balance imported via Smart Import (${jobId})`,
               updated_at: new Date().toISOString(),
-            });
+            };
+            if (targetChannel === "b2c") {
+              obDispatch.channel = "b2c";
+            }
+            dispatchesToUpsert.push(obDispatch);
           }
 
           importedCount++;
@@ -459,6 +525,23 @@ export async function POST(req: Request) {
             bucket.skipped++;
             continue;
           }
+
+          if (targetChannel === "pos") {
+            posProductsQueue.push({
+              name,
+              selling_price: Math.max(0, Number(norm.selling_price ?? 0)),
+              making_cost: Math.max(0, Number(norm.making_cost ?? 0)),
+              category: String(norm.category || "General").trim(),
+              unit_label: String(norm.unit || "Pcs").trim(),
+              subtitle: norm.sku ? `SKU: ${String(norm.sku).trim()}` : "",
+              isMerge,
+            });
+            importedCount++;
+            if (isMerge) bucket.merged++;
+            else bucket.imported++;
+            continue;
+          }
+
           const existingProd = existingProductsByName.get(prodKey);
           if (existingProd && duplicateStrategy === "skip" && !isMerge) {
             skippedCount++;
@@ -485,7 +568,7 @@ export async function POST(req: Request) {
           const uProfit = hasCost ? sPrice - mCost : 0;
           const mPct = hasCost && sPrice > 0 ? Math.round(((uProfit / sPrice) * 100) * 10) / 10 : 0;
 
-          productsToUpsert.set(prodKey, {
+          const prodPayload: any = {
             id: prodId,
             business_id: businessId,
             name,
@@ -501,7 +584,15 @@ export async function POST(req: Request) {
             stock_available: Number(norm.stock_available ?? existingProd?.stock_available ?? 0),
             has_verified_cost: hasCost,
             updated_at: new Date().toISOString(),
-          });
+          };
+          if (targetChannel === "b2c") {
+            prodPayload.channel = "b2c";
+            prodPayload.b2c_meta = {
+              is_returnable_container: true,
+              container_label: prodPayload.unit || "Can",
+            };
+          }
+          productsToUpsert.set(prodKey, prodPayload);
 
           importedCount++;
           if (isMerge) bucket.merged++;
@@ -658,6 +749,153 @@ export async function POST(req: Request) {
       upsertInBatches(supa, "purchase_orders", purchasesToUpsert),
     ]);
 
+    // 4b. Cafe POS channel-aware persistence (categories, products, pos_customers)
+    if (posProductsQueue.length > 0) {
+      const [posCatsRes, posProdsRes] = await Promise.all([
+        supa.from("categories").select("id, name").eq("business_id", businessId),
+        supa.from("products").select("id, name").eq("business_id", businessId),
+      ]);
+      const existingPosCats = new Map<string, string>();
+      for (const c of (posCatsRes.data || []) as Array<{ id: string; name: string }>) {
+        if (c.name) existingPosCats.set(c.name.trim().toLowerCase(), String(c.id));
+      }
+      const existingPosProds = new Map<string, string>();
+      for (const p of (posProdsRes.data || []) as Array<{ id: string; name: string }>) {
+        if (p.name) existingPosProds.set(p.name.trim().toLowerCase(), String(p.id));
+      }
+
+      // Auto-create missing POS categories
+      for (const catName of Array.from(new Set(posProductsQueue.map((p) => p.category)))) {
+        const key = catName.trim().toLowerCase();
+        if (!key || key === "general" || existingPosCats.has(key)) continue;
+        const catId = crypto.randomUUID();
+        const catPayload: Record<string, unknown> = {
+          id: catId,
+          business_id: businessId,
+          name: catName,
+          icon_emoji: suggestCategoryEmoji(catName),
+          updated_at: new Date().toISOString(),
+        };
+        let catOk = false;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const res = await supa.from("categories").insert(catPayload);
+          if (!res.error) {
+            catOk = true;
+            break;
+          }
+          const missing = extractMissingColumnFromPgrstError(res.error);
+          if (!missing || missing === "name" || !(missing in catPayload)) break;
+          delete catPayload[missing];
+        }
+        if (catOk) {
+          existingPosCats.set(key, catId);
+          createdIds.pos_categories.push(catId);
+        }
+      }
+
+      for (const item of posProductsQueue) {
+        const nameKey = item.name.trim().toLowerCase();
+        const matchedId = existingPosProds.get(nameKey);
+        const catId = existingPosCats.get(item.category.trim().toLowerCase()) || null;
+        const priceCents = Math.max(0, Math.round(item.selling_price * 100));
+        const nowIso = new Date().toISOString();
+
+        if (matchedId) {
+          if (duplicateStrategy === "skip" && !item.isMerge) continue;
+          const updPayload: Record<string, unknown> = {
+            price_cents: priceCents,
+            category_id: catId,
+            unit_label: item.unit_label || "Pcs",
+            active: true,
+            updated_at: nowIso,
+          };
+          for (let attempt = 0; attempt < 5; attempt++) {
+            const res = await supa
+              .from("products")
+              .update(updPayload)
+              .eq("id", matchedId)
+              .eq("business_id", businessId);
+            if (!res.error) break;
+            const missing = extractMissingColumnFromPgrstError(res.error);
+            if (!missing || missing === "price_cents" || !(missing in updPayload)) break;
+            delete updPayload[missing];
+          }
+          continue;
+        }
+
+        const prodId = crypto.randomUUID();
+        const insPayload: Record<string, unknown> = {
+          id: prodId,
+          business_id: businessId,
+          name: item.name,
+          price_cents: priceCents,
+          category_id: catId,
+          unit_label: item.unit_label || "Pcs",
+          subtitle: item.subtitle || null,
+          active: true,
+          updated_at: nowIso,
+        };
+        for (let attempt = 0; attempt < 6; attempt++) {
+          const res = await supa.from("products").insert(insPayload);
+          if (!res.error) {
+            existingPosProds.set(nameKey, prodId);
+            createdIds.pos_products.push(prodId);
+            break;
+          }
+          const missing = extractMissingColumnFromPgrstError(res.error);
+          if (!missing || missing === "name" || missing === "price_cents" || !(missing in insPayload)) break;
+          delete insPayload[missing];
+        }
+      }
+    }
+
+    if (posCustomersQueue.length > 0) {
+      for (const c of posCustomersQueue) {
+        try {
+          const { data: existingRow } = await supa
+            .from("pos_customers")
+            .select("id")
+            .eq("business_id", businessId)
+            .eq("channel", "pos")
+            .eq("phone", c.phone)
+            .maybeSingle();
+
+          if (existingRow?.id) {
+            if (duplicateStrategy === "skip" && !c.isMerge) continue;
+            await supa
+              .from("pos_customers")
+              .update({
+                name: c.name,
+                ...(c.email ? { email: c.email } : {}),
+                ...(c.notes ? { notes: c.notes } : {}),
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", existingRow.id)
+              .eq("business_id", businessId);
+          } else {
+            const { data: inserted } = await supa
+              .from("pos_customers")
+              .insert({
+                business_id: businessId,
+                channel: "pos",
+                phone: c.phone,
+                name: c.name,
+                email: c.email || null,
+                notes: c.notes || null,
+                updated_at: new Date().toISOString(),
+              })
+              .select("id")
+              .maybeSingle();
+            if (inserted?.id) {
+              createdIds.pos_customers.push(String(inserted.id));
+            }
+          }
+        } catch {
+          // non-fatal if pos_customers table isn't migrated yet
+        }
+      }
+    }
+
     // 5. Compute verified Historical Business Summary (strictly from imported records)
     const totalImportedRevenue = dispatchesToUpsert
       .filter((d) => Number(d.total_amount) > 0)
@@ -705,6 +943,7 @@ export async function POST(req: Request) {
       created_by_email: caller.email,
       import_name: importName,
       source_software: sourceSoftware,
+      target_channel: targetChannel,
       status: failedCount > 0 && importedCount > 0 ? "partial" : failedCount > 0 ? "failed" : "completed",
       duplicate_strategy: duplicateStrategy,
       total_records: stagedRecords.length,

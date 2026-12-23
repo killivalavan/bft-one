@@ -21,6 +21,7 @@ import {
   CustomerHistoryAndLoyaltyModal,
   type CustomerModalTarget,
 } from "@/components/customers/CustomerHistoryAndLoyaltyModal";
+import { SmartImportTriggerButton } from "@/components/smart-import/SmartImportTriggerButton";
 import {
   Users,
   Plus,
@@ -302,6 +303,12 @@ export default function PosCustomersDirectoryPage() {
               <Download size={14} />
               <span className="hidden sm:inline">Export CSV</span>
             </button>
+            <SmartImportTriggerButton
+              segment="customers"
+              channel="pos"
+              label="Import"
+              className="h-9 sm:h-10"
+            />
             <button
               type="button"
               onClick={openAddModal}

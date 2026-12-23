@@ -153,7 +153,7 @@ export async function POST(request: Request) {
     await logAuditEvent({
       businessId: null,
       actorId: otpData.user.id,
-      actorEmail: otpData.user.email || "admin@countercub.com",
+      actorEmail: otpData.user.email || "support@countercub.com",
       action: "PASSWORD_RESET",
       targetType: "set_password_token",
       targetId: fingerprint,

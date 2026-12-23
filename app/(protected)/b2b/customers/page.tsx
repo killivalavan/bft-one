@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useTenant } from "@/lib/context/TenantContext";
 import { useToast } from "@/components/ui/Toast";
+import { SmartImportTriggerButton } from "@/components/smart-import/SmartImportTriggerButton";
 import { cn } from "@/lib/utils/cn";
 import { supabaseClient } from "@/lib/supabaseClient";
 import { format } from "date-fns";
@@ -716,6 +717,13 @@ export default function BakerCustomersPage() {
               <span>Record Payment</span>
               <ArrowRight size={13} className="shrink-0 text-slate-400" />
             </Link>
+
+            <SmartImportTriggerButton
+              segment="customers"
+              channel="b2b"
+              label="Import"
+              className="px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs"
+            />
 
             <button
               onClick={() => setIsModalOpen(true)}

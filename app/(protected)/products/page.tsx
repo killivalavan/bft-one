@@ -31,6 +31,7 @@ const MenuScanImportModal = dynamic(
 );
 import { CategorySelectDropdown } from "@/components/pos/CategorySelectDropdown";
 import { suggestCategoryEmoji } from "@/lib/services/menuImageParser";
+import { SmartImportTriggerButton } from "@/components/smart-import/SmartImportTriggerButton";
 import {
   usePosCatalog,
   useSavePosProductMutation,
@@ -627,6 +628,13 @@ export default function PosMenuAndInventoryPage() {
                 <span>Scan Menu</span>
               </button>
             )}
+
+            <SmartImportTriggerButton
+              segment="products"
+              channel="pos"
+              label="Import CSV/Excel"
+              className="h-9 sm:h-10"
+            />
 
             <button
               type="button"

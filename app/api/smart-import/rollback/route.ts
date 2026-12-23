@@ -139,6 +139,9 @@ export async function POST(req: Request) {
       deleteFromTable("inventory_items", createdIds.inventory_items),
       deleteFromTable("suppliers", createdIds.suppliers),
       deleteFromTable("purchase_orders", createdIds.purchase_orders),
+      deleteFromTable("products", createdIds.pos_products),
+      deleteFromTable("categories", createdIds.pos_categories),
+      deleteFromTable("pos_customers", createdIds.pos_customers),
     ]);
 
     if (Array.isArray(createdIds.b2b_expenses) && createdIds.b2b_expenses.length > 0) {

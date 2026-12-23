@@ -461,17 +461,18 @@
     flex: 1 1 46%;
     height: 100%;
     padding: 24px clamp(24px, 3.5vw, 56px);
-    overflow: hidden;
-    /* No unwanted right-side scrolling in LV */
+    overflow-x: hidden;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
-    justify-content: center;
     align-items: center;
   }
 
   .inner {
     max-width: 440px;
     gap: 22px;
+    margin-top: auto;
+    margin-bottom: auto;
   }
 
   .card {

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseServer";
+import { SOLE_SUPER_ADMIN_EMAIL } from "@/lib/auth/serverAuth";
 import { extractAccessTokenFromRequest, parseJwtPayload } from "@/lib/data/serverDal";
 
 export const dynamic = "force-dynamic";
@@ -83,22 +84,35 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({
-      user: {
-        id: userId,
-        email: authData.user.email || profile?.email || "",
-        aal,
+    const effectiveEmail = (authData.user.email || profile?.email || "").toLowerCase();
+    const verifiedSuperAdmin =
+      Boolean(profile?.is_super_admin) &&
+      effectiveEmail === SOLE_SUPER_ADMIN_EMAIL &&
+      String(profile?.email || "").toLowerCase() === SOLE_SUPER_ADMIN_EMAIL;
+
+    return NextResponse.json(
+      {
+        user: {
+          id: userId,
+          email: authData.user.email || profile?.email || "",
+          aal,
+        },
+        profile: profile ? { ...profile, is_super_admin: verifiedSuperAdmin } : null,
+        homeBusiness,
+        business: fullBusiness,
+        flags: {
+          isAdmin: Boolean(profile?.is_admin),
+          isStockManager: Boolean(profile?.is_stock_manager),
+          isSuperAdmin: verifiedSuperAdmin,
+          businessId: profile?.business_id || null,
+        },
       },
-      profile: profile || null,
-      homeBusiness,
-      business: fullBusiness,
-      flags: {
-        isAdmin: Boolean(profile?.is_admin),
-        isStockManager: Boolean(profile?.is_stock_manager),
-        isSuperAdmin: Boolean(profile?.is_super_admin),
-        businessId: profile?.business_id || null,
-      },
-    });
+      {
+        headers: {
+          "Cache-Control": "private, no-store, max-age=0",
+        },
+      }
+    );
   } catch (err: any) {
     return NextResponse.json(
       { error: err?.message || "Internal server error" },

@@ -40,6 +40,7 @@ import {
   CustomerHistoryAndLoyaltyModal,
   type CustomerModalTarget,
 } from "@/components/customers/CustomerHistoryAndLoyaltyModal";
+import { SmartImportTriggerButton } from "@/components/smart-import/SmartImportTriggerButton";
 
 type FilterTab = "all" | "dues" | "cans" | "daily" | "paused";
 
@@ -325,14 +326,23 @@ export default function B2CCustomersPage() {
               Manage households, pending dues &amp; empty {containerLabel.toLowerCase()}s.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={openAddSheet}
-            className="h-10 px-3.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs transition cursor-pointer shrink-0"
-          >
-            <Plus size={15} aria-hidden="true" />
-            <span>Add</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <SmartImportTriggerButton
+              segment="customers"
+              channel="b2c"
+              label="Import"
+              variant="compact"
+              className="h-10 px-3"
+            />
+            <button
+              type="button"
+              onClick={openAddSheet}
+              className="h-10 px-3.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs transition cursor-pointer shrink-0"
+            >
+              <Plus size={15} aria-hidden="true" />
+              <span>Add</span>
+            </button>
+          </div>
         </div>
 
         {/* Search + Filter Pills */}

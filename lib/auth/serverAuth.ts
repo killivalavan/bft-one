@@ -12,7 +12,11 @@ import {
   resolveBusinessByHostname,
   resolveImpersonationGrantFromRequest,
 } from "@/lib/data/serverDal";
+import { resolveRequestHostname } from "@/lib/tenant/hostnameResolver";
 import { verifySameOriginCsrf, getTrustedClientIp } from "@/lib/security/csrf";
+
+/** Sole immutable Platform Super Admin identity */
+export const SOLE_SUPER_ADMIN_EMAIL = "support@countercub.com";
 
 export interface AuthenticatedUser {
   id: string;
@@ -28,6 +32,8 @@ export interface AuthenticatedUser {
 
 export interface AuthSuccess {
   user: AuthenticatedUser;
+  /** Verified Bearer/Cookie JWT for downstream MFA step-up checks */
+  accessToken: string;
   /**
    * For ordinary tenant routes (`!options.requireSuperAdmin`), `supa` is a
    * user-scoped Supabase client bound to the caller's JWT that enforces PostgreSQL RLS.
@@ -48,6 +54,95 @@ export interface AuthenticateRequestOptions {
   requireAAL2?: boolean;
   requireRecentAuthMinutes?: number;
   requestedBusinessId?: string | null;
+  /** Allow active support-session endpoints (/api/super-admin/impersonation) to validate Super Admin on tenant hosts */
+  allowTenantHost?: boolean;
+}
+
+/**
+ * Verifies a fresh 6-digit TOTP code live against the Super Admin's enrolled verified MFA devices.
+ * Used as a hardware/authenticator step-up check on destructive operations.
+ */
+export async function verifySuperAdminLiveTotp(params: {
+  userId: string;
+  sessionJwt: string;
+  totpCode: string;
+}): Promise<{ ok: boolean; error?: string; upgradedToken?: string }> {
+  const cleanCode = String(params.totpCode || "").replace(/\D/g, "");
+  if (cleanCode.length !== 6) {
+    return {
+      ok: false,
+      error: "A valid 6-digit 2FA Authenticator code is required to confirm this action.",
+    };
+  }
+
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anonKey) {
+    return { ok: false, error: "Authentication service is not configured." };
+  }
+
+  const adminSupa = supabaseAdmin();
+  const { data: factorList, error: factorErr } = await adminSupa.auth.admin.mfa.listFactors({
+    userId: params.userId,
+  });
+  if (factorErr) {
+    return { ok: false, error: "Unable to query enrolled 2FA devices." };
+  }
+
+  const verifiedTotpFactors = (factorList?.factors || []).filter(
+    (f) => f.factor_type === "totp" && f.status === "verified"
+  );
+  if (verifiedTotpFactors.length === 0) {
+    return { ok: false, error: "No verified 2FA Authenticator device is enrolled on this account." };
+  }
+
+  const authBaseUrl = `${url.replace(/\/+$/, "")}/auth/v1`;
+  const mfaHeaders = {
+    "Content-Type": "application/json",
+    apikey: anonKey,
+    Authorization: `Bearer ${params.sessionJwt}`,
+  };
+
+  for (const factor of verifiedTotpFactors) {
+    try {
+      const challengeRes = await fetch(
+        `${authBaseUrl}/factors/${encodeURIComponent(factor.id)}/challenge`,
+        {
+          method: "POST",
+          headers: mfaHeaders,
+          body: JSON.stringify({}),
+        }
+      );
+      if (!challengeRes.ok) continue;
+      const challengeJson = (await challengeRes.json().catch(() => ({}))) as { id?: string };
+      if (!challengeJson.id) continue;
+
+      const verifyRes = await fetch(
+        `${authBaseUrl}/factors/${encodeURIComponent(factor.id)}/verify`,
+        {
+          method: "POST",
+          headers: mfaHeaders,
+          body: JSON.stringify({
+            challenge_id: challengeJson.id,
+            code: cleanCode,
+          }),
+        }
+      );
+      if (verifyRes.ok) {
+        const verifyJson = (await verifyRes.json().catch(() => ({}))) as {
+          access_token?: string;
+        };
+        return { ok: true, upgradedToken: verifyJson.access_token };
+      }
+    } catch {
+      // Try next enrolled factor
+    }
+  }
+
+  return {
+    ok: false,
+    error: "Invalid 6-digit 2FA code. Please check your Authenticator app and try again.",
+  };
 }
 
 // In-memory rate limiter for traffic control on sensitive endpoints with automatic eviction
@@ -186,8 +281,11 @@ export async function authenticateRequest(
   }
 
   const isAdmin = Boolean(profile.is_admin);
-  // Super Admin status derives SOLELY from the authoritative database record (never hardcoded email)
-  const isSuperAdmin = Boolean(profile.is_super_admin);
+  // Super Admin status requires BOTH the authoritative DB flag AND the sole locked Super Admin email
+  const isCanonicalSuperAdminEmail =
+    userEmail.toLowerCase() === SOLE_SUPER_ADMIN_EMAIL &&
+    String(profile.email || "").toLowerCase() === SOLE_SUPER_ADMIN_EMAIL;
+  const isSuperAdmin = Boolean(profile.is_super_admin) && isCanonicalSuperAdminEmail;
   const isStockManager = Boolean(profile.is_stock_manager);
 
   // 4. Platform Super Admin Route Path (`options.requireSuperAdmin === true`)
@@ -196,6 +294,21 @@ export async function authenticateRequest(
       return {
         errorResponse: NextResponse.json(
           { error: "Forbidden: Super Admin access required." },
+          { status: 403 }
+        ),
+      };
+    }
+
+    // Defense-in-depth hostname boundary: Super Admin APIs only execute on app.countercub.com
+    // unless explicitly opted in for cross-domain support impersonation session status/teardown.
+    const saHostRes = resolveRequestHostname(request);
+    if (saHostRes.valid && saHostRes.kind !== "platform_admin" && !options.allowTenantHost) {
+      return {
+        errorResponse: NextResponse.json(
+          {
+            error: "Forbidden: Platform administration APIs are restricted to app.countercub.com.",
+            code: "SUPER_ADMIN_HOST_REQUIRED",
+          },
           { status: 403 }
         ),
       };
@@ -251,6 +364,7 @@ export async function authenticateRequest(
         isImpersonating: false,
         impersonationSessionId: null,
       },
+      accessToken: token,
       supa: adminSupa,
     };
   }
@@ -327,6 +441,7 @@ export async function authenticateRequest(
       isImpersonating: Boolean(authz.isImpersonating),
       impersonationSessionId: authz.impersonationGrant?.sessionId || null,
     },
+    accessToken: token,
     supa: userScopedSupa,
   };
 }

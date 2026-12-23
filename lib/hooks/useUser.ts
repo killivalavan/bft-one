@@ -8,6 +8,21 @@ let cachedUser: User | null = null;
 let hasResolvedInitialAuth = false;
 let handoffPromise: Promise<void> | null = null;
 
+/** Shared guard so TenantContext waits for support-access handoff cookie binding before querying impersonation state. */
+export async function waitForSupportHandoff(): Promise<void> {
+    if (typeof window === 'undefined') return;
+    if (window.location.hash.includes('cc_support_handoff=')) {
+        if (!handoffPromise) {
+            handoffPromise = consumeSupportHandoffHashOnce().finally(() => {
+                handoffPromise = null;
+            });
+        }
+        await handoffPromise;
+    } else if (handoffPromise) {
+        await handoffPromise;
+    }
+}
+
 async function consumeSupportHandoffHashOnce(): Promise<void> {
     if (typeof window === 'undefined') return;
     const hash = window.location.hash || '';
@@ -24,11 +39,17 @@ async function consumeSupportHandoffHashOnce(): Promise<void> {
         const sessionId = typeof decoded?.sessionId === 'string' ? decoded.sessionId : '';
 
         if (accessToken && refreshToken) {
-            await supabaseClient.auth.setSession({
+            const { data, error } = await supabaseClient.auth.setSession({
                 access_token: accessToken,
                 refresh_token: refreshToken,
             });
-            if (sessionId) {
+            if (error) {
+                console.warn('Support handoff setSession failed:', error.message);
+            } else if (data?.session?.user) {
+                cachedUser = data.session.user;
+                hasResolvedInitialAuth = true;
+            }
+            if (sessionId && !error) {
                 await fetch('/api/super-admin/impersonation', {
                     method: 'PATCH',
                     headers: {
@@ -62,16 +83,7 @@ export function useUser() {
         // 1. Initial Fetch with timeout safeguard
         async function getUser() {
             try {
-                if (typeof window !== 'undefined' && window.location.hash.includes('cc_support_handoff=')) {
-                    if (!handoffPromise) {
-                        handoffPromise = consumeSupportHandoffHashOnce().finally(() => {
-                            handoffPromise = null;
-                        });
-                    }
-                    await handoffPromise;
-                } else if (handoffPromise) {
-                    await handoffPromise;
-                }
+                await waitForSupportHandoff();
 
                 const sessionPromise = supabaseClient.auth.getSession();
                 const timeoutPromise = new Promise<{ data: { session: null }; error: Error }>((resolve) =>
@@ -95,9 +107,13 @@ export function useUser() {
 
         getUser();
 
-        // 2. Subscribe to auth changes
-        const { data: { subscription } } = supabaseClient.auth.onAuthStateChange(async (event, session) => {
-            // console.log('[useUser] Auth change:', event, session?.user?.email);
+        // 2. Subscribe to auth changes (keep callback synchronous — awaiting Supabase auth methods
+        // inside onAuthStateChange deadlocks signOut / signInWithPassword in @supabase/auth-js v2)
+        const { data: { subscription } } = supabaseClient.auth.onAuthStateChange((event, session) => {
+            const handoffInProgress =
+                Boolean(handoffPromise) ||
+                (typeof window !== 'undefined' && window.location.hash.includes('cc_support_handoff='));
+
             if (session?.user) {
                 cachedUser = session.user;
                 hasResolvedInitialAuth = true;
@@ -115,24 +131,18 @@ export function useUser() {
                     }
                     return session.user;
                 });
-            } else if (event === 'SIGNED_OUT') {
-                // Verify strictly if it's a real sign out by trying to get user again
-                // Sometimes on focus/tab switch, state might seemingly clear transiently
-                const { data: { session: currentSession } } = await supabaseClient.auth.getSession();
-                if (!currentSession) {
-                    cachedUser = null;
-                    setUser(null);
-                } else {
-                    cachedUser = currentSession.user;
-                    setUser((prev) => {
-                        if (prev?.id === currentSession.user.id && prev?.email === currentSession.user.email) {
-                            return prev;
-                        }
-                        return currentSession.user;
-                    });
+                if (!handoffInProgress) {
+                    setLoading(false);
                 }
+            } else if (event === 'SIGNED_OUT') {
+                cachedUser = null;
+                setUser(null);
+                if (!handoffInProgress) {
+                    setLoading(false);
+                }
+            } else if (!handoffInProgress) {
+                setLoading(false);
             }
-            setLoading(false);
         });
 
         // 3. Re-validate on focus to handle tab switches returning to this tab

@@ -142,7 +142,7 @@ export function normalizeFlexibleDate(raw: unknown): { iso: string | null; isVal
 }
 
 /**
- * Parses currency / numeric strings like "₹ 1,25,400.50", "Rs. 450/-", "(300)" into numbers.
+ * Parses currency / numeric strings like "₹ 1,25,400.50", "Rs. 450/-", "120/kg", "1,200 Dr", "(300)", "Nil" into numbers.
  */
 export function parseCurrencyNumber(raw: unknown): { value: number | null; isValid: boolean } {
   if (raw === null || raw === undefined) return { value: null, isValid: false };
@@ -152,10 +152,17 @@ export function parseCurrencyNumber(raw: unknown): { value: number | null; isVal
   const str = String(raw).trim();
   if (!str) return { value: null, isValid: false };
 
+  // Handle common Excel/Khata zero placeholders
+  if (/^(?:-|—|–|nil|none|n\/a|na|zero)$/i.test(str)) {
+    return { value: 0, isValid: true };
+  }
+
   const isAccountingNegative = /^\(.*\)$/.test(str);
   const cleaned = str
     .replace(/^\((.*)\)$/, "$1")
-    .replace(/(?:₹|Rs\.?|INR|\$|€|£|\/-|Cr|Dr|,|\s)/gi, "")
+    // Strip trailing unit suffixes like "/kg", "/pc", "/ltr", "/box", "per kg"
+    .replace(/\/\s*(?:kg|g|gm|gms|ltr|l|ml|pc|pcs|unit|units|box|pkt|pack|dozen|can|jar|bottle)\b/gi, "")
+    .replace(/(?:₹|Rs\.?|INR|\$|€|£|\/-|Cr\.?|Dr\.?|only|,|\s)/gi, "")
     .trim();
 
   if (!cleaned || !/^-?\d+(?:\.\d+)?$/.test(cleaned)) {
@@ -317,11 +324,17 @@ export function runValidationAndStaging(
 
     const fieldDefs = SEYALPRO_ENTITY_FIELDS[cfg.entityType] || [];
     const fieldToSource = new Map<string, string>();
+    const fieldToSecondarySource = new Map<string, string>();
     for (const m of cfg.mappings) {
       if (m.targetField && m.targetField !== "__ignore__") {
         fieldToSource.set(m.targetField, m.sourceColumn);
+        if (m.secondarySourceColumn) {
+          fieldToSecondarySource.set(m.targetField, m.secondarySourceColumn);
+        }
       }
     }
+    const fallbacks = cfg.fallbacks || {};
+    let autoInvSeq = 1;
 
     // Group multi-row invoices if the same invoice_number appears on consecutive/multiple rows with item_name
     const hasLineItemCols =
@@ -371,7 +384,68 @@ export function runValidationAndStaging(
       // Extract & validate mapped fields
       for (const fieldDef of fieldDefs) {
         const srcCol = fieldToSource.get(fieldDef.key);
-        const rawVal = srcCol ? (primaryRow[srcCol] ?? "").trim() : "";
+        const secCol = fieldToSecondarySource.get(fieldDef.key);
+        const primaryVal = srcCol ? (primaryRow[srcCol] ?? "").trim() : "";
+        const secondaryVal = secCol ? (primaryRow[secCol] ?? "").trim() : "";
+        let rawVal =
+          primaryVal && secondaryVal
+            ? `${primaryVal}, ${secondaryVal}`
+            : primaryVal || secondaryVal;
+
+        // Apply smart fallbacks when a client's sheet omits a required field
+        if (!rawVal) {
+          if (
+            (cfg.entityType === "invoices" || cfg.entityType === "returns") &&
+            fieldDef.key === "invoice_number" &&
+            fallbacks.autoGenerateInvoiceNo
+          ) {
+            const prefix = cfg.entityType === "returns" ? "RET" : "IMP";
+            rawVal = `${prefix}-${String(autoInvSeq++).padStart(3, "0")}`;
+          } else if (
+            (cfg.entityType === "invoices" ||
+              cfg.entityType === "returns" ||
+              cfg.entityType === "payments") &&
+            fieldDef.key === "customer_name" &&
+            fallbacks.defaultWalkInCustomer
+          ) {
+            rawVal = fallbacks.defaultCustomerName?.trim() || "Walk-in Customer";
+          } else if (
+            cfg.entityType === "expenses" &&
+            fieldDef.key === "name" &&
+            fallbacks.expenseFallbackNameFromCategory
+          ) {
+            const catSrc = fieldToSource.get("category");
+            const noteSrc = fieldToSource.get("notes");
+            const fallbackName =
+              (catSrc ? (primaryRow[catSrc] ?? "").trim() : "") ||
+              (noteSrc ? (primaryRow[noteSrc] ?? "").trim() : "");
+            if (fallbackName) rawVal = fallbackName;
+          } else if (
+            (cfg.entityType === "products" || cfg.entityType === "inventory") &&
+            fieldDef.key === "unit" &&
+            fallbacks.defaultUnit
+          ) {
+            rawVal = fallbacks.defaultUnit;
+          } else if (
+            (cfg.entityType === "products" || cfg.entityType === "expenses") &&
+            fieldDef.key === "category" &&
+            fallbacks.defaultCategory
+          ) {
+            rawVal = fallbacks.defaultCategory;
+          } else if (
+            cfg.entityType === "invoices" &&
+            fieldDef.key === "total_amount" &&
+            fallbacks.autoComputeTotalFromQtyRate &&
+            fieldToSource.has("quantity") &&
+            fieldToSource.has("unit_price")
+          ) {
+            const q = parseCurrencyNumber(primaryRow[fieldToSource.get("quantity")!]).value;
+            const r = parseCurrencyNumber(primaryRow[fieldToSource.get("unit_price")!]).value;
+            if (q !== null && r !== null) {
+              rawVal = String(Math.round(q * r * 100) / 100);
+            }
+          }
+        }
 
         if (!rawVal) {
           if (fieldDef.required) {

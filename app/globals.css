@@ -162,6 +162,98 @@ body {
   }
 }
 
+/* Initial-open CounterCub splash: logo pops in, paws walk left -> right below it */
+@keyframes cc-paw-walk {
+  0% {
+    opacity: 0;
+    scale: 1.5;
+  }
+
+  8% {
+    opacity: 1;
+    scale: 1;
+  }
+
+  45% {
+    opacity: 0.85;
+  }
+
+  75%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes cc-logo-pop {
+  0% {
+    opacity: 0;
+    scale: 0.3;
+  }
+
+  70% {
+    opacity: 1;
+    scale: 1.12;
+  }
+
+  100% {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+@keyframes cc-fade-up {
+  0% {
+    opacity: 0;
+    translate: 0 12px;
+  }
+
+  100% {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes cc-breathe {
+  0%,
+  100% {
+    scale: 1;
+  }
+
+  50% {
+    scale: 1.05;
+  }
+}
+
+.cc-paw-walk {
+  opacity: 0;
+  animation: cc-paw-walk 2.4s ease-out infinite;
+}
+
+.cc-logo-pop {
+  animation: cc-logo-pop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) 0.1s both;
+}
+
+.cc-fade-up {
+  animation: cc-fade-up 0.45s ease-out 0.35s both;
+}
+
+.cc-breathe {
+  animation: cc-breathe 2.4s ease-in-out 0.7s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-paw-walk {
+    animation: none;
+    opacity: 0.35;
+  }
+
+  .cc-logo-pop,
+  .cc-fade-up,
+  .cc-breathe {
+    animation: none;
+  }
+}
+
 /* Hide number input spinners / arrows */
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button {

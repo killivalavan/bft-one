@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState, useRef } from "react";
 import { supabaseClient } from "@/lib/supabaseClient";
-import { useUser } from "@/lib/hooks/useUser";
+import { useUser, waitForSupportHandoff } from "@/lib/hooks/useUser";
 import { resolveCanonicalHostname } from "@/lib/tenant/hostnameResolver";
 
 export interface Business {
@@ -229,6 +229,9 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      // Wait for any #cc_support_handoff= cookie binding to finish before checking session/impersonation
+      await waitForSupportHandoff();
+
       // 1. Authenticated User Resolution
       const sessionPromise = supabaseClient.auth.getSession();
       const timeoutPromise = new Promise<{ data: { session: null } }>((resolve) =>
@@ -357,34 +360,13 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
           // Platform Super Admin Path:
           // On a `<tenant-slug>.countercub.com` workspace host, verify either:
-          // (a) an active audited support impersonation session, OR
+          // (a) an active audited support impersonation session (checked server-side FIRST so
+          //     strict zero-trust RLS on `businesses` never triggers a false TENANT_NOT_FOUND), OR
           // (b) it matches the Super Admin's own assigned `prof.business_id`.
           if (hostRes?.kind === "tenant_workspace" && hostRes.tenantSlug) {
-            let bizBySlug =
-              serverBiz &&
-                serverBiz.slug?.toLowerCase() === hostRes.tenantSlug.toLowerCase()
-                ? serverBiz
-                : null;
-            if (!bizBySlug) {
-              const { data: queriedBiz } = await supabaseClient
-                .from("businesses")
-                .select("id, name, slug, logo_url, signature_url, address, phone, gstin, upi_id, currency_symbol, timezone, geofence_lat, geofence_lng, geofence_radius_meters, geofence_enabled, enabled_modules, plan_type, max_users, is_active")
-                .eq("slug", hostRes.tenantSlug)
-                .maybeSingle();
-              bizBySlug = queriedBiz;
-            }
+            const targetSlugLower = hostRes.tenantSlug.toLowerCase();
 
-            if (!bizBySlug) {
-              applyTenantError("TENANT_NOT_FOUND", reqId);
-              return;
-            }
-
-            if (prof?.business_id === bizBySlug.id) {
-              applyTenant(normalizeBusiness(bizBySlug), currentUser.id, reqId, null);
-              return;
-            }
-
-            // Check for active support impersonation session via server API
+            // 1. Check active audited support impersonation session via server API first
             try {
               const impRes = await fetch("/api/super-admin/impersonation", {
                 headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -392,18 +374,24 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
               });
               if (impRes.ok) {
                 const impData = await impRes.json();
+                const impBiz = impData?.targetBusiness;
+                const impSlug = String(
+                  impBiz?.slug || impData?.session?.targetBusinessSlug || ""
+                ).toLowerCase();
                 if (
                   impData?.active &&
-                  impData?.session?.targetBusinessId === bizBySlug.id
+                  impData?.session?.targetBusinessId &&
+                  impSlug === targetSlugLower &&
+                  impBiz
                 ) {
                   applyTenant(
-                    normalizeBusiness(bizBySlug),
+                    normalizeBusiness(impBiz),
                     currentUser.id,
                     reqId,
                     {
                       sessionId: impData.session.sessionId,
                       targetBusinessId: impData.session.targetBusinessId,
-                      targetBusinessSlug: bizBySlug.slug,
+                      targetBusinessSlug: impBiz.slug,
                       reason: impData.session.reason,
                       expiresAt: impData.session.expiresAt,
                     }
@@ -412,6 +400,44 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
                 }
               }
             } catch { }
+
+            // 2. Check if this subdomain matches the Super Admin's own home business
+            let bizBySlug =
+              serverBiz &&
+                serverBiz.slug?.toLowerCase() === targetSlugLower
+                ? serverBiz
+                : null;
+
+            if (bizBySlug && prof?.business_id === bizBySlug.id) {
+              applyTenant(normalizeBusiness(bizBySlug), currentUser.id, reqId, null);
+              return;
+            }
+
+            // 3. No active support session: check public tenant-resolve so we accurately report
+            //    IMPERSONATION_REQUIRED (store exists) vs TENANT_NOT_FOUND / TENANT_SUSPENDED / TENANT_RETIRED.
+            const publicRes = await fetch("/api/public/tenant-resolve", {
+              method: "GET",
+              cache: "no-store",
+            }).catch(() => null);
+
+            if (publicRes?.status === 404) {
+              let errPayload: any = null;
+              try {
+                errPayload = await publicRes.json();
+              } catch { }
+              applyTenantError(
+                errPayload?.code === "TENANT_RETIRED"
+                  ? "TENANT_RETIRED"
+                  : "TENANT_NOT_FOUND",
+                reqId
+              );
+              return;
+            }
+
+            if (publicRes?.status === 403) {
+              applyTenantError("TENANT_SUSPENDED", reqId);
+              return;
+            }
 
             applyTenantError("IMPERSONATION_REQUIRED", reqId);
             return;

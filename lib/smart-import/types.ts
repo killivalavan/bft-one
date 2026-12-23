@@ -1,6 +1,24 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { z } from "zod";
 
+export type ImportChannel = "pos" | "b2b" | "b2c";
+
+export interface SmartFallbackConfig {
+  /** Auto-generate sequential bill numbers (IMP-001, IMP-002...) when no Bill No column exists */
+  autoGenerateInvoiceNo?: boolean;
+  /** Default missing customer name to "Walk-in Customer" (or defaultCustomerName) */
+  defaultWalkInCustomer?: boolean;
+  defaultCustomerName?: string;
+  /** Compute invoice total_amount from quantity * unit_price when no Total column exists */
+  autoComputeTotalFromQtyRate?: boolean;
+  /** Use category or notes as expense item name when no Description/Item column exists */
+  expenseFallbackNameFromCategory?: boolean;
+  /** Optional default unit for products/inventory when no Unit column is mapped */
+  defaultUnit?: string;
+  /** Optional default category for products/expenses when no Category column is mapped */
+  defaultCategory?: string;
+}
+
 export type ImportEntityType =
   | "invoices"
   | "invoice_items"
@@ -112,7 +130,7 @@ export const SEYALPRO_ENTITY_FIELDS: Record<ImportEntityType, SeyalProFieldDefin
       aliases: [
         "invoice no", "invoice number", "inv no", "inv #", "bill no", "bill number",
         "slip no", "slip number", "ref id", "reference id", "voucher no", "order id",
-        "order no", "receipt no", "doc no", "challan no",
+        "order no", "receipt no", "doc no", "challan no", "bill #", "biller", "memo no",
       ],
     },
     {
@@ -137,7 +155,7 @@ export const SEYALPRO_ENTITY_FIELDS: Record<ImportEntityType, SeyalProFieldDefin
       aliases: [
         "customer", "customer name", "client", "client name", "buyer", "buyer name",
         "party", "party name", "store", "store name", "account name", "billed to",
-        "shop name", "cafe name", "business name",
+        "shop name", "cafe name", "business name", "khata name", "ledger name",
       ],
     },
     {
@@ -163,6 +181,7 @@ export const SEYALPRO_ENTITY_FIELDS: Record<ImportEntityType, SeyalProFieldDefin
       aliases: [
         "amount paid", "paid amount", "received", "amount received", "collected",
         "paid", "settled amount", "payment received", "advance paid", "cash received",
+        "jama", "vasool", "received amt",
       ],
     },
     {
@@ -174,7 +193,7 @@ export const SEYALPRO_ENTITY_FIELDS: Record<ImportEntityType, SeyalProFieldDefin
       description: "Remaining unpaid balance on this invoice",
       aliases: [
         "balance due", "balance", "pending", "pending amount", "due", "due amount",
-        "outstanding", "unpaid", "arrear", "os amount", "remaining",
+        "outstanding", "unpaid", "arrear", "os amount", "remaining", "baki", "udhar", "baaki",
       ],
     },
     {
@@ -374,6 +393,7 @@ export const SEYALPRO_ENTITY_FIELDS: Record<ImportEntityType, SeyalProFieldDefin
       aliases: [
         "customer name", "client name", "name", "party name", "buyer", "client",
         "customer", "store name", "shop name", "company name", "business name",
+        "khata", "khata name", "ledger", "account", "member name", "resident",
       ],
     },
     {
@@ -392,7 +412,7 @@ export const SEYALPRO_ENTITY_FIELDS: Record<ImportEntityType, SeyalProFieldDefin
       required: false,
       dataType: "string",
       description: "Street address, area, or city",
-      aliases: ["address", "billing address", "shipping address", "location", "city", "area"],
+      aliases: ["address", "billing address", "shipping address", "location", "city", "area", "street", "route", "locality"],
     },
     {
       key: "gstin",
@@ -419,7 +439,34 @@ export const SEYALPRO_ENTITY_FIELDS: Record<ImportEntityType, SeyalProFieldDefin
       required: false,
       dataType: "currency",
       description: "Historical outstanding balance owed by this customer",
-      aliases: ["opening balance", "balance", "pending dues", "outstanding", "dues", "receivable"],
+      aliases: ["opening balance", "balance", "pending dues", "outstanding", "dues", "receivable", "udhar", "baki", "baaki", "khata balance", "old balance", "prev balance"],
+    },
+    {
+      key: "flat_no",
+      label: "Flat / Door / House No",
+      entity: "customers",
+      required: false,
+      dataType: "string",
+      description: "Apartment flat, door, or house number (used for B2C routes)",
+      aliases: ["flat", "flat no", "door no", "house no", "apt", "unit no", "room no"],
+    },
+    {
+      key: "area_zone",
+      label: "Area / Route / Zone",
+      entity: "customers",
+      required: false,
+      dataType: "string",
+      description: "Delivery area, colony, apartment complex, or route name",
+      aliases: ["area", "zone", "route", "colony", "society", "building", "block", "apartment"],
+    },
+    {
+      key: "empty_jars_held",
+      label: "Empty Cans / Jars Held",
+      entity: "customers",
+      required: false,
+      dataType: "number",
+      description: "Returnable empty containers currently with the customer (B2C)",
+      aliases: ["empty cans", "empty jars", "cans", "jars", "containers", "pending cans", "bottles"],
     },
   ],
   products: [
@@ -430,7 +477,7 @@ export const SEYALPRO_ENTITY_FIELDS: Record<ImportEntityType, SeyalProFieldDefin
       required: true,
       dataType: "string",
       description: "Name of the product or catalog item",
-      aliases: ["product name", "item name", "name", "product", "item", "title", "particulars"],
+      aliases: ["product name", "item name", "name", "product", "item", "title", "particulars", "dish", "menu item", "dish name", "variety"],
     },
     {
       key: "selling_price",
@@ -834,6 +881,8 @@ export interface ParsedSheet {
   rows: Record<string, string>[];
   totalRawRows: number;
   emptyRowsSkipped: number;
+  /** Raw 2D grid rows retained so users can pick a different header row in 1 click */
+  rawGrid?: string[][];
 }
 
 export interface ParsedWorkbook {
@@ -875,6 +924,8 @@ export interface SheetAnalysis {
 export interface ColumnMappingEntry {
   sourceColumn: string;
   targetField: string | "__ignore__" | "";
+  /** Optional secondary column merged into this field (e.g. Flat No + Area -> Address) */
+  secondarySourceColumn?: string;
   confidence: number;
   confidenceLevel: ConfidenceLevel;
   inferredType: DetectedDataType;
@@ -893,6 +944,7 @@ export interface SheetMappingConfig {
   missingRequiredFields: string[];
   duplicateTargetFields: string[];
   aiSource?: "gemini" | "groq" | "deterministic";
+  fallbacks?: SmartFallbackConfig;
 }
 
 export interface ValidationIssue {

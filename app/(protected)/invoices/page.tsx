@@ -5,6 +5,7 @@ import Link from "next/link";
 import { supabaseClient } from "@/lib/supabaseClient";
 import { useTenant } from "@/lib/context/TenantContext";
 import { useToast } from "@/components/ui/Toast";
+import { SmartImportTriggerButton } from "@/components/smart-import/SmartImportTriggerButton";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { cn } from "@/lib/utils/cn";
 import { generateBillPdf, BillPdfData } from "@/lib/utils/billPdf";
@@ -537,16 +538,24 @@ export default function InvoicesPage() {
   function saveCustomerToDirectory(name: string, address: string, phone: string, gstin: string) {
     if (!name.trim()) return;
     const bizId = business?.id || "default";
+    const isUuid = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
     const existingIndex = savedCustomers.findIndex(c => c.name.toLowerCase().trim() === name.toLowerCase().trim());
     let nextList: SavedCustomer[];
     let targetCust: SavedCustomer;
 
     if (existingIndex >= 0) {
-      targetCust = { ...savedCustomers[existingIndex], address, phone, gstin };
+      const existing = savedCustomers[existingIndex];
+      targetCust = {
+        ...existing,
+        id: isUuid(existing.id) ? existing.id : crypto.randomUUID(),
+        address,
+        phone,
+        gstin,
+      };
       nextList = savedCustomers.map((c, i) => i === existingIndex ? targetCust : c);
     } else {
       targetCust = {
-        id: `cust-${Date.now()}`,
+        id: crypto.randomUUID(),
         name: name.trim(),
         address: address.trim(),
         phone: phone.trim(),
@@ -1200,13 +1209,21 @@ export default function InvoicesPage() {
                 </div>
               </div>
 
-              <button
-                onClick={handleCreateNewInvoice}
-                className="px-5 py-2.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold rounded-lg shadow-xs flex items-center gap-2 transition-all cursor-pointer hover:scale-[1.01] active:scale-98 self-start sm:self-auto"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Create New Invoice</span>
-              </button>
+              <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+                <SmartImportTriggerButton
+                  segment="invoices"
+                  channel="pos"
+                  label="Import Excel / CSV"
+                  className="py-2.5"
+                />
+                <button
+                  onClick={handleCreateNewInvoice}
+                  className="px-5 py-2.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold rounded-lg shadow-xs flex items-center gap-2 transition-all cursor-pointer hover:scale-[1.01] active:scale-98"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Create New Invoice</span>
+                </button>
+              </div>
             </div>
 
             {/* View Navigation Switcher: Invoices | Store & Item Analytics | Profit & Margins */}

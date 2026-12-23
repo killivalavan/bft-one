@@ -3,27 +3,52 @@
 import { useState, useEffect, useRef } from "react";
 import { supabaseClient } from "@/lib/supabaseClient";
 import { resetProfileCache, setVerifiedProfileCache } from "@/lib/hooks/useProfile";
-import { Card, CardContent, CardHeader } from "@/components/ui/Card";
-import { Input } from "@/components/ui/Input";
-import { Button } from "@/components/ui/Button";
 import {
-  Globe, Shield, KeyRound, Lock, Sparkles, Loader2,
-  CheckCircle, AlertTriangle, ArrowRight, ArrowLeft, Copy, Check, QrCode, Smartphone
+  ShieldCheck,
+  Mail,
+  Lock,
+  Eye,
+  EyeOff,
+  Loader2,
+  CheckCircle,
+  AlertTriangle,
+  ArrowRight,
+  ArrowLeft,
+  Copy,
+  Check,
+  Smartphone,
 } from "lucide-react";
-import Link from "next/link";
-import { cn } from "@/lib/utils/cn";
 import { getMarketingUrl } from "@/lib/tenant/hostUrls";
 import { CounterCubMark } from "@/components/ui/SeyalLogo";
+import styles from "@/app/login/login.module.css";
 
 type AuthStep = "credentials" | "mfa_challenge" | "mfa_enroll";
+
+function withTimeout<T>(promise: PromiseLike<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    Promise.resolve(promise).then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
 
 export default function SuperAdminLoginPage() {
   const [step, setStep] = useState<AuthStep>("credentials");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [otpCode, setOtpCode] = useState(["", "", "", "", "", ""]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [statusMessage, setStatusMessage] = useState("");
   const [copiedKey, setCopiedKey] = useState(false);
   const [forgotMode, setForgotMode] = useState(false);
   const [resetSent, setResetSent] = useState(false);
@@ -33,6 +58,7 @@ export default function SuperAdminLoginPage() {
 
   // MFA State
   const [factorId, setFactorId] = useState<string>("");
+  const [verifiedFactorIds, setVerifiedFactorIds] = useState<string[]>([]);
   const [qrCodeUrl, setQrCodeUrl] = useState<string>("");
   const [secretKey, setSecretKey] = useState<string>("");
 
@@ -123,8 +149,12 @@ export default function SuperAdminLoginPage() {
           return;
         }
 
-        // Has verified factor but at aal1: jump straight to TOTP challenge
+        // Has verified factor(s) but at aal1: jump straight to TOTP challenge (support all enrolled devices)
+        const allVerifiedIds = totpFactors
+          .filter((f) => f.status === "verified")
+          .map((f) => f.id);
         setFactorId(verifiedFactor.id);
+        setVerifiedFactorIds(allVerifiedIds);
         setStep("mfa_challenge");
       } catch (e) {
         console.warn("Session check error on super-admin-login:", e);
@@ -150,6 +180,7 @@ export default function SuperAdminLoginPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: trimmed }),
+        signal: AbortSignal.timeout(12000),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -167,49 +198,73 @@ export default function SuperAdminLoginPage() {
   // Handle standard Email + Password submission
   async function handleCredentialsLogin(e: React.FormEvent) {
     e.preventDefault();
+    if (loading) return;
     setError(null);
     setLoading(true);
+    setStatusMessage("Signing in…");
 
     try {
       const normalizedEmail = email.toLowerCase().trim();
 
-      // 1. Authenticate with Supabase
-      const { data: authData, error: authErr } = await supabaseClient.auth.signInWithPassword({
-        email: normalizedEmail,
-        password,
-      });
+      // 1. Authenticate with Supabase (with timeout so UI never hangs indefinitely)
+      const { data: authData, error: authErr } = await withTimeout(
+        supabaseClient.auth.signInWithPassword({
+          email: normalizedEmail,
+          password,
+        }),
+        12000,
+        "Sign-in timed out. Please check your internet connection or try again."
+      );
 
       if (authErr || !authData?.user) {
         throw new Error(authErr?.message || "Invalid credentials. Please verify your email and password.");
       }
 
       // 2. Strict Super Admin Role Verification: Authoritative Database Flag Only
+      setStatusMessage("Checking permissions…");
       const token = authData.session?.access_token;
       let isSuper = false;
+      let meApiChecked = false;
+      let meApiError: string | null = null;
 
       try {
         const res = await fetch("/api/user/me", {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
           cache: "no-store",
+          signal: AbortSignal.timeout(12000),
         });
+        const data = await res.json().catch(() => ({}));
         if (res.ok) {
-          const data = await res.json();
+          meApiChecked = true;
           isSuper = Boolean(data?.flags?.isSuperAdmin);
+        } else {
+          meApiError = data?.error || `Permission API returned HTTP ${res.status}.`;
         }
-      } catch {}
+      } catch (apiErr: any) {
+        meApiError = apiErr?.message || "Permission API request failed.";
+      }
 
-      if (!isSuper) {
-        const { data: profile } = await supabaseClient
-          .from("profiles")
-          .select("is_super_admin")
-          .eq("id", authData.user.id)
-          .maybeSingle();
+      if (!meApiChecked) {
+        const { data: profile, error: profErr } = await withTimeout(
+          supabaseClient
+            .from("profiles")
+            .select("is_super_admin")
+            .eq("id", authData.user.id)
+            .maybeSingle(),
+          12000,
+          meApiError
+            ? `Permission check timed out (${meApiError})`
+            : "Permission check timed out. Please try again."
+        );
+        if (profErr) {
+          throw new Error(profErr.message || meApiError || "Unable to verify account permissions.");
+        }
         isSuper = Boolean(profile?.is_super_admin);
       }
 
       if (!isSuper) {
-        // Block client admins & staff from using this portal
-        await supabaseClient.auth.signOut();
+        // Block client admins & staff from using this portal (non-blocking local sign-out)
+        void supabaseClient.auth.signOut({ scope: "local" }).catch(() => {});
         throw new Error(
           "Access Denied: This portal is exclusively reserved for CounterCub Platform Owners. Store accounts must use the shop login."
         );
@@ -227,7 +282,12 @@ export default function SuperAdminLoginPage() {
       } catch {}
 
       // 3. Check 2FA (MFA) Enrollment
-      const { data: factorsData, error: factorsErr } = await supabaseClient.auth.mfa.listFactors();
+      setStatusMessage("Loading 2FA…");
+      const { data: factorsData, error: factorsErr } = await withTimeout(
+        supabaseClient.auth.mfa.listFactors(),
+        10000,
+        "2FA status check timed out. Please refresh and try again."
+      );
 
       if (factorsErr) {
         console.warn("Could not list MFA factors:", factorsErr);
@@ -237,21 +297,33 @@ export default function SuperAdminLoginPage() {
       const verifiedFactor = totpFactors.find((f) => f.status === "verified");
 
       if (verifiedFactor) {
-        // 2FA is already enrolled -> Prompt for 6-digit TOTP challenge
+        // 2FA is already enrolled -> Prompt for 6-digit TOTP challenge (support all enrolled devices)
+        const allVerifiedIds = totpFactors
+          .filter((f) => f.status === "verified")
+          .map((f) => f.id);
         setFactorId(verifiedFactor.id);
+        setVerifiedFactorIds(allVerifiedIds);
         setStep("mfa_challenge");
       } else {
         // First time 2FA setup -> Clean up any stale unverified factors, then enroll new TOTP factor & present QR Code
         // Note: listFactors().totp only contains verified factors; use .all to find abandoned ones
         for (const f of factorsData?.all || []) {
           if (f.factor_type === "totp" && f.status !== "verified") {
-            await supabaseClient.auth.mfa.unenroll({ factorId: f.id }).catch(() => {});
+            await withTimeout(
+              supabaseClient.auth.mfa.unenroll({ factorId: f.id }),
+              6000,
+              "Could not clear old 2FA setup."
+            ).catch(() => {});
           }
         }
-        const { data: enrollData, error: enrollErr } = await supabaseClient.auth.mfa.enroll({
-          factorType: "totp",
-          friendlyName: "CounterCub Command Authenticator",
-        });
+        const { data: enrollData, error: enrollErr } = await withTimeout(
+          supabaseClient.auth.mfa.enroll({
+            factorType: "totp",
+            friendlyName: "CounterCub Command Authenticator",
+          }),
+          10000,
+          "2FA setup timed out. Please try again."
+        );
 
         if (enrollErr || !enrollData) {
           throw new Error(enrollErr?.message || "Failed to initialize 2-Factor Authentication enrollment.");
@@ -263,9 +335,10 @@ export default function SuperAdminLoginPage() {
         setStep("mfa_enroll");
       }
     } catch (err: any) {
-      setError(err.message || "Authentication failed.");
+      setError(err?.message || "Authentication failed.");
     } finally {
       setLoading(false);
+      setStatusMessage("");
     }
   }
 
@@ -324,44 +397,84 @@ export default function SuperAdminLoginPage() {
 
     try {
       if (step === "mfa_challenge") {
-        // Verify existing challenge
-        const { data: challengeData, error: challengeErr } = await supabaseClient.auth.mfa.challengeAndVerify({
-          factorId,
-          code,
-        });
+        // Try all verified enrolled TOTP devices (e.g., primary + backup authenticator)
+        const candidates =
+          verifiedFactorIds.length > 0 ? verifiedFactorIds : factorId ? [factorId] : [];
+        let verified = false;
+        let lastErr: Error | null = null;
 
-        if (challengeErr) {
-          throw new Error("Invalid 2FA code. Please check your Authenticator app and try again.");
+        for (const candidateFactorId of candidates) {
+          const { error: challengeErr } = await withTimeout(
+            supabaseClient.auth.mfa.challengeAndVerify({
+              factorId: candidateFactorId,
+              code,
+            }),
+            12000,
+            "2FA verification timed out. Please try again."
+          );
+          if (!challengeErr) {
+            verified = true;
+            break;
+          }
+          lastErr = challengeErr;
+        }
+
+        if (!verified) {
+          throw new Error(
+            lastErr?.message?.toLowerCase().includes("timed out")
+              ? lastErr.message
+              : "Invalid 2FA code. Please check your Authenticator app and try again."
+          );
         }
       } else if (step === "mfa_enroll") {
         // First-time enrollment verification
-        const { data: challenge, error: challengeErr } = await supabaseClient.auth.mfa.challenge({
-          factorId,
-        });
+        const { data: challenge, error: challengeErr } = await withTimeout(
+          supabaseClient.auth.mfa.challenge({
+            factorId,
+          }),
+          10000,
+          "2FA challenge timed out. Please try again."
+        );
 
         if (challengeErr) throw new Error(challengeErr.message);
 
-        const { data: verifyData, error: verifyErr } = await supabaseClient.auth.mfa.verify({
-          factorId,
-          challengeId: challenge.id,
-          code,
-        });
+        const { error: verifyErr } = await withTimeout(
+          supabaseClient.auth.mfa.verify({
+            factorId,
+            challengeId: challenge.id,
+            code,
+          }),
+          10000,
+          "2FA confirmation timed out. Please try again."
+        );
 
         if (verifyErr) {
           throw new Error("Invalid verification code. Please confirm the secret key in your app.");
         }
       }
 
-      // Ensure session is refreshed with the AAL2 access token
-      await supabaseClient.auth.refreshSession().catch(() => {});
+      // Ensure session is refreshed with the AAL2 access token (bounded so redirect never hangs)
+      await withTimeout(
+        supabaseClient.auth.refreshSession(),
+        5000,
+        "Session refresh timed out."
+      ).catch(() => {});
 
       // Success: Redirect to Super Admin Hub at root /
       window.location.href = "/";
     } catch (err: any) {
-      setError(err.message || "2FA verification failed.");
+      setError(err?.message || "2FA verification failed.");
       setLoading(false);
     }
   }
+
+  // Auto-focus first OTP input when entering 2FA step
+  useEffect(() => {
+    if (step === "mfa_challenge" || step === "mfa_enroll") {
+      const t = setTimeout(() => otpInputsRef.current[0]?.focus(), 80);
+      return () => clearTimeout(t);
+    }
+  }, [step]);
 
   function copySecret() {
     if (typeof navigator !== "undefined" && navigator.clipboard && secretKey) {
@@ -371,96 +484,136 @@ export default function SuperAdminLoginPage() {
     }
   }
 
+  const isMfaStep = step === "mfa_challenge" || step === "mfa_enroll";
+  const otpComplete = otpCode.join("").length === 6 && !otpCode.includes("");
+
+  const cardTitle = forgotMode
+    ? "Reset Password"
+    : step === "credentials"
+      ? "Platform Sign In"
+      : step === "mfa_challenge"
+        ? "Two-Factor Verification"
+        : "Activate Two-Factor Auth";
+
+  const cardSubtitle = forgotMode
+    ? "Enter your admin email to receive a reset link"
+    : step === "credentials"
+      ? "Authorized Super Admin access with 2FA"
+      : step === "mfa_challenge"
+        ? "Enter the 6-digit code from your Authenticator app"
+        : "Scan the QR code below with your Authenticator app";
+
   return (
-    <div className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center p-4 relative overflow-hidden selection:bg-[#2563EB] selection:text-white">
-      {/* Dynamic Ambient Background Elements */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-gradient-to-tr from-[#2563EB]/15 to-transparent rounded-full blur-3xl pointer-events-none" />
+    <div className={styles.layout}>
+      <section
+        className={styles.hero}
+        role="img"
+        aria-label="CounterCub — Smarter Business. Simpler Operations. Manage your shop, team, sales and inventory in one place."
+      />
 
-      {/* Main Container */}
-      <div className="w-full max-w-md space-y-6 relative z-10 animate-in fade-in zoom-in-95 duration-500">
-        
-        {/* Brand Header */}
-        <div className="text-center space-y-3">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[#2563EB] text-white shadow-xl shadow-[#2563EB]/30 ring-1 ring-white/20 mb-1">
-            <CounterCubMark size={30} className="text-white" title="CounterCub" />
-          </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#2563EB]/20 text-[#60A5FA] text-xs font-bold uppercase tracking-wider border border-[#2563EB]/30 backdrop-blur-md">
-              <Shield size={12} className="text-[#60A5FA] shrink-0" />
+      <main className={styles.panel}>
+        <div className={styles.inner}>
+          <header className={styles.brand}>
+            <div className={styles.brandRow}>
+              <CounterCubMark size={26} className="text-[#2563EB]" title="CounterCub" />
+              <h1 className={styles.wordmark}>
+                <span className={styles.wordmarkSeyal}>Counter</span>
+                <span className={styles.wordmarkPro}>Cub</span>
+              </h1>
+            </div>
+            <div className={styles.workspaceBadge}>
+              <ShieldCheck size={14} className="text-[#2563EB] shrink-0" aria-hidden="true" />
               <span>CounterCub Command Center</span>
             </div>
-            <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 text-xs font-semibold border border-slate-700">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#2563EB] animate-ping" />
-              <span>2FA Secured</span>
-            </div>
-          </div>
+          </header>
 
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-            Root Platform Portal
-          </h1>
-          <p className="text-slate-400 text-xs sm:text-sm max-w-sm mx-auto">
-            {step === "credentials" && "Authorized SaaS owner login with hardware/TOTP 2-Factor Authentication."}
-            {step === "mfa_challenge" && "Enter the 6-digit verification code from your Authenticator app."}
-            {step === "mfa_enroll" && "Scan the QR code below with Google Authenticator or 1Password to activate 2FA."}
-          </p>
-        </div>
-
-        {/* Card Frame */}
-        <Card className="border border-slate-800 bg-slate-900/90 backdrop-blur-2xl shadow-2xl shadow-black/50 rounded-3xl overflow-hidden ring-1 ring-slate-700/50">
-          <CardHeader className="bg-slate-950/60 border-b border-slate-800/80 px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-300 uppercase tracking-wider min-w-0">
-              <Lock size={14} className="text-[#2563EB] shrink-0" />
-              <span className="truncate">
-                {step === "credentials" ? "Step 1: Identity Verification" : "Step 2: Two-Factor Security Check"}
-              </span>
-            </div>
-            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700 shrink-0">
-              {step === "credentials" ? "1 / 2" : "2 / 2"}
-            </span>
-          </CardHeader>
-
-          <CardContent className="p-4 sm:p-8 space-y-6">
-            
-            {/* STEP 1: CREDENTIALS */}
-            {step === "credentials" && forgotMode && (
-              <form onSubmit={handleSendResetEmail} className="space-y-4">
-                <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-300 ml-1 uppercase tracking-wider">
-                    Master Admin Email
-                  </label>
-                  <Input
-                    type="email"
-                    placeholder="support@countercub.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                    className="h-11 bg-slate-950/70 border-slate-700 text-white placeholder:text-slate-600 focus:border-[#2563EB] focus:ring-1 focus:ring-[#2563EB] rounded-xl transition-all"
+          <div className={styles.card}>
+            {/* Step Progress Indicator */}
+            {!forgotMode && (
+              <div className="mb-5 space-y-2" aria-label={`Step ${isMfaStep ? 2 : 1} of 2`}>
+                <div className="flex items-center justify-between text-[11px] font-semibold text-[#64748B]">
+                  <span className="inline-flex items-center gap-1.5 text-[#1E40AF]">
+                    <Lock size={12} aria-hidden="true" />
+                    {isMfaStep ? "2FA Security Check" : "Identity Verification"}
+                  </span>
+                  <span className="font-mono text-[#64748B] tabular-nums">
+                    {isMfaStep ? "2 / 2" : "1 / 2"}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5" aria-hidden="true">
+                  <span className="h-1 rounded-full bg-[#2563EB]" />
+                  <span
+                    className={`h-1 rounded-full transition-colors duration-300 ${
+                      isMfaStep ? "bg-[#2563EB]" : "bg-[#E2E8F0]"
+                    }`}
                   />
+                </div>
+              </div>
+            )}
+
+            <div className={styles.cardHeader}>
+              <h2 className={styles.cardTitle}>{cardTitle}</h2>
+              <p className={styles.cardSubtitle}>{cardSubtitle}</p>
+            </div>
+
+            {/* STEP 1A: FORGOT PASSWORD */}
+            {step === "credentials" && forgotMode && (
+              <form onSubmit={handleSendResetEmail} className={styles.form} aria-busy={loading}>
+                <div className={styles.field}>
+                  <label htmlFor="sa-reset-email" className={styles.label}>
+                    Admin Email
+                  </label>
+                  <div className={styles.control}>
+                    <Mail className={styles.leadingIcon} aria-hidden="true" />
+                    <input
+                      id="sa-reset-email"
+                      name="email"
+                      type="email"
+                      autoComplete="email"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      required
+                      placeholder="support@countercub.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      aria-invalid={error ? true : undefined}
+                      aria-describedby={error ? "sa-login-error" : undefined}
+                      className={styles.input}
+                    />
+                  </div>
                 </div>
 
                 {resetSent && (
-                  <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-medium flex items-start gap-2.5">
-                    <CheckCircle size={16} className="text-emerald-400 shrink-0 mt-0.5" />
+                  <div
+                    role="status"
+                    className="p-3 rounded-[10px] bg-emerald-50 border border-emerald-200 text-emerald-700 text-[13px] font-medium flex items-start gap-2"
+                  >
+                    <CheckCircle size={16} className="text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
                     <span>If an account exists for {email.trim()}, a password reset link has been sent.</span>
                   </div>
                 )}
 
                 {error && (
-                  <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-medium flex items-start gap-2.5">
-                    <AlertTriangle size={16} className="text-rose-400 shrink-0 mt-0.5" />
-                    <span className="leading-relaxed">{error}</span>
+                  <div
+                    id="sa-login-error"
+                    role="alert"
+                    className={`${styles.error} flex items-start gap-2`}
+                  >
+                    <AlertTriangle size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>{error}</span>
                   </div>
                 )}
 
-                <Button
-                  type="submit"
-                  block
-                  disabled={loading}
-                  className="h-11 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2"
-                >
-                  {loading ? <Loader2 className="animate-spin" size={18} /> : <span>Send Password Reset Link</span>}
-                </Button>
+                <button type="submit" className={styles.submit} disabled={loading}>
+                  {loading ? (
+                    <>
+                      <Loader2 size={18} className={styles.spinner} aria-hidden="true" />
+                      <span>Sending…</span>
+                    </>
+                  ) : (
+                    <span>Send Reset Link</span>
+                  )}
+                </button>
 
                 <button
                   type="button"
@@ -469,34 +622,46 @@ export default function SuperAdminLoginPage() {
                     setResetSent(false);
                     setError(null);
                   }}
-                  className="w-full text-xs font-semibold text-slate-400 hover:text-white transition-colors py-1 cursor-pointer"
+                  className="w-full inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[#64748B] hover:text-[#0F172A] py-1.5 transition-colors cursor-pointer"
                 >
-                  Back to Sign In
+                  <ArrowLeft size={13} aria-hidden="true" />
+                  <span>Back to Sign In</span>
                 </button>
               </form>
             )}
 
+            {/* STEP 1B: CREDENTIALS */}
             {step === "credentials" && !forgotMode && (
-              <form onSubmit={handleCredentialsLogin} className="space-y-4">
-                <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-300 ml-1 uppercase tracking-wider flex flex-wrap items-center justify-between gap-1">
-                    <span>Master Admin Email</span>
-                    <span className="text-[11px] text-[#60A5FA] normal-case font-medium">admin@countercub.com</span>
+              <form onSubmit={handleCredentialsLogin} className={styles.form} aria-busy={loading}>
+                <div className={styles.field}>
+                  <label htmlFor="sa-login-email" className={styles.label}>
+                    Admin Email
                   </label>
-                  <Input
-                    type="email"
-                    placeholder="admin@countercub.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                    className="h-11 bg-slate-950/70 border-slate-700 text-white placeholder:text-slate-600 focus:border-[#2563EB] focus:ring-1 focus:ring-[#2563EB] rounded-xl transition-all"
-                  />
+                  <div className={styles.control}>
+                    <Mail className={styles.leadingIcon} aria-hidden="true" />
+                    <input
+                      id="sa-login-email"
+                      name="email"
+                      type="email"
+                      inputMode="email"
+                      autoComplete="username"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      required
+                      placeholder="support@countercub.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      aria-invalid={error ? true : undefined}
+                      aria-describedby={error ? "sa-login-error" : undefined}
+                      className={styles.input}
+                    />
+                  </div>
                 </div>
 
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-slate-300 ml-1 uppercase tracking-wider">
-                      Master Password
+                <div className={styles.field}>
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="sa-login-password" className={styles.label}>
+                      Password
                     </label>
                     <button
                       type="button"
@@ -505,159 +670,90 @@ export default function SuperAdminLoginPage() {
                         setResetSent(false);
                         setError(null);
                       }}
-                      className="text-[11px] font-semibold text-[#60A5FA] hover:text-blue-300 cursor-pointer"
+                      className="text-xs font-semibold text-[#2563EB] hover:text-[#1D4ED8] py-1.5 -my-1.5 px-1 shrink-0 cursor-pointer"
                     >
                       Forgot password?
                     </button>
                   </div>
-                  <Input
-                    type="password"
-                    placeholder="••••••••••••"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    className="h-11 bg-slate-950/70 border-slate-700 text-white placeholder:text-slate-600 focus:border-[#2563EB] focus:ring-1 focus:ring-[#2563EB] rounded-xl transition-all font-mono"
-                  />
+                  <div className={styles.control}>
+                    <Lock className={styles.leadingIcon} aria-hidden="true" />
+                    <input
+                      id="sa-login-password"
+                      name="password"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete="current-password"
+                      required
+                      placeholder="••••••••••••"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      aria-invalid={error ? true : undefined}
+                      aria-describedby={error ? "sa-login-error" : undefined}
+                      className={`${styles.input} ${styles.inputWithToggle}`}
+                    />
+                    <button
+                      type="button"
+                      id="sa-login-toggle-password"
+                      className={styles.toggle}
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      aria-pressed={showPassword}
+                      aria-controls="sa-login-password"
+                    >
+                      {showPassword ? (
+                        <EyeOff size={18} aria-hidden="true" />
+                      ) : (
+                        <Eye size={18} aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
                 </div>
 
                 {error && (
-                  <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-medium flex items-start gap-2.5 animate-in slide-in-from-top-1">
-                    <AlertTriangle size={16} className="text-rose-400 shrink-0 mt-0.5" />
-                    <span className="leading-relaxed">{error}</span>
+                  <div
+                    id="sa-login-error"
+                    role="alert"
+                    className={`${styles.error} flex items-start gap-2`}
+                  >
+                    <AlertTriangle size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>{error}</span>
                   </div>
                 )}
 
-                <Button
+                <button
                   type="submit"
-                  block
+                  id="sa-login-submit"
+                  className={styles.submit}
                   disabled={loading}
-                  className="h-11 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-sm shadow-md shadow-black/40 rounded-xl transition-all active:scale-[0.98] flex items-center justify-center gap-2"
                 >
                   {loading ? (
-                    <Loader2 className="animate-spin" size={18} />
+                    <>
+                      <Loader2 size={18} className={styles.spinner} aria-hidden="true" />
+                      <span>{statusMessage || "Verifying…"}</span>
+                    </>
                   ) : (
                     <>
-                      <span>Continue to 2FA Verification</span>
-                      <ArrowRight size={16} />
+                      <span>Continue to 2FA</span>
+                      <ArrowRight size={17} aria-hidden="true" />
                     </>
                   )}
-                </Button>
+                </button>
               </form>
             )}
 
             {/* STEP 2A: 2FA TOTP CHALLENGE */}
             {step === "mfa_challenge" && (
-              <div className="space-y-6 animate-in fade-in duration-300">
-                <div className="flex items-center justify-center">
-                  <div className="w-16 h-16 rounded-2xl bg-[#2563EB]/15 border border-[#2563EB]/30 flex items-center justify-center text-[#60A5FA] shadow-inner">
-                    <Smartphone size={32} className="animate-bounce" />
+              <div className={styles.form} aria-busy={loading}>
+                <div className="flex justify-center pb-1">
+                  <div className="w-12 h-12 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[#2563EB] flex items-center justify-center">
+                    <Smartphone size={22} aria-hidden="true" />
                   </div>
                 </div>
 
-                <div className="text-center space-y-1">
-                  <h3 className="text-sm font-bold text-white uppercase tracking-wider">
-                    Two-Factor Code
-                  </h3>
-                  <p className="text-xs text-slate-400">
-                    Open your Authenticator app (Google Authenticator / Authy) and enter the 6-digit code.
-                  </p>
-                </div>
-
-                {/* 6-Digit Code Inputs */}
-                <div className="flex items-center justify-center gap-1.5 sm:gap-2.5">
-                  {otpCode.map((digit, idx) => (
-                    <input
-                      key={idx}
-                      ref={(el) => {
-                        otpInputsRef.current[idx] = el;
-                      }}
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      maxLength={6}
-                      value={digit}
-                      onChange={(e) => handleOtpChange(idx, e.target.value)}
-                      onKeyDown={(e) => handleOtpKeyDown(idx, e)}
-                      className="flex-1 min-w-0 max-w-11 sm:max-w-12 h-12 sm:h-14 text-center text-xl sm:text-2xl font-black font-mono bg-slate-950/80 border border-slate-700 rounded-xl text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-transparent transition-all shadow-inner"
-                    />
-                  ))}
-                </div>
-
-                {error && (
-                  <div className="p-3.5 rounded-xl bg-slate-800/80 border border-slate-700 text-rose-300 text-xs font-medium flex items-start gap-2.5">
-                    <AlertTriangle size={16} className="text-rose-400 shrink-0 mt-0.5" />
-                    <span className="leading-relaxed">{error}</span>
-                  </div>
-                )}
-
-                <div className="space-y-3 pt-2">
-                  <Button
-                    onClick={() => submitOtp()}
-                    block
-                    disabled={loading || otpCode.join("").length !== 6}
-                    className="h-11 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-sm shadow-lg shadow-[#2563EB]/20 rounded-xl transition-all active:scale-[0.98] flex items-center justify-center gap-2"
-                  >
-                    {loading ? <Loader2 className="animate-spin" size={18} /> : <span>Verify & Access Command Center</span>}
-                  </Button>
-
-                  <button
-                    onClick={() => {
-                      setStep("credentials");
-                      setOtpCode(["", "", "", "", "", ""]);
-                      setError(null);
-                    }}
-                    className="w-full text-center text-xs text-slate-400 hover:text-white transition-colors flex items-center justify-center gap-1.5 py-1"
-                  >
-                    <ArrowLeft size={13} />
-                    <span>Back to Credentials</span>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* STEP 2B: FIRST TIME 2FA ENROLLMENT */}
-            {step === "mfa_enroll" && (
-              <div className="space-y-5 animate-in fade-in duration-300">
-                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-700 text-center space-y-3">
-                  <p className="text-xs font-bold text-[#60A5FA] uppercase tracking-wider">
-                    First-Time 2FA Activation Required
-                  </p>
-
-                  {/* QR Code Container */}
-                  {qrCodeUrl ? (
-                    <div className="inline-flex p-3 rounded-xl bg-white shadow-xl">
-                      <img src={qrCodeUrl} alt="2FA QR Code" className="w-44 h-44" />
-                    </div>
-                  ) : (
-                    <div className="w-44 h-44 mx-auto rounded-xl bg-slate-800 flex items-center justify-center text-slate-500">
-                      <Loader2 className="animate-spin" />
-                    </div>
-                  )}
-
-                  {/* Secret Key Copy */}
-                  {secretKey && (
-                    <div className="space-y-1">
-                      <p className="text-[11px] text-slate-400">Can't scan? Enter key manually:</p>
-                      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs font-mono text-[#60A5FA] max-w-full truncate">
-                        <span className="truncate">{secretKey}</span>
-                        <button
-                          type="button"
-                          onClick={copySecret}
-                          className="hover:text-white transition-colors p-1"
-                          title="Copy Secret Key"
-                        >
-                          {copiedKey ? <Check size={14} className="text-[#60A5FA]" /> : <Copy size={14} />}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-300 ml-1 uppercase tracking-wider block text-center">
-                    Enter the 6-Digit Code from your app to confirm:
+                <div className={styles.field}>
+                  <label className={`${styles.label} text-center`}>
+                    6-Digit Authenticator Code
                   </label>
-                  <div className="flex items-center justify-center gap-1.5 sm:gap-2">
+                  <div className="flex items-center justify-center gap-2">
                     {otpCode.map((digit, idx) => (
                       <input
                         key={idx}
@@ -667,52 +763,176 @@ export default function SuperAdminLoginPage() {
                         type="text"
                         inputMode="numeric"
                         pattern="[0-9]*"
+                        autoComplete={idx === 0 ? "one-time-code" : "off"}
                         maxLength={6}
                         value={digit}
+                        aria-label={`Verification code digit ${idx + 1} of 6`}
+                        aria-invalid={error ? true : undefined}
                         onChange={(e) => handleOtpChange(idx, e.target.value)}
                         onKeyDown={(e) => handleOtpKeyDown(idx, e)}
-                        className="flex-1 min-w-0 max-w-10 sm:max-w-11 h-12 text-center text-xl font-bold font-mono bg-slate-950 border border-slate-700 rounded-xl text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                        className="flex-1 min-w-0 max-w-12 h-12 sm:h-[52px] text-center text-xl font-bold font-mono bg-white border border-[#E2E8F0] rounded-lg text-[#0F172A] hover:border-[#CBD5E1] focus:outline-none focus:border-[#2563EB] focus:ring-[3px] focus:ring-[#2563EB]/18 transition-all"
                       />
                     ))}
                   </div>
                 </div>
 
                 {error && (
-                  <div className="p-3 rounded-xl bg-slate-800 border border-slate-700 text-rose-300 text-xs font-medium">
-                    {error}
+                  <div
+                    id="sa-login-error"
+                    role="alert"
+                    className={`${styles.error} flex items-start gap-2`}
+                  >
+                    <AlertTriangle size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>{error}</span>
                   </div>
                 )}
 
-                <Button
+                <button
+                  type="button"
                   onClick={() => submitOtp()}
-                  block
-                  disabled={loading || otpCode.join("").length !== 6}
-                  className="h-11 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-sm rounded-xl shadow-lg shadow-[#2563EB]/20"
+                  disabled={loading || !otpComplete}
+                  className={styles.submit}
                 >
-                  {loading ? <Loader2 className="animate-spin" size={18} /> : "Activate 2FA & Enter Portal"}
-                </Button>
+                  {loading ? (
+                    <>
+                      <Loader2 size={18} className={styles.spinner} aria-hidden="true" />
+                      <span>Verifying code…</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck size={18} aria-hidden="true" />
+                      <span>Verify &amp; Enter Portal</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep("credentials");
+                    setOtpCode(["", "", "", "", "", ""]);
+                    setError(null);
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[#64748B] hover:text-[#0F172A] py-1.5 transition-colors cursor-pointer"
+                >
+                  <ArrowLeft size={13} aria-hidden="true" />
+                  <span>Back to Credentials</span>
+                </button>
               </div>
             )}
 
-          </CardContent>
-        </Card>
+            {/* STEP 2B: FIRST TIME 2FA ENROLLMENT */}
+            {step === "mfa_enroll" && (
+              <div className={styles.form} aria-busy={loading}>
+                <div className="p-4 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-center space-y-3">
+                  <p className="text-[11px] font-bold text-[#1E40AF] uppercase tracking-wider">
+                    First-Time 2FA Setup
+                  </p>
 
-        {/* Footer Navigation */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-2 text-xs text-slate-500">
-          <a
-            href={shopSelectorUrl}
-            className="hover:text-slate-300 transition-colors flex items-center gap-1.5 py-1"
-          >
-            <ArrowLeft size={13} className="shrink-0" />
-            <span>Regular Client Shop Login</span>
-          </a>
+                  {qrCodeUrl ? (
+                    <div className="inline-flex p-2.5 rounded-md bg-white border border-[#E2E8F0] shadow-xs">
+                      <img src={qrCodeUrl} alt="2FA QR Code" className="w-40 h-40" />
+                    </div>
+                  ) : (
+                    <div className="w-40 h-40 mx-auto rounded-md bg-white border border-[#E2E8F0] flex items-center justify-center text-[#94A3B8]">
+                      <Loader2 className={styles.spinner} size={22} aria-hidden="true" />
+                    </div>
+                  )}
 
-          <span className="font-mono text-[11px] text-slate-600">
-            TLS 1.3 • AES-256 Encrypted
-          </span>
+                  {secretKey && (
+                    <div className="space-y-1">
+                      <p className="text-[11px] text-[#64748B]">
+                        Can&apos;t scan? Enter setup key manually:
+                      </p>
+                      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-white border border-[#E2E8F0] text-xs font-mono text-[#0F172A] max-w-full">
+                        <span className="truncate">{secretKey}</span>
+                        <button
+                          type="button"
+                          onClick={copySecret}
+                          className="text-[#64748B] hover:text-[#2563EB] transition-colors p-0.5 shrink-0 cursor-pointer"
+                          title="Copy Setup Key"
+                          aria-label="Copy setup key"
+                        >
+                          {copiedKey ? (
+                            <Check size={14} className="text-emerald-600" aria-hidden="true" />
+                          ) : (
+                            <Copy size={14} aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className={styles.field}>
+                  <label className={`${styles.label} text-center`}>
+                    Enter the 6-digit code to confirm
+                  </label>
+                  <div className="flex items-center justify-center gap-2">
+                    {otpCode.map((digit, idx) => (
+                      <input
+                        key={idx}
+                        ref={(el) => {
+                          otpInputsRef.current[idx] = el;
+                        }}
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        autoComplete={idx === 0 ? "one-time-code" : "off"}
+                        maxLength={6}
+                        value={digit}
+                        aria-label={`Confirmation code digit ${idx + 1} of 6`}
+                        aria-invalid={error ? true : undefined}
+                        onChange={(e) => handleOtpChange(idx, e.target.value)}
+                        onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                        className="flex-1 min-w-0 max-w-12 h-12 text-center text-xl font-bold font-mono bg-white border border-[#E2E8F0] rounded-lg text-[#0F172A] hover:border-[#CBD5E1] focus:outline-none focus:border-[#2563EB] focus:ring-[3px] focus:ring-[#2563EB]/18 transition-all"
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                {error && (
+                  <div
+                    id="sa-login-error"
+                    role="alert"
+                    className={`${styles.error} flex items-start gap-2`}
+                  >
+                    <AlertTriangle size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>{error}</span>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => submitOtp()}
+                  disabled={loading || !otpComplete}
+                  className={styles.submit}
+                >
+                  {loading ? (
+                    <>
+                      <Loader2 size={18} className={styles.spinner} aria-hidden="true" />
+                      <span>Activating 2FA…</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck size={18} aria-hidden="true" />
+                      <span>Activate 2FA &amp; Enter Portal</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </div>
+
+          <footer className={styles.footer}>
+            <p>&copy; {new Date().getFullYear()} CounterCub. All rights reserved.</p>
+            <a href={shopSelectorUrl} className={`${styles.rootLink} inline-flex items-center gap-1`}>
+              <ArrowLeft size={12} aria-hidden="true" />
+              <span>Store Login</span>
+            </a>
+          </footer>
         </div>
-
-      </div>
+      </main>
     </div>
   );
 }

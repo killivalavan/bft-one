@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { authenticateRequest } from "@/lib/auth/serverAuth";
+import {
+  authenticateRequest,
+  checkRateLimit,
+  verifySuperAdminLiveTotp,
+} from "@/lib/auth/serverAuth";
 import { formatCafeName } from "@/lib/utils/bakerUtils";
 import { validateTenantSlug } from "@/lib/utils/slugValidator";
 import {
@@ -18,7 +22,34 @@ import {
 
 export const dynamic = "force-dynamic";
 
-// GET: List all registered customer businesses
+/**
+ * Strips private tenant business records (invoices, B2B/B2C customer lists,
+ * delivery ledgers, smart imports) from enabled_modules before sending over the wire.
+ */
+function sanitizeEnabledModulesForControlPlane(raw: unknown): {
+  sanitizedModules: Record<string, unknown>;
+  b2cVendorPreset: string | null;
+} {
+  const mods =
+    raw && typeof raw === "object"
+      ? { ...(raw as Record<string, any>) }
+      : {};
+  const b2cVendorPreset =
+    typeof mods?._b2c_data?.vendorPreset === "string"
+      ? mods._b2c_data.vendorPreset
+      : null;
+
+  delete mods._b2b_data;
+  delete mods._b2b_clients;
+  delete mods._b2c_data;
+  delete mods._b2c_clients;
+  delete mods._invoices;
+  delete mods._smart_imports;
+
+  return { sanitizedModules: mods, b2cVendorPreset };
+}
+
+// GET: List all registered customer businesses (SaaS control-plane metadata only — zero private merchant financials)
 export async function GET(request: Request) {
   try {
     const auth = await authenticateRequest(request, { requireSuperAdmin: true });
@@ -28,14 +59,15 @@ export async function GET(request: Request) {
 
     const { supa } = auth;
 
-    // Fetch businesses, deleted store archive, current subscriptions, and product counts
+    // Fetch businesses, deleted store archive, current subscriptions, product counts, and profile seat counts
+    // NOTE: Never query tenant daily_sales, daily_expenses, or orders — merchant financials are strictly private.
     const [
       { data: businesses, error },
       { data: deletedLogs },
       { data: currentSubs },
       { data: posProductsRows },
       { data: b2bProductsRows },
-      { data: nonAdminProfiles },
+      { data: tenantProfiles },
     ] = await Promise.all([
       supa.from("businesses").select("*").order("created_at", { ascending: false }),
       supa
@@ -49,8 +81,7 @@ export async function GET(request: Request) {
       supa.from("b2b_products").select("business_id").or("is_active.is.null,is_active.eq.true"),
       supa
         .from("profiles")
-        .select("business_id")
-        .eq("is_admin", false)
+        .select("id, email, is_admin, is_super_admin, business_id")
         .or("is_super_admin.is.null,is_super_admin.eq.false"),
     ]);
 
@@ -58,67 +89,22 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    // Prefer server-side SQL aggregation RPC to avoid PostgREST 1,000-row truncation and memory dumps
-    const salesByBiz: Record<string, number> = {};
-    const expensesByBiz: Record<string, number> = {};
-    const ordersByBiz: Record<string, number> = {};
-    const countsByBiz: Record<string, { totalUsers: number; adminEmail?: string }> = {};
-    let platformTotalSales = 0;
-    let platformTotalExpenses = 0;
-    let platformTotalOrders = 0;
+    const countsByBiz: Record<string, { totalUsers: number; employeeSeats: number; adminEmail?: string }> = {};
     let platformTotalUsers = 0;
 
-    const { data: rpcMetrics, error: rpcErr } = await supa.rpc("get_platform_business_metrics");
-    if (!rpcErr && Array.isArray(rpcMetrics)) {
-      for (const m of rpcMetrics) {
-        if (!m?.business_id) continue;
-        const bId = m.business_id;
-        const sales = Number(m.total_sales) || 0;
-        const expenses = Number(m.total_expenses) || 0;
-        const orders = Number(m.order_count) || 0;
-        const users = Number(m.user_count) || 0;
-        salesByBiz[bId] = sales;
-        expensesByBiz[bId] = expenses;
-        ordersByBiz[bId] = orders;
-        countsByBiz[bId] = { totalUsers: users, adminEmail: m.admin_email || undefined };
-        platformTotalSales += sales;
-        platformTotalExpenses += expenses;
-        platformTotalOrders += orders;
-        platformTotalUsers += users;
+    for (const p of tenantProfiles || []) {
+      if (!p?.business_id) continue;
+      if (!countsByBiz[p.business_id]) {
+        countsByBiz[p.business_id] = { totalUsers: 0, employeeSeats: 0 };
       }
-    } else {
-      const [salesRes, expensesRes, ordersRes, profilesRes] = await Promise.all([
-        supa.from("daily_sales").select("business_id, total_cash_cents, upi_amount_cents"),
-        supa.from("daily_expenses").select("business_id, price_cents"),
-        supa.from("orders").select("business_id"),
-        supa.from("profiles").select("id, email, is_admin, business_id"),
-      ]);
-
-      for (const s of salesRes.data || []) {
-        if (!s.business_id) continue;
-        const amount = ((s.total_cash_cents || 0) + (s.upi_amount_cents || 0)) / 100;
-        salesByBiz[s.business_id] = (salesByBiz[s.business_id] || 0) + amount;
-        platformTotalSales += amount;
-      }
-      for (const e of expensesRes.data || []) {
-        if (!e.business_id) continue;
-        const amount = (e.price_cents || 0) / 100;
-        expensesByBiz[e.business_id] = (expensesByBiz[e.business_id] || 0) + amount;
-        platformTotalExpenses += amount;
-      }
-      for (const o of ordersRes.data || []) {
-        if (!o.business_id) continue;
-        ordersByBiz[o.business_id] = (ordersByBiz[o.business_id] || 0) + 1;
-        platformTotalOrders += 1;
-      }
-      for (const p of profilesRes.data || []) {
-        if (!p.business_id) continue;
-        if (!countsByBiz[p.business_id]) countsByBiz[p.business_id] = { totalUsers: 0 };
-        countsByBiz[p.business_id].totalUsers += 1;
-        platformTotalUsers += 1;
-        if (p.is_admin && !countsByBiz[p.business_id].adminEmail) {
+      countsByBiz[p.business_id].totalUsers += 1;
+      platformTotalUsers += 1;
+      if (p.is_admin) {
+        if (!countsByBiz[p.business_id].adminEmail && p.email) {
           countsByBiz[p.business_id].adminEmail = p.email;
         }
+      } else {
+        countsByBiz[p.business_id].employeeSeats += 1;
       }
     }
 
@@ -134,14 +120,8 @@ export async function GET(request: Request) {
     for (const bp of b2bProductsRows || []) {
       if (bp?.business_id) b2bProductsByBiz[bp.business_id] = (b2bProductsByBiz[bp.business_id] || 0) + 1;
     }
-    const employeeSeatsByBiz: Record<string, number> = {};
-    for (const pr of nonAdminProfiles || []) {
-      if (pr?.business_id) employeeSeatsByBiz[pr.business_id] = (employeeSeatsByBiz[pr.business_id] || 0) + 1;
-    }
 
     const enriched = (businesses || []).map((b: any) => {
-      const totalSales = salesByBiz[b.id] || 0;
-      const totalExpenses = expensesByBiz[b.id] || 0;
       let b2bCount = b2bProductsByBiz[b.id] || 0;
       if (b2bCount === 0 && Array.isArray(b?.enabled_modules?._b2b_data?.products)) {
         b2bCount = b.enabled_modules._b2b_data.products.filter(
@@ -153,17 +133,20 @@ export async function GET(request: Request) {
           (p: any) => p?.is_active !== false
         ).length;
       }
+
+      const { sanitizedModules, b2cVendorPreset } = sanitizeEnabledModulesForControlPlane(
+        b.enabled_modules
+      );
+
       return {
         ...b,
+        enabled_modules: sanitizedModules,
+        b2c_vendor_preset: b2cVendorPreset,
         user_count: countsByBiz[b.id]?.totalUsers || 0,
         admin_email: countsByBiz[b.id]?.adminEmail || "None",
-        total_sales: totalSales,
-        total_expenses: totalExpenses,
-        net_profit: totalSales - totalExpenses,
-        order_count: ordersByBiz[b.id] || 0,
         subscription: subByBiz[b.id] || null,
         active_products_count: (posProductsByBiz[b.id] || 0) + b2bCount,
-        employee_seats_count: employeeSeatsByBiz[b.id] || 0,
+        employee_seats_count: countsByBiz[b.id]?.employeeSeats || 0,
       };
     });
 
@@ -178,19 +161,22 @@ export async function GET(request: Request) {
       deleted_at: log.created_at,
     }));
 
-    return NextResponse.json({
-      businesses: enriched,
-      deletedBusinesses,
-      analytics: {
-        totalSales: platformTotalSales,
-        totalExpenses: platformTotalExpenses,
-        netProfit: platformTotalSales - platformTotalExpenses,
-        totalOrders: platformTotalOrders,
-        totalUsers: platformTotalUsers,
-        totalBusinesses: (businesses || []).length,
-        activeTenants: (businesses || []).filter((b: any) => b.is_active).length,
+    return NextResponse.json(
+      {
+        businesses: enriched,
+        deletedBusinesses,
+        analytics: {
+          totalUsers: platformTotalUsers,
+          totalBusinesses: (businesses || []).length,
+          activeTenants: (businesses || []).filter((b: any) => b.is_active).length,
+        },
       },
-    });
+      {
+        headers: {
+          "Cache-Control": "private, no-store, max-age=0",
+        },
+      }
+    );
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || "Internal server error" }, { status: 500 });
   }
@@ -871,7 +857,15 @@ export async function PATCH(request: Request) {
       ...clientMeta,
     });
 
-    return NextResponse.json({ ok: true, business: data });
+    const sanitizedPatchBiz = data
+      ? {
+          ...data,
+          enabled_modules: sanitizeEnabledModulesForControlPlane(data.enabled_modules)
+            .sanitizedModules,
+        }
+      : data;
+
+    return NextResponse.json({ ok: true, business: sanitizedPatchBiz });
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || "Internal server error" }, { status: 500 });
   }
@@ -888,9 +882,17 @@ export async function DELETE(request: Request) {
       return auth.errorResponse;
     }
 
-    const { supa, user: caller } = auth;
+    const { supa, user: caller, accessToken } = auth;
+
+    if (!checkRateLimit(`sa_delete_tenant:${caller.id}`, 3, 15 * 60_000)) {
+      return NextResponse.json(
+        { error: "Too many store deletion attempts. Please wait 15 minutes." },
+        { status: 429 }
+      );
+    }
+
     const body = await request.json().catch(() => ({}));
-    const { businessId } = body;
+    const { businessId, confirmName, totpCode } = body;
 
     if (!businessId) {
       return NextResponse.json({ error: "businessId is required" }, { status: 400 });
@@ -907,7 +909,7 @@ export async function DELETE(request: Request) {
       );
     }
 
-    // 1. Fetch business details for audit logging
+    // 1. Fetch business details for audit logging and name confirmation
     const { data: targetBiz, error: findErr } = await supa
       .from("businesses")
       .select("id, name, slug, plan_type, enabled_modules")
@@ -916,6 +918,48 @@ export async function DELETE(request: Request) {
 
     if (findErr || !targetBiz) {
       return NextResponse.json({ error: "Business not found." }, { status: 404 });
+    }
+
+    // Server-side store-name confirmation check
+    if (
+      typeof confirmName !== "string" ||
+      confirmName.trim().toLowerCase() !== String(targetBiz.name || "").trim().toLowerCase()
+    ) {
+      return NextResponse.json(
+        { error: `Please type "${targetBiz.name}" exactly to confirm permanent deletion.` },
+        { status: 400 }
+      );
+    }
+
+    // Mandatory live 6-digit TOTP Authenticator step-up before wiping 30 tenant tables
+    const totpCheck = await verifySuperAdminLiveTotp({
+      userId: caller.id,
+      sessionJwt: accessToken,
+      totpCode: String(totpCode || ""),
+    });
+    if (!totpCheck.ok) {
+      const { logAuditEvent, extractClientMetadata } = await import("@/lib/services/auditLogger");
+      const clientMeta = extractClientMetadata(request);
+      await logAuditEvent({
+        businessId,
+        actorId: caller.id,
+        actorEmail: caller.email,
+        action: "SUPER_ADMIN_MFA_FAILED",
+        targetType: "business_delete_mfa",
+        targetId: businessId,
+        details: {
+          businessName: targetBiz.name,
+          reason: totpCheck.error || "Invalid step-up 2FA code",
+        },
+        ...clientMeta,
+      });
+      return NextResponse.json(
+        {
+          error: totpCheck.error || "Valid 6-digit 2FA Authenticator code is required to delete a store.",
+          code: "STEP_UP_MFA_REQUIRED",
+        },
+        { status: 403 }
+      );
     }
 
     // 2. Fetch all user profile IDs belonging to this business

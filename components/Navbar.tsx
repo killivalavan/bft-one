@@ -10,7 +10,7 @@ import { useUnreadNotificationsCount } from "@/lib/hooks/useUnreadNotificationsC
 import { resolveCanonicalHostname } from "@/lib/tenant/hostnameResolver";
 import { cn } from "@/lib/utils/cn";
 import {
-  Home, CalendarCheck2, CalendarDays, Coffee, Shield, KeyRound,
+  Home, CalendarCheck2, CalendarDays, Coffee, Shield, ShieldCheck, Lock, KeyRound,
   User, LogOut, ChevronDown, Bell, Wallet, TrendingUp, Globe, Sparkles, Store, LifeBuoy, Bug, FileText, Boxes, Banknote, PanelLeftOpen, Menu, Megaphone
 } from "lucide-react";
 import RaiseIssueModal from "@/components/support/RaiseIssueModal";
@@ -47,7 +47,10 @@ export default function Navbar({
 
   function getTargetLoginUrl(): string {
     if (typeof window === "undefined") return "/login";
-    if (pathname.startsWith("/super-admin")) return "/super-admin/login";
+    const resolved = resolveCanonicalHostname(window.location.host);
+    if (resolved?.kind === "platform_admin" || pathname.startsWith("/super-admin")) {
+      return "/super-admin-login";
+    }
     return "/login";
   }
 
@@ -95,13 +98,23 @@ export default function Navbar({
     flags?.isAdmin ||
     flags?.isSuperAdmin ||
     pathname.startsWith("/admin") ||
-    pathname.startsWith("/super-admin") ||
-    (userEmail && userEmail.toLowerCase().includes("admin")) ||
-    (user && user.email && user.email.toLowerCase().includes("admin"))
+    pathname.startsWith("/super-admin")
   );
 
-  const displayName = isAdmin ? "Admin" : (userEmail ? userEmail.split("@")[0] : null);
-  const initial = isAdmin ? "A" : (displayName ? displayName[0].toUpperCase() : "?");
+  const displayName = isSuperAdminView
+    ? userEmail || "support@countercub.com"
+    : isAdmin
+      ? "Admin"
+      : userEmail
+        ? userEmail.split("@")[0]
+        : null;
+  const initial = isSuperAdminView
+    ? "S"
+    : isAdmin
+      ? "A"
+      : displayName
+        ? displayName[0].toUpperCase()
+        : "?";
 
   // Standard Desktop / Mobile Navigation Links
   const allLinks = isSuperAdminView
@@ -151,11 +164,15 @@ export default function Navbar({
       <nav className={cn(
         "sticky top-0 z-50 transition-all duration-300 backdrop-blur-xl",
         isSuperAdminView
-          ? "bg-slate-950/90 border-b border-slate-800/80 text-white shadow-lg shadow-black/20"
+          ? "bg-[#0B132B]/95 border-b border-slate-800 text-white shadow-sm"
           : "bg-white/95 border-b border-slate-200/80 text-slate-900 shadow-xs"
       )}>
         <div className={cn("px-3 sm:px-6 lg:px-8", flags?.isAdmin && !isSuperAdminView ? "w-full" : "max-w-[1600px] mx-auto")}>
-          <div className={cn("flex items-center h-[68px] sm:h-20", isFocusMode ? "justify-center" : "justify-between")}>
+          <div className={cn(
+            "flex items-center",
+            isSuperAdminView ? "h-14" : "h-[68px] sm:h-20",
+            isFocusMode ? "justify-center" : "justify-between"
+          )}>
 
             {/* Left: Brand Identity & Connected Store Pill */}
             {!isFocusMode && (
@@ -204,11 +221,11 @@ export default function Navbar({
                     href={isSuperAdminView ? "/super-admin" : "/"}
                     className="flex items-center gap-2 group shrink-0"
                   >
-                    <CounterCubMark size={18} className={isSuperAdminView ? "hidden md:block text-[#3B82F6]" : "hidden md:block text-[#2563EB]"} />
+                    <CounterCubMark size={18} className={isSuperAdminView ? "text-[#3B82F6] shrink-0" : "hidden md:block text-[#2563EB]"} />
                     <div className="flex flex-col justify-center min-w-0">
                       <span className="font-extrabold text-lg sm:text-xl tracking-tight leading-none">
                         {isSuperAdminView ? (
-                          <span className="text-white group-hover:text-blue-400">Counter<span className="text-[#2563EB]">Cub</span></span>
+                          <span className="text-white group-hover:text-blue-400">Counter<span className="text-[#3B82F6]">Cub</span></span>
                         ) : (
                           <span>
                             <span className="text-[#0F172A]">Counter</span>
@@ -217,13 +234,8 @@ export default function Navbar({
                         )}
                       </span>
 
-                      {/* Mobile: Connected Store Pill Badge underneath CounterCub */}
-                      {isSuperAdminView ? (
-                        <div className="sm:hidden mt-1 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-blue-950 text-blue-300 border border-blue-800 shadow-2xs max-w-[190px] truncate">
-                          <Globe size={11} className="text-blue-400 animate-spin-slow shrink-0" />
-                          <span className="truncate">Super Admin Hub</span>
-                        </div>
-                      ) : business?.name ? (
+                      {/* Mobile: Connected Store Pill Badge underneath CounterCub (hidden on Super Admin to keep single-row h-14 header crisp) */}
+                      {!isSuperAdminView && business?.name ? (
                         <div className="sm:hidden mt-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-[#EFF6FF] text-[#1E40AF] border border-[#BFDBFE] shadow-2xs max-w-[190px] xs:max-w-[240px]">
                           <span className="w-1.5 h-1.5 rounded-full bg-[#2563EB] animate-pulse shrink-0" />
                           <Store size={11} className="text-[#2563EB] shrink-0" />
@@ -287,28 +299,46 @@ export default function Navbar({
             <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
               {!isFocusMode && (
                 <>
-                  {/* Notification Bell (Only for store / cafe mode, hidden for B2B Supply) */}
-                  {!pathname?.startsWith("/b2b") && !pathname?.startsWith("/baker") && (
-                    <Link
-                      href="/notifications"
-                      className={cn(
-                        "relative p-2 rounded-lg border transition-all",
-                        isSuperAdminView
-                          ? "text-slate-300 hover:text-white hover:bg-slate-800 border-slate-800"
-                          : "text-[#64748B] hover:text-[#0F172A] hover:bg-slate-100 border-[#E2E8F0]"
-                      )}
-                      title={unreadCount > 0 ? `${unreadCount} unread notification${unreadCount === 1 ? "" : "s"}` : "Notifications"}
-                      aria-label={unreadCount > 0 ? `${unreadCount} unread notifications` : "Notifications"}
-                    >
-                      <Bell size={18} />
-                      {unreadCount > 0 ? (
-                        <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-rose-600 text-white text-[10px] font-black rounded-full flex items-center justify-center ring-2 ring-white shadow-xs animate-in zoom-in-75">
-                          {unreadCount > 9 ? "9+" : unreadCount}
-                        </span>
-                      ) : (
-                        <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 bg-slate-300 rounded-full" />
-                      )}
-                    </Link>
+                  {/* Super Admin AAL2 Posture Badge & Quick Session Lock */}
+                  {isSuperAdminView ? (
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold"
+                        title="Authenticated with 2FA Authenticator Assurance Level 2"
+                      >
+                        <ShieldCheck size={13} className="text-emerald-400 shrink-0" />
+                        <span>2FA · AAL2</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="h-9 w-9 sm:w-auto sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+                        title="Immediately lock Super Admin session"
+                        aria-label="Lock session"
+                      >
+                        <Lock size={14} className="text-amber-400 shrink-0" />
+                        <span className="hidden sm:inline">Lock</span>
+                      </button>
+                    </div>
+                  ) : (
+                    /* Notification Bell (Only for store / cafe mode, hidden for B2B Supply) */
+                    !pathname?.startsWith("/b2b") && !pathname?.startsWith("/baker") && (
+                      <Link
+                        href="/notifications"
+                        className="relative p-2 rounded-lg border transition-all text-[#64748B] hover:text-[#0F172A] hover:bg-slate-100 border-[#E2E8F0]"
+                        title={unreadCount > 0 ? `${unreadCount} unread notification${unreadCount === 1 ? "" : "s"}` : "Notifications"}
+                        aria-label={unreadCount > 0 ? `${unreadCount} unread notifications` : "Notifications"}
+                      >
+                        <Bell size={18} />
+                        {unreadCount > 0 ? (
+                          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-rose-600 text-white text-[10px] font-black rounded-full flex items-center justify-center ring-2 ring-white shadow-xs animate-in zoom-in-75">
+                            {unreadCount > 9 ? "9+" : unreadCount}
+                          </span>
+                        ) : (
+                          <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 bg-slate-300 rounded-full" />
+                        )}
+                      </Link>
+                    )
                   )}
 
                   {/* Support & Issues Hub strictly for Client Store Admins */}
@@ -331,31 +361,47 @@ export default function Navbar({
                       aria-label="User account menu"
                       aria-expanded={menuOpen}
                       className={cn(
-                        "flex items-center gap-2 p-1.5 sm:pl-3 rounded-lg border transition-all focus:outline-none focus:ring-2",
+                        "flex items-center gap-1.5 sm:gap-2 rounded-lg border transition-all focus:outline-none focus:ring-2",
                         isSuperAdminView
-                          ? "border-slate-700 bg-slate-800/80 hover:bg-slate-800 focus:ring-blue-500/20"
-                          : "border-[#E2E8F0] bg-white hover:bg-slate-50 focus:ring-[#2563EB]/20"
+                          ? "h-9 px-1.5 sm:pl-3 sm:pr-2 border-slate-700 bg-slate-800/80 hover:bg-slate-800 focus:ring-blue-500/20"
+                          : "p-1.5 sm:pl-3 border-[#E2E8F0] bg-white hover:bg-slate-50 focus:ring-[#2563EB]/20"
                       )}
                     >
                       <span className={cn(
-                        "text-xs font-bold leading-tight max-w-[120px] truncate hidden sm:block capitalize",
-                        isSuperAdminView ? "text-white" : "text-[#0F172A]"
+                        "text-xs font-bold leading-tight truncate hidden sm:block",
+                        isSuperAdminView
+                          ? "text-white max-w-[190px] font-mono font-semibold"
+                          : "text-[#0F172A] max-w-[120px] capitalize"
                       )}>
                         {displayName || "Guest"}
                       </span>
 
-                      <div className="w-8 h-8 rounded-lg bg-[#2563EB] text-white flex items-center justify-center text-xs font-extrabold shadow-xs">
+                      <div className={cn(
+                        "rounded-md bg-[#2563EB] text-white flex items-center justify-center text-xs font-extrabold shadow-xs shrink-0",
+                        isSuperAdminView ? "w-6 h-6 sm:w-7 sm:h-7" : "w-8 h-8 rounded-lg"
+                      )}>
                         {initial}
                       </div>
-                      <ChevronDown size={14} className="text-[#64748B] mr-1" />
+                      <ChevronDown size={14} className={isSuperAdminView ? "text-slate-400 shrink-0" : "text-[#64748B] mr-1"} />
                     </button>
 
                     {/* Dropdown Menu */}
                     {menuOpen && (
                       <div className="absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-lg border border-[#E2E8F0] p-1.5 animate-in fade-in zoom-in-95 duration-150 origin-top-right z-50">
                         <div className="px-3.5 py-3 border-b border-slate-100">
-                          <p className="text-sm font-bold text-[#0F172A] capitalize">{displayName}</p>
-                          <p className="text-xs text-[#64748B] truncate">{userEmail}</p>
+                          <p className={cn(
+                            "text-sm font-bold text-[#0F172A] truncate",
+                            !isSuperAdminView && "capitalize"
+                          )}>
+                            {isSuperAdminView ? "Platform Owner" : displayName}
+                          </p>
+                          <p className="text-xs text-[#64748B] truncate font-mono">{userEmail}</p>
+                          {flags?.isSuperAdmin && (
+                            <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-bold">
+                              <Lock size={10} className="shrink-0" />
+                              <span>Locked Email Identity</span>
+                            </div>
+                          )}
 
                           {business?.name && !flags?.isSuperAdmin && (
                             <div className="mt-2 flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#EFF6FF] text-[#1E40AF] border border-[#BFDBFE] text-xs font-semibold">
@@ -455,8 +501,8 @@ export default function Navbar({
       {/* Raise Issue / Support Ticket Modal */}
       <RaiseIssueModal isOpen={issueModalOpen} onClose={() => setIssueModalOpen(false)} />
 
-      {/* Modern Mobile Bottom Navigation Bar - Only for staff or super admin */}
-      {!isFocusMode && (!flags?.isAdmin || isSuperAdminView) && (
+      {/* Modern Mobile Bottom Navigation Bar - Only for regular staff (hidden on Super Admin single-page hub) */}
+      {!isFocusMode && !flags?.isAdmin && !isSuperAdminView && (
         <div className={cn(
           "md:hidden fixed bottom-0 left-0 right-0 z-50 backdrop-blur-xl border-t shadow-md pb-[env(safe-area-inset-bottom)]",
           isSuperAdminView

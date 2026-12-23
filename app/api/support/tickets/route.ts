@@ -1,17 +1,19 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
+import { resolveRequestHostname } from "@/lib/tenant/hostnameResolver";
 import { logAuditEvent, extractClientMetadata } from "@/lib/services/auditLogger";
 import { notifySupportTicketResolved } from "@/lib/email/supportNotificationService";
 
 export const dynamic = "force-dynamic";
 
-// GET: Fetch support tickets (Super Admin gets all with business details; Store Admin gets their own)
+// GET: Fetch support tickets (Super Admin on app.* gets all with AAL2; Store Admin on <slug>.* gets their own)
 export async function GET(request: Request) {
   try {
-    let auth = await authenticateRequest(request, { requireSuperAdmin: true });
-    if ("errorResponse" in auth) {
-      auth = await authenticateRequest(request, { requireAdmin: true });
-    }
+    const hostRes = resolveRequestHostname(request);
+    const auth =
+      hostRes.kind === "platform_admin"
+        ? await authenticateRequest(request, { requireSuperAdmin: true })
+        : await authenticateRequest(request, { requireAdmin: true });
     if ("errorResponse" in auth) {
       return auth.errorResponse;
     }
@@ -148,13 +150,14 @@ export async function POST(request: Request) {
   }
 }
 
-// PATCH: Update ticket status or resolution notes (Super Admin or Store Admin)
+// PATCH: Update ticket status or resolution notes (Super Admin on app.* with AAL2, or Store Admin on own workspace)
 export async function PATCH(request: Request) {
   try {
-    let auth = await authenticateRequest(request, { requireSuperAdmin: true });
-    if ("errorResponse" in auth) {
-      auth = await authenticateRequest(request, { requireAdmin: true });
-    }
+    const hostRes = resolveRequestHostname(request);
+    const auth =
+      hostRes.kind === "platform_admin"
+        ? await authenticateRequest(request, { requireSuperAdmin: true })
+        : await authenticateRequest(request, { requireAdmin: true });
     if ("errorResponse" in auth) {
       return auth.errorResponse;
     }

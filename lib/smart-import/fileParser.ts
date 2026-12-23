@@ -428,7 +428,8 @@ export function buildParsedSheet(
   fileId: string,
   fileName: string,
   sheetName: string,
-  grid: string[][]
+  grid: string[][],
+  explicitHeaderRowIndex1Based?: number
 ): ParsedSheet {
   const totalRawRows = grid.length;
   let emptyRowsSkipped = 0;
@@ -455,38 +456,54 @@ export function buildParsedSheet(
       rows: [],
       totalRawRows,
       emptyRowsSkipped,
+      rawGrid: grid,
     };
   }
 
-  // Score candidate header rows among the first 12 non-empty rows
   let bestCandidateIdx = 0;
-  let bestScore = -1;
-  const maxScan = Math.min(12, nonEmptyRows.length);
-
-  for (let i = 0; i < maxScan; i++) {
-    const cells = nonEmptyRows[i].cells;
-    const filledCells = cells.filter((c) => c && c.trim() !== "");
-    if (filledCells.length <= 1 && nonEmptyRows.length > 1) {
-      // Likely a title banner row like "SALES REPORT 2025"
-      continue;
+  if (
+    explicitHeaderRowIndex1Based !== undefined &&
+    explicitHeaderRowIndex1Based >= 1
+  ) {
+    const targetRawIdx = explicitHeaderRowIndex1Based - 1;
+    const foundIdx = nonEmptyRows.findIndex((r) => r.rawIndex === targetRawIdx);
+    if (foundIdx >= 0) {
+      bestCandidateIdx = foundIdx;
+    } else {
+      // Pick the closest non-empty row at or after targetRawIdx
+      const afterIdx = nonEmptyRows.findIndex((r) => r.rawIndex >= targetRawIdx);
+      bestCandidateIdx = afterIdx >= 0 ? afterIdx : 0;
     }
+  } else {
+    // Score candidate header rows among the first 12 non-empty rows
+    let bestScore = -1;
+    const maxScan = Math.min(12, nonEmptyRows.length);
 
-    let score = filledCells.length * 2;
-    for (const cell of filledCells) {
-      const lower = cell.toLowerCase().trim();
-      // Header cells are usually short text labels, not pure numbers
-      if (!/^-?\d+(\.\d+)?$/.test(lower) && lower.length <= 45) {
-        score += 3;
+    for (let i = 0; i < maxScan; i++) {
+      const cells = nonEmptyRows[i].cells;
+      const filledCells = cells.filter((c) => c && c.trim() !== "");
+      if (filledCells.length <= 1 && nonEmptyRows.length > 1) {
+        // Likely a title banner row like "SALES REPORT 2025"
+        continue;
       }
-      const tokens = lower.split(/[^a-z0-9]+/).filter(Boolean);
-      if (tokens.some((t) => HEADER_HINT_WORDS.has(t))) {
-        score += 6;
-      }
-    }
 
-    if (score > bestScore) {
-      bestScore = score;
-      bestCandidateIdx = i;
+      let score = filledCells.length * 2;
+      for (const cell of filledCells) {
+        const lower = cell.toLowerCase().trim();
+        // Header cells are usually short text labels, not pure numbers
+        if (!/^-?\d+(\.\d+)?$/.test(lower) && lower.length <= 45) {
+          score += 3;
+        }
+        const tokens = lower.split(/[^a-z0-9]+/).filter(Boolean);
+        if (tokens.some((t) => HEADER_HINT_WORDS.has(t))) {
+          score += 6;
+        }
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestCandidateIdx = i;
+      }
     }
   }
 
@@ -536,7 +553,25 @@ export function buildParsedSheet(
     rows,
     totalRawRows,
     emptyRowsSkipped,
+    rawGrid: grid,
   };
+}
+
+/**
+ * Rebuilds a ParsedSheet using a user-selected 1-based header row index.
+ */
+export function rebuildParsedSheetWithHeaderRow(
+  sheet: ParsedSheet,
+  headerRowIndex1Based: number
+): ParsedSheet {
+  if (!sheet.rawGrid || sheet.rawGrid.length === 0) return sheet;
+  return buildParsedSheet(
+    sheet.fileId,
+    sheet.fileName,
+    sheet.sheetName,
+    sheet.rawGrid,
+    headerRowIndex1Based
+  );
 }
 
 /**

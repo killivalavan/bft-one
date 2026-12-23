@@ -2,7 +2,7 @@
  * SeyalPro — Super Admin Server-Side Bootstrap Procedure
  * 
  * Usage:
- *   node scripts/bootstrap-super-admin.mjs --email="admin@seyalpro.com" --password="<STRONG_PASSWORD>"
+ *   node scripts/bootstrap-super-admin.mjs --email="support@countercub.com" --password="<STRONG_PASSWORD>"
  *
  * This script runs strictly in a trusted administrative/deployment environment.
  * It uses the Supabase service-role key to provision the initial Super Admin
@@ -63,17 +63,26 @@ for (const arg of args) {
   }
 }
 
+const SOLE_SUPER_ADMIN_EMAIL = "support@countercub.com";
+
 if (!email || !password) {
   console.log(`
-SeyalPro Super Admin Bootstrap CLI
+CounterCub Super Admin Bootstrap CLI
 ====================================
 Usage:
-  node scripts/bootstrap-super-admin.mjs --email="admin@seyalpro.com" --password="<STRONG_PASSWORD>"
+  node scripts/bootstrap-super-admin.mjs --email="support@countercub.com" --password="<STRONG_PASSWORD>"
 
 Requirements:
+  • Only support@countercub.com is permitted as Platform Super Admin.
   • Password must be at least 12 characters, with uppercase, lowercase, numbers, and symbols.
-  • Email must be a valid organizational address.
 `);
+  process.exit(1);
+}
+
+if (email !== SOLE_SUPER_ADMIN_EMAIL) {
+  console.error(
+    `❌ Security Lock: Only "${SOLE_SUPER_ADMIN_EMAIL}" is authorized as Platform Super Admin. Provisioning "${email}" is blocked.`
+  );
   process.exit(1);
 }
 

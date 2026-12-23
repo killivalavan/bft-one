@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useTenant } from "@/lib/context/TenantContext";
 import { useToast } from "@/components/ui/Toast";
+import { SmartImportTriggerButton } from "@/components/smart-import/SmartImportTriggerButton";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { cn } from "@/lib/utils/cn";
 import {
@@ -414,6 +415,12 @@ export default function BakerProductsPage() {
               <span>Go to Sales Entry</span>
               <ArrowRight size={13} className="shrink-0" />
             </Link>
+            <SmartImportTriggerButton
+              segment="products"
+              channel="b2b"
+              label="Import"
+              className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[10px] sm:text-xs"
+            />
             <button
               onClick={handleOpenAddModal}
               className="px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[10px] sm:text-xs font-extrabold bg-[#2563EB] hover:bg-blue-700 text-white transition-all shadow-xs flex items-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap shrink-0"

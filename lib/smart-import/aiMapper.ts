@@ -8,6 +8,7 @@ import {
   type SeyalProFieldDefinition,
   type SheetAnalysis,
   type SheetMappingConfig,
+  type SmartFallbackConfig,
 } from "./types.ts";
 
 const FORBIDDEN_TENANT_COLUMNS = new Set([
@@ -113,6 +114,50 @@ export function scoreColumnToField(
 }
 
 /**
+ * Returns true if a required field is satisfied by an active smart fallback rule.
+ */
+export function isFieldSatisfiedByFallback(
+  entityType: ImportEntityType,
+  fieldKey: string,
+  assignedCounts: Map<string, number>,
+  fallbacks?: SmartFallbackConfig
+): boolean {
+  if (!fallbacks) return false;
+  if (
+    (entityType === "invoices" || entityType === "returns") &&
+    fieldKey === "invoice_number" &&
+    fallbacks.autoGenerateInvoiceNo
+  ) {
+    return true;
+  }
+  if (
+    (entityType === "invoices" || entityType === "returns" || entityType === "payments") &&
+    fieldKey === "customer_name" &&
+    fallbacks.defaultWalkInCustomer
+  ) {
+    return true;
+  }
+  if (
+    entityType === "invoices" &&
+    fieldKey === "total_amount" &&
+    fallbacks.autoComputeTotalFromQtyRate &&
+    assignedCounts.has("quantity") &&
+    assignedCounts.has("unit_price")
+  ) {
+    return true;
+  }
+  if (
+    entityType === "expenses" &&
+    fieldKey === "name" &&
+    fallbacks.expenseFallbackNameFromCategory &&
+    (assignedCounts.has("category") || assignedCounts.has("notes"))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
  * Recomputes missing required fields and duplicate target field assignments after any mapping change.
  */
 export function recomputeMappingDiagnostics(
@@ -128,7 +173,12 @@ export function recomputeMappingDiagnostics(
   }
 
   const missingRequiredFields = fields
-    .filter((f) => f.required && !assignedCounts.has(f.key))
+    .filter(
+      (f) =>
+        f.required &&
+        !assignedCounts.has(f.key) &&
+        !isFieldSatisfiedByFallback(config.entityType, f.key, assignedCounts, config.fallbacks)
+    )
     .map((f) => f.label);
 
   const duplicateTargetFields = Array.from(assignedCounts.entries())

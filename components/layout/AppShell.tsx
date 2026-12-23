@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useSelectedLayoutSegment } from "next/navigation";
 import { useUser } from "@/lib/hooks/useUser";
@@ -19,8 +19,82 @@ import { supabaseClient } from "@/lib/supabaseClient";
 import { cn } from "@/lib/utils/cn";
 import { Menu, Bell, ShieldAlert, LogOut, Globe } from "lucide-react";
 import { SubscriptionExpiryBanner } from "@/components/admin/SubscriptionExpiryBanner";
+import { BrandSplash } from "@/components/ui/BrandSplash";
+
+// Module scope: survives client-side navigation, resets only on a full page load,
+// so the splash appears once per app open.
+let hasShownBootSplash = false;
+
+const SPLASH_EXCLUDED_PREFIXES = [
+  "/login",
+  "/site",
+  "/super-admin-login",
+  "/super-admin/login",
+  "/reset-password",
+  "/set-password",
+  "/auth",
+  "/tenant-not-found",
+  "/email-preferences",
+];
+const SPLASH_MIN_MS = 1700; // let the paw walk + logo pop finish
+const SPLASH_FADE_MS = 350;
+const SPLASH_MAX_MS = 10000;
+
+/** Full-screen CounterCub splash on initial open, until auth + profile + tenant are resolved. */
+function BootSplash() {
+  const pathname = usePathname();
+  const selectedSegment = useSelectedLayoutSegment();
+  const { user, loading: userLoading } = useUser();
+  const { loading: profileLoading } = useProfile();
+  const { status } = useTenant();
+
+  const eligible =
+    selectedSegment !== "site" &&
+    !SPLASH_EXCLUDED_PREFIXES.some((p) => pathname?.startsWith(p));
+  const bootLoading = userLoading || (user ? profileLoading : false) || status === "resolving";
+
+  const [phase, setPhase] = useState<"show" | "leaving" | "done">(() =>
+    !hasShownBootSplash && eligible ? "show" : "done"
+  );
+  const [mountedAt] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (phase !== "show") return;
+    // Marketing host rewrites "/" to /site; never splash there.
+    const isMarketingHost =
+      resolveCanonicalHostname(window.location.host)?.kind === "marketing";
+    const elapsed = Date.now() - mountedAt;
+    const ready = !bootLoading || !eligible || isMarketingHost;
+    const wait = ready
+      ? isMarketingHost || !eligible
+        ? 0
+        : Math.max(0, SPLASH_MIN_MS - elapsed)
+      : Math.max(0, SPLASH_MAX_MS - elapsed); // safety cap if a request hangs
+    const t = setTimeout(() => setPhase("leaving"), wait);
+    return () => clearTimeout(t);
+  }, [phase, bootLoading, eligible, mountedAt]);
+
+  useEffect(() => {
+    if (phase !== "leaving") return;
+    hasShownBootSplash = true;
+    const t = setTimeout(() => setPhase("done"), SPLASH_FADE_MS);
+    return () => clearTimeout(t);
+  }, [phase]);
+
+  if (phase === "done") return null;
+  return <BrandSplash leaving={phase === "leaving"} />;
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  return (
+    <>
+      <BootSplash />
+      <AppShellContent>{children}</AppShellContent>
+    </>
+  );
+}
+
+function AppShellContent({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const selectedSegment = useSelectedLayoutSegment();
   const { user, loading: userLoading } = useUser();
@@ -35,6 +109,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useTenant();
   const { unreadCount } = useUnreadNotificationsCount();
   const [endingImpersonation, setEndingImpersonation] = useState(false);
+  const exitingImpersonationRef = useRef(false);
   const [cachedModeLabel, setCachedModeLabel] = useState<string>("Business OS");
 
   useEffect(() => {
@@ -140,7 +215,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // On client workspace hosts (<slug>.countercub.com or <slug>.localhost):
   // If user is unauthenticated and not already on /login, immediately push to /login.
+  // Skip while exiting a support impersonation session so we redirect to the Super Admin dashboard instead.
   useEffect(() => {
+    if (endingImpersonation || exitingImpersonationRef.current) return;
     if (
       hostKind === "tenant_workspace" &&
       !userLoading &&
@@ -153,7 +230,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ) {
       window.location.href = "/login";
     }
-  }, [hostKind, user, userLoading, pathname]);
+  }, [hostKind, user, userLoading, pathname, endingImpersonation]);
 
   const isMarketingLanding =
     selectedSegment === "site" || hostKind === "marketing" || pathname === "/site";
@@ -193,31 +270,83 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const handleExitImpersonation = async () => {
     if (!impersonationSession) return;
+    exitingImpersonationRef.current = true;
     setEndingImpersonation(true);
+    try {
+      window.sessionStorage.setItem("cc_exiting_impersonation", "1");
+    } catch {}
+    let returnUrl = getPlatformAdminUrl("/");
     try {
       const {
         data: { session },
       } = await supabaseClient.auth.getSession();
       const token = session?.access_token;
+      const refreshToken = session?.refresh_token;
+
       await fetch(
         `/api/super-admin/impersonation?sessionId=${encodeURIComponent(
           impersonationSession.sessionId
         )}`,
         {
           method: "DELETE",
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          headers: {
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            "x-impersonation-session-id": impersonationSession.sessionId,
+          },
+          signal: AbortSignal.timeout(4000),
         }
-      );
-    } catch { }
-    try {
-      const { clearTenantClientState } = await import("@/lib/auth/clientLogout");
-      await clearTenantClientState();
-    } catch { }
-    try {
-      await supabaseClient.auth.signOut({ scope: "local" });
-    } catch { }
-    if (typeof window !== "undefined") {
-      window.location.href = getPlatformAdminUrl("/");
+      ).catch(() => {});
+
+      // Hand the fresh (rotated) AAL2 Super Admin session tokens back to app.* so the
+      // dashboard stays signed in instead of bouncing to /super-admin-login.
+      if (token && refreshToken) {
+        const returnPayload = JSON.stringify({
+          access_token: token,
+          refresh_token: refreshToken,
+        });
+        returnUrl = `${getPlatformAdminUrl("/")}#cc_support_handoff=${encodeURIComponent(
+          btoa(returnPayload)
+        )}`;
+      }
+
+      // Clear tenant-origin client state and remove Supabase auth tokens from THIS tenant
+      // subdomain's localStorage WITHOUT calling supabaseClient.auth.signOut({ scope: "local" }).
+      // GoTrue's signOut({ scope: "local" }) hits POST /auth/v1/logout?scope=local and revokes
+      // the session_id server-side, which would kill the Super Admin session on app.* too.
+      await Promise.race([
+        (async () => {
+          const { clearTenantClientState } = await import("@/lib/auth/clientLogout");
+          await clearTenantClientState();
+        })(),
+        new Promise((resolve) => setTimeout(resolve, 1500)),
+      ]).catch(() => {});
+
+      try {
+        if (typeof window !== "undefined" && window.localStorage) {
+          const sbKeys: string[] = [];
+          for (let i = 0; i < window.localStorage.length; i++) {
+            const k = window.localStorage.key(i);
+            if (k && (k.startsWith("sb-") || k.includes("supabase.auth"))) {
+              sbKeys.push(k);
+            }
+          }
+          for (const k of sbKeys) {
+            try {
+              window.localStorage.removeItem(k);
+            } catch {}
+          }
+        }
+      } catch {}
+
+      // Re-set after clearTenantClientState() clears sessionStorage so ProtectedLayout
+      // never redirects to /login before window.location.replace completes.
+      try {
+        window.sessionStorage.setItem("cc_exiting_impersonation", "1");
+      } catch {}
+    } finally {
+      if (typeof window !== "undefined") {
+        window.location.replace(returnUrl);
+      }
     }
   };
 
@@ -363,7 +492,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <strong className="underline">
             {impersonationSession.targetBusinessSlug || business?.slug}
           </strong>{" "}
-          • Reason: &ldquo;{impersonationSession.reason}&rdquo; • Expires{" "}
+          &bull; Reason: &ldquo;{impersonationSession.reason}&rdquo; &bull; Expires{" "}
           {new Date(impersonationSession.expiresAt).toLocaleTimeString([], {
             hour: "2-digit",
             minute: "2-digit",

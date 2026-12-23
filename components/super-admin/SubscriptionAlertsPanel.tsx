@@ -84,11 +84,24 @@ export function SubscriptionAlertsPanel() {
           }
         );
         setAlerts(d.alerts || []);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast({
+          title: "Subscription Alerts Failed",
+          description: err.error || `HTTP ${res.status}`,
+          variant: "error",
+        });
       }
+    } catch (err: any) {
+      toast({
+        title: "Network Error",
+        description: err?.message || "Could not load subscription alerts.",
+        variant: "error",
+      });
     } finally {
       setLoading(false);
     }
-  }, [authFetch]);
+  }, [authFetch, toast]);
 
   useEffect(() => {
     loadAlerts();

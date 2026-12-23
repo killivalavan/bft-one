@@ -29,6 +29,13 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
 
   useEffect(() => {
     if (isLoading) return;
+    if (
+      typeof window !== "undefined" &&
+      (window.location.hash.includes("cc_support_handoff=") ||
+        window.sessionStorage.getItem("cc_exiting_impersonation") === "1")
+    ) {
+      return;
+    }
 
     const hostKind =
       typeof window !== "undefined"

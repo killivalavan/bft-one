@@ -50,7 +50,7 @@ describe("Phase 5 Security & Rebranding Suite — CounterCub Brand, Public Websi
 
     const saLoginSrc = readRepoFile("app/super-admin/login/page.tsx");
     assert.match(saLoginSrc, /CounterCub Command Center/);
-    assert.match(saLoginSrc, /admin@countercub\.com/);
+    assert.match(saLoginSrc, /support@countercub\.com/);
     assert.doesNotMatch(saLoginSrc, /SeyalPro/);
   });
 
