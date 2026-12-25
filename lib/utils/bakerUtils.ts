@@ -137,23 +137,23 @@ export interface BakerCustomerStore {
 }
 
 /**
- * Default sample B2B customer shops for a bakery business.
- * Distinct from SeyalPro platform accounts.
+ * Legacy sample store IDs that were previously pre-populated on new accounts.
+ * Filtered out automatically so new accounts start completely clean.
  */
-export const DEFAULT_BAKER_SAMPLE_STORES: BakerCustomerStore[] = [
-  { id: "cust-chai", name: "Chai Galli Cafe", phone: "+91 91234 56789", address: "Thoraipakkam, Chennai" },
-  { id: "cust-corner", name: "The Corner Roast", phone: "+91 99887 76655", address: "Sholinganallur, Chennai" },
-];
+const LEGACY_SAMPLE_STORE_IDS = new Set(["cust-chai", "cust-corner"]);
+
+export const DEFAULT_BAKER_SAMPLE_STORES: BakerCustomerStore[] = [];
 
 /**
  * Validates baker customer store objects and ensures valid name and id.
- * Preserves user-linked stores (including BFT Navalur and other SeyalPro partners).
+ * Filters out legacy sample stores so new clients start with a clean slate.
  */
 export function sanitizeBakerStores(stores: any[]): BakerCustomerStore[] {
   if (!Array.isArray(stores)) return [];
   return stores.filter((s) => {
     if (!s || typeof s !== "object") return false;
     if (!s.id || !s.name || !String(s.name).trim()) return false;
+    if (LEGACY_SAMPLE_STORE_IDS.has(String(s.id))) return false;
     return true;
   });
 }
@@ -299,14 +299,7 @@ export function normalizeBakerProduct(p: any): BakerProduct {
   };
 }
 
-export const INITIAL_BAKER_PRODUCTS: BakerProduct[] = [
-  { id: "bp-1", name: "Choco Walnut Brownie", selling_price: 45, making_cost: 20, unit_profit: 25, profit_margin_pct: 55.6, unit: "Pcs", is_active: true },
-  { id: "bp-2", name: "Classic Tea Cake", selling_price: 30, making_cost: 12, unit_profit: 18, profit_margin_pct: 60.0, unit: "Pcs", is_active: true },
-  { id: "bp-3", name: "Rich Jam Cake", selling_price: 35, making_cost: 14, unit_profit: 21, profit_margin_pct: 60.0, unit: "Pcs", is_active: true },
-  { id: "bp-4", name: "Banana Walnut Bread", selling_price: 50, making_cost: 22, unit_profit: 28, profit_margin_pct: 56.0, unit: "Pcs", is_active: true },
-  { id: "bp-5", name: "Choco Chip Cookies (Box)", selling_price: 60, making_cost: 25, unit_profit: 35, profit_margin_pct: 58.3, unit: "Box", is_active: true },
-  { id: "bp-6", name: "Vanilla Cupcake", selling_price: 30, making_cost: 11, unit_profit: 19, profit_margin_pct: 63.3, unit: "Pcs", is_active: true },
-];
+export const INITIAL_BAKER_PRODUCTS: BakerProduct[] = [];
 
 export interface BakerExpense {
   id: string;

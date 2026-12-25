@@ -91,43 +91,9 @@ export type SavedInvoice = {
 
 const DEFAULT_UNITS = ["Unit", "Cups", "Pcs", "Kg", "Grams", "Boxes", "Litre", "Plate", "Sets"];
 
-const DEFAULT_INVOICE_CATALOG: { id: string; name: string; price: number }[] = [
-  { id: "c1", name: "Plain Tea", price: 13 },
-  { id: "c2", name: "Coffee", price: 18 },
-  { id: "c3", name: "Milk", price: 15 },
-  { id: "c4", name: "Black coffee", price: 10 },
-  { id: "c5", name: "Lemon tea", price: 15 },
-  { id: "c6", name: "Green tea bag", price: 7 },
-  { id: "c7", name: "BFT Plain (Small)", price: 10 },
-  { id: "c8", name: "Lemon", price: 3 },
-  { id: "c9", name: "B Sugar", price: 5 },
-  { id: "c10", name: "Special Dum Chai", price: 25 },
-  { id: "c11", name: "Masala Ginger Tea", price: 30 },
-];
+const DEFAULT_INVOICE_CATALOG: { id: string; name: string; price: number }[] = [];
 
-const INITIAL_DEFAULT_CUSTOMERS: SavedCustomer[] = [
-  {
-    id: "cust-1",
-    name: "Protechsoft Technologies Pvt Ltd",
-    address: "PACIFICA TECH PARK, Survey No.76, No.23, 2nd Floor, Block-1, Module No.2E, Core-3, Rajiv Gandhi Salai (OMR), Navalur, Chennai, Tamil Nadu, India - 600130",
-    phone: "+91 98765 43210",
-    gstin: "33AAAAA0000A1Z5",
-  },
-  {
-    id: "cust-2",
-    name: "TCS Siruseri Campus",
-    address: "SIPCOT IT Park, Siruseri, Chennai, Tamil Nadu - 603103",
-    phone: "+91 98400 12345",
-    gstin: "33AAACT1234F1Z8",
-  },
-  {
-    id: "cust-3",
-    name: "Cognizant Technology Solutions",
-    address: "DLF Cybercity, Manapakkam, Chennai, Tamil Nadu - 600089",
-    phone: "+91 98401 98765",
-    gstin: "33AAACC5678K1Z2",
-  }
-];
+const INITIAL_DEFAULT_CUSTOMERS: SavedCustomer[] = [];
 
 export default function InvoicesPage() {
   const { user, loading: userLoading } = useUser();
@@ -183,27 +149,19 @@ export default function InvoicesPage() {
   const [billedByGstin, setBilledByGstin] = useState("");
   const [isEditingBilledBy, setIsEditingBilledBy] = useState(false);
 
-  const [billedToName, setBilledToName] = useState("Protechsoft Technologies Pvt Ltd");
-  const [billedToAddress, setBilledToAddress] = useState("PACIFICA TECH PARK, Survey No.76, No.23, 2nd Floor, Block-1, Module No.2E, Core-3, Rajiv Gandhi Salai (OMR), Navalur, Chennai, Tamil Nadu, India - 600130");
-  const [billedToPhone, setBilledToPhone] = useState("+91 98765 43210");
-  const [billedToGstin, setBilledToGstin] = useState("33AAAAA0000A1Z5");
+  const [billedToName, setBilledToName] = useState("");
+  const [billedToAddress, setBilledToAddress] = useState("");
+  const [billedToPhone, setBilledToPhone] = useState("");
+  const [billedToGstin, setBilledToGstin] = useState("");
   const [isEditingBilledTo, setIsEditingBilledTo] = useState(false);
 
   // Logo & Signature
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
-  const [signatureUrl, setSignatureUrl] = useState("/default-signature.svg");
+  const [signatureUrl, setSignatureUrl] = useState("");
 
   // Items
   const [items, setItems] = useState<InvoiceRow[]>([
-    { id: "row-1", name: "Plain Tea", qty: 1920, unit: "Unit", rate: 13, amount: 24960 },
-    { id: "row-2", name: "Coffee", qty: 1250, unit: "Unit", rate: 18, amount: 22500 },
-    { id: "row-3", name: "Milk", qty: 458, unit: "Unit", rate: 15, amount: 6870 },
-    { id: "row-4", name: "Black coffee", qty: 245, unit: "Unit", rate: 10, amount: 2450 },
-    { id: "row-5", name: "Lemon tea", qty: 195, unit: "Unit", rate: 15, amount: 2925 },
-    { id: "row-6", name: "Green tea bag", qty: 100, unit: "Unit", rate: 7, amount: 700 },
-    { id: "row-7", name: "BFT Plain (Small)", qty: 1, unit: "Unit", rate: 10, amount: 10 },
-    { id: "row-8", name: "Lemon", qty: 14, unit: "Unit", rate: 3, amount: 42 },
-    { id: "row-9", name: "B Sugar", qty: 14, unit: "Unit", rate: 5, amount: 70 },
+    { id: "row-1", name: "", qty: 1, unit: "Unit", rate: 0, amount: 0 },
   ]);
 
   // Tax & Custom Adjustments (TDS, Discount, Custom text additions/deductions)
@@ -528,28 +486,34 @@ export default function InvoicesPage() {
     } catch {}
 
     // Push to authoritative Supabase cloud API only when online
+    const syncedOnlineIds = new Set<string>();
     if (typeof navigator === "undefined" || navigator.onLine) {
       try {
         const headers = await getAuthHeaders({ "Content-Type": "application/json" });
         for (const inv of updated) {
-          await fetch("/api/invoices", {
-            method: "POST",
-            headers,
-            body: JSON.stringify({
-              ...inv,
-              source: "corporate",
-              business_id: bizId,
-            }),
-          }).catch((err) => {
+          try {
+            const res = await fetch("/api/invoices", {
+              method: "POST",
+              headers,
+              body: JSON.stringify({
+                ...inv,
+                source: "corporate",
+                business_id: bizId,
+              }),
+            });
+            if (res.ok) {
+              syncedOnlineIds.add(inv.id);
+            }
+          } catch (err) {
             console.warn("Direct invoice cloud push warning:", err);
-          });
+          }
         }
       } catch (apiErr) {
         console.warn("Direct cloud persist failed, queued for background sync:", apiErr);
       }
     }
 
-    // Save to IndexedDB & queue sync mutations
+    // Save to IndexedDB & queue background sync only for invoices not yet synced online
     updated.forEach((inv) => {
       const dbInv: LocalInvoice = {
         id: inv.id,
@@ -580,38 +544,40 @@ export default function InvoicesPage() {
 
       putItem<LocalInvoice>(STORES.invoices, dbInv).catch(() => {});
 
-      enqueueSyncOperation({
-        businessId: bizId,
-        tableName: "invoices",
-        action: "INSERT",
-        payload: {
-          id: dbInv.id,
-          business_id: dbInv.business_id,
-          invoice_number: dbInv.invoice_number,
-          title: dbInv.title,
-          invoice_date: dbInv.invoice_date,
-          due_date: dbInv.due_date,
-          customer_name: dbInv.customer_name,
-          customer_phone: dbInv.customer_phone,
-          customer_address: dbInv.customer_address,
-          customer_gstin: dbInv.customer_gstin,
-          items: dbInv.items,
-          subtotal_cents: dbInv.subtotal_cents,
-          tax_rate: dbInv.tax_rate,
-          tax_cents: dbInv.tax_cents,
-          tds_cents: dbInv.tds_cents,
-          discount_cents: dbInv.discount_cents,
-          additional_cents: dbInv.additional_cents,
-          total_cents: dbInv.total_cents,
-          status: dbInv.status,
-          payment_mode: dbInv.payment_mode,
-          notes: dbInv.notes,
-          bank_details: dbInv.bank_details,
-          upi_details: dbInv.upi_details,
-          created_at: dbInv.created_at,
-        },
-        customId: dbInv.id,
-      }).catch(() => {});
+      if (!syncedOnlineIds.has(inv.id)) {
+        enqueueSyncOperation({
+          businessId: bizId,
+          tableName: "invoices",
+          action: "INSERT",
+          payload: {
+            id: dbInv.id,
+            business_id: dbInv.business_id,
+            invoice_number: dbInv.invoice_number,
+            title: dbInv.title,
+            invoice_date: dbInv.invoice_date,
+            due_date: dbInv.due_date,
+            customer_name: dbInv.customer_name,
+            customer_phone: dbInv.customer_phone,
+            customer_address: dbInv.customer_address,
+            customer_gstin: dbInv.customer_gstin,
+            items: dbInv.items,
+            subtotal_cents: dbInv.subtotal_cents,
+            tax_rate: dbInv.tax_rate,
+            tax_cents: dbInv.tax_cents,
+            tds_cents: dbInv.tds_cents,
+            discount_cents: dbInv.discount_cents,
+            additional_cents: dbInv.additional_cents,
+            total_cents: dbInv.total_cents,
+            status: dbInv.status,
+            payment_mode: dbInv.payment_mode,
+            notes: dbInv.notes,
+            bank_details: dbInv.bank_details,
+            upi_details: dbInv.upi_details,
+            created_at: dbInv.created_at,
+          },
+          customId: dbInv.id,
+        }).catch(() => {});
+      }
     });
   }
 

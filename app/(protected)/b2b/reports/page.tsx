@@ -37,7 +37,7 @@ export default function BakerReportsPage() {
 
   const [invoices, setInvoices] = useState<any[]>([]);
   const [expenses, setExpenses] = useState<any[]>([]);
-  const [products, setProducts] = useState<BakerProduct[]>(INITIAL_BAKER_PRODUCTS);
+  const [products, setProducts] = useState<BakerProduct[]>([]);
 
   // Period Filters: "month" | "year" | "all"
   const [periodMode, setPeriodMode] = useState<"month" | "year" | "all">("month");

@@ -38,6 +38,8 @@ type Profile = {
   next_increment_date?: string | null;
   increment_policy_note?: string | null;
   blood_group?: string | null;
+  status?: string | null;
+  suspended_at?: string | null;
 };
 
 export default function UsersAndRolesPage() {
@@ -65,12 +67,29 @@ export default function UsersAndRolesPage() {
     // Fetch profiles scoped to business
     let profileQuery = supabaseClient
       .from("profiles")
-      .select("id,email,first_name,last_name,full_name,aadhaar_number,is_admin,is_stock_manager,in_time,base_salary_cents,fixed_allowance_cents,per_day_salary_cents,age,dob,contact_number,emergency_contact_number,employee_id,designation,department,date_of_joining,joining_salary_cents,increment_amount_cents,increment_frequency_months,next_increment_date,increment_policy_note,blood_group")
+      .select("id,email,first_name,last_name,full_name,aadhaar_number,is_admin,is_stock_manager,in_time,base_salary_cents,fixed_allowance_cents,per_day_salary_cents,age,dob,contact_number,emergency_contact_number,employee_id,designation,department,date_of_joining,joining_salary_cents,increment_amount_cents,increment_frequency_months,next_increment_date,increment_policy_note,blood_group,status,suspended_at")
       .order("email");
     if (bizId) {
       profileQuery = profileQuery.eq("business_id", bizId);
     }
     let { data: us, error } = await profileQuery;
+
+    if (
+      error &&
+      (error.message?.toLowerCase().includes("status") ||
+        error.message?.toLowerCase().includes("suspended_at"))
+    ) {
+      let withoutStatusQuery = supabaseClient
+        .from("profiles")
+        .select("id,email,first_name,last_name,full_name,aadhaar_number,is_admin,is_stock_manager,in_time,base_salary_cents,fixed_allowance_cents,per_day_salary_cents,age,dob,contact_number,emergency_contact_number,employee_id,designation,department,date_of_joining,joining_salary_cents,increment_amount_cents,increment_frequency_months,next_increment_date,increment_policy_note,blood_group")
+        .order("email");
+      if (bizId) {
+        withoutStatusQuery = withoutStatusQuery.eq("business_id", bizId);
+      }
+      const resNoStatus = await withoutStatusQuery;
+      us = resNoStatus.data as any;
+      error = resNoStatus.error;
+    }
 
     if (error) {
       console.warn("Full fetch failed (missing columns in profiles table), using safe fallback...", error);
@@ -120,6 +139,8 @@ export default function UsersAndRolesPage() {
 
     allUsers.forEach((user: any) => {
       if (user.is_admin || user.email?.toLowerCase().includes('admin')) return;
+      const acctStatus = String(user.status || "active").toLowerCase();
+      if (acctStatus === "suspended" || acctStatus === "disabled") return;
       salaryTotals.set(user.id, {
         base: Number(user.base_salary_cents || 0),
         allowance: Number(user.fixed_allowance_cents || 0),
@@ -249,34 +270,70 @@ export default function UsersAndRolesPage() {
   }
 
   async function removeUser(userId: string) {
-    setConfirmState({
-      open: true,
-      title: "Remove User?",
-      desc: "This will permanently remove the user from the system. This action cannot be undone.",
-      action: async () => {
-        try {
-          const { data: { session } } = await supabaseClient.auth.getSession();
-          const token = session?.access_token;
-          const res = await fetch("/api/admin-users", {
-            method: "DELETE",
-            headers: {
-              "Content-Type": "application/json",
-              ...(token ? { Authorization: `Bearer ${token}` } : {})
-            },
-            body: JSON.stringify({ userId })
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) { 
-            toast({ title: "Failed to remove user", description: data?.error || "Unknown error", variant: "error" });
-            return; 
-          }
-          await load();
-          toast({ title: "User removed", variant: "success" });
-        } catch (e: any) {
-          toast({ title: "Failed to remove user", description: e?.message || "Unknown error", variant: "error" });
-        }
+    try {
+      const { data: { session } } = await supabaseClient.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch("/api/admin-users", {
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ userId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast({ title: "Failed to delete user", description: data?.error || "Unknown error", variant: "error" });
+        return;
       }
-    });
+      await load();
+      toast({
+        title: "User permanently deleted",
+        description: "Account and associated staff records have been removed.",
+        variant: "success",
+      });
+    } catch (e: any) {
+      toast({ title: "Failed to delete user", description: e?.message || "Unknown error", variant: "error" });
+    }
+  }
+
+  async function toggleSuspendUser(userId: string, currentlySuspended: boolean) {
+    const nextStatus = currentlySuspended ? "active" : "suspended";
+    try {
+      const { data: { session } } = await supabaseClient.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch("/api/admin-users", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ userId, status: nextStatus }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast({
+          title: currentlySuspended ? "Failed to reactivate user" : "Failed to suspend user",
+          description: data?.error || "Unknown error",
+          variant: "error",
+        });
+        return;
+      }
+      await load();
+      toast({
+        title: currentlySuspended ? "User access restored" : "User suspended",
+        description: currentlySuspended
+          ? "This team member can now sign in to the portal again."
+          : "Portal access is restricted while all historical data remains preserved.",
+        variant: "success",
+      });
+    } catch (e: any) {
+      toast({
+        title: currentlySuspended ? "Failed to reactivate user" : "Failed to suspend user",
+        description: e?.message || "Unknown error",
+        variant: "error",
+      });
+    }
   }
 
   async function toggleStockManager(userId: string, current: boolean) {
@@ -553,6 +610,7 @@ export default function UsersAndRolesPage() {
               users={users}
               onAddUser={createUser}
               onRemoveUser={removeUser}
+              onToggleSuspendUser={toggleSuspendUser}
               onUpdatePass={updatePasswordFor}
               onToggleStockManager={toggleStockManager}
               onUpdateFullProfile={updateFullProfile}

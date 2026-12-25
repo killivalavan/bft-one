@@ -1,4 +1,4 @@
-import { BakerCustomerStore, DEFAULT_BAKER_SAMPLE_STORES, sanitizeBakerStores } from "@/lib/utils/bakerUtils";
+import { BakerCustomerStore, sanitizeBakerStores } from "@/lib/utils/bakerUtils";
 import { getAuthHeaders } from "@/lib/auth/clientAuth";
 
 export const B2B_CUSTOMERS_UPDATED_EVENT = "bftone_customers_updated";
@@ -11,8 +11,6 @@ export async function fetchB2BClients(bizId: string): Promise<BakerCustomerStore
   if (!bizId || bizId === "default") {
     return [];
   }
-
-  const isDemo = bizId === "e99fb445-d15e-4208-a8e6-0108ffdbe32a";
 
   // 1. Read existing local storage cache
   let localList: BakerCustomerStore[] = [];
@@ -40,23 +38,16 @@ export async function fetchB2BClients(bizId: string): Promise<BakerCustomerStore
 
       // If server is empty but user had local clients, auto-sync them to the server
       if (localList.length > 0) {
-        // Exclude sample stores from being forced if user only had sample stores
-        const isOnlySamples =
-          localList.length === DEFAULT_BAKER_SAMPLE_STORES.length &&
-          localList.every((s) => DEFAULT_BAKER_SAMPLE_STORES.some((d) => d.id === s.id));
-
-        if (!isOnlySamples) {
-          // Push local custom clients to server in background
-          fetch(`/api/b2b/clients`, {
-            method: "POST",
-            headers,
-            body: JSON.stringify({
-              business_id: bizId,
-              action: "sync",
-              clients: localList,
-            }),
-          }).catch(() => {});
-        }
+        // Push local custom clients to server in background
+        fetch(`/api/b2b/clients`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            business_id: bizId,
+            action: "sync",
+            clients: localList,
+          }),
+        }).catch(() => {});
         return localList;
       }
     }
@@ -64,9 +55,8 @@ export async function fetchB2BClients(bizId: string): Promise<BakerCustomerStore
     console.warn("fetchB2BClients error, using local fallback:", err);
   }
 
-  // Fallback to local, or sample only if it's the demo baker
-  if (localList.length > 0) return localList;
-  return isDemo ? DEFAULT_BAKER_SAMPLE_STORES : [];
+  // Fallback to local cache, or empty array for fresh accounts
+  return localList;
 }
 
 /**

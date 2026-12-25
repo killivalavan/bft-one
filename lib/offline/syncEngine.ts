@@ -607,8 +607,37 @@ async function executeCloudMutation(
       break;
     }
 
+    case "invoices": {
+      const headers = await getAuthHeaders();
+      if (action === "DELETE") {
+        const res = await fetch(
+          `/api/invoices?id=${encodeURIComponent(String(payload?.id || ""))}&business_id=${encodeURIComponent(activeTenantId)}`,
+          { method: "DELETE", headers }
+        );
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          throw new Error(errJson.error || "Invoice delete sync failed");
+        }
+      } else {
+        const res = await fetch("/api/invoices", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            ...payload,
+            source: payload?.source || "corporate",
+            business_id: activeTenantId,
+          }),
+        });
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          throw new Error(errJson.error || "Invoice sync failed");
+        }
+      }
+      break;
+    }
+
     default: {
-      // Unified handler for daily_expenses, monthly_expenses, invoices, timesheets, leaves,
+      // Unified handler for daily_expenses, monthly_expenses, timesheets, leaves,
       // external_contacts/customers, suppliers, inventory_items, purchase_orders, etc.
       const targetTable = table_name === "customers" ? "external_contacts" : table_name;
       if (action === "INSERT" || action === "UPDATE") {

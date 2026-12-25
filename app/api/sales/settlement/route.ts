@@ -129,16 +129,39 @@ export async function POST(req: Request) {
         daily_expense_cents: dailyExpenseCents,
         total_cash_cents: totalCashCents,
         cash_submitted_by: caller.id,
-        denominations: body.denominations ?? existing?.denominations ?? null,
-        notes: body.notes !== undefined ? body.notes : existing?.notes ?? null,
-        updated_at: new Date().toISOString(),
+        ...(existing ? { updated_at: new Date().toISOString() } : {}),
       };
+      if (body.denominations !== undefined) {
+        payload.denominations = body.denominations;
+      }
+      if (body.notes !== undefined) {
+        payload.notes = body.notes;
+      }
 
-      const op = existing
-        ? adminSupa.from("daily_sales").update(payload).eq("id", existing.id)
-        : adminSupa.from("daily_sales").insert(payload);
+      let { error: saveErr } = existing
+        ? await adminSupa.from("daily_sales").update(payload).eq("id", existing.id)
+        : await adminSupa.from("daily_sales").insert(payload);
 
-      const { error: saveErr } = await op;
+      if (
+        saveErr &&
+        (saveErr.message?.includes("drawer_cash_cents") ||
+          saveErr.message?.includes("daily_expense_cents") ||
+          saveErr.message?.includes("denominations") ||
+          saveErr.message?.includes("notes"))
+      ) {
+        const fallbackPayload: Record<string, any> = {
+          business_id: caller.businessId,
+          sale_date: saleDate,
+          total_cash_cents: totalCashCents,
+          cash_submitted_by: caller.id,
+          ...(existing ? { updated_at: new Date().toISOString() } : {}),
+        };
+        const fbRes = existing
+          ? await adminSupa.from("daily_sales").update(fallbackPayload).eq("id", existing.id)
+          : await adminSupa.from("daily_sales").insert(fallbackPayload);
+        saveErr = fbRes.error;
+      }
+
       if (saveErr) {
         return NextResponse.json({ error: saveErr.message }, { status: 500 });
       }

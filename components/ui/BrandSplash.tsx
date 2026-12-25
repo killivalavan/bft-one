@@ -4,10 +4,10 @@ import React from "react";
 import { CounterCubMark } from "@/components/ui/SeyalLogo";
 import { cn } from "@/lib/utils/cn";
 
-const STEP_COUNT = 5;
-const STEP_DELAY_S = 0.3;
+const STEP_COUNT = 7;
+const STEP_DELAY_S = 0.22;
 
-// A cub walking left -> right below the logo, spanning exactly the logo width:
+// A cub walking left -> right below the tagline, spanning the exact width of "Business Operating System":
 // alternating left/right paws, toes pointing right.
 const STEPS = Array.from({ length: STEP_COUNT }, (_, i) => ({
   left: `${(i / (STEP_COUNT - 1)) * 100}%`,
@@ -40,31 +40,32 @@ export function BrandSplash({ leaving = false }: { leaving?: boolean }) {
           </div>
         </div>
 
-        <div className="cc-fade-up flex flex-col items-center">
-          <h1 className="mt-6 text-3xl font-extrabold tracking-tight leading-none text-[#0F172A]">
+        <div className="flex flex-col items-center">
+          <h1 className="cc-fade-up mt-6 text-3xl font-extrabold tracking-tight leading-none text-[#0F172A]">
             Counter<span className="font-black text-[#2563EB]">Cub</span>
           </h1>
-          <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-500">
-            Business Operating System
-          </p>
-        </div>
-
-        {/* Same width as the logo tile (w-24); inner box inset by half a paw so prints stay inside */}
-        <div aria-hidden="true" className="relative mt-8 h-8 w-24 px-[7px]">
-          <div className="relative h-full">
-            {STEPS.map((s, i) => (
-              <span
-                key={i}
-                className="cc-paw-walk absolute top-1/2 -mt-[7px] -ml-[7px]"
-                style={{
-                  left: s.left,
-                  transform: `translateY(${s.y}px) rotate(${s.r}deg)`,
-                  animationDelay: s.delay,
-                }}
-              >
-                <CounterCubMark size={14} className="text-[#2563EB]" />
-              </span>
-            ))}
+          <div className="inline-flex flex-col items-stretch">
+            <p className="cc-fade-up mt-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-500 whitespace-nowrap">
+              Business Operating System
+            </p>
+            {/* Same exact width as "Business Operating System"; inset by half a paw so prints align flush with start/end */}
+            <div aria-hidden="true" className="relative mt-7 h-8 w-full px-[7px]">
+              <div className="relative h-full">
+                {STEPS.map((s, i) => (
+                  <span
+                    key={i}
+                    className="cc-paw-walk absolute top-1/2 -mt-[7px] -ml-[7px]"
+                    style={{
+                      left: s.left,
+                      transform: `translateY(${s.y}px) rotate(${s.r}deg)`,
+                      animationDelay: s.delay,
+                    }}
+                  >
+                    <CounterCubMark size={14} className="text-[#2563EB]" />
+                  </span>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       </div>

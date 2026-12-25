@@ -22,6 +22,20 @@ import {
 
 export const dynamic = "force-dynamic";
 
+function validateSinglePrimaryModule(mods: Record<string, any>): string | null {
+  const activeCount =
+    (mods.billing === true ? 1 : 0) +
+    (mods.baker_mode === true ? 1 : 0) +
+    (mods.b2c_mode === true ? 1 : 0);
+  if (activeCount > 1) {
+    return "Only one business module can be enabled at a time (Cafe / Retail POS, B2B Supply, or B2C Mobile).";
+  }
+  if (activeCount === 0) {
+    return "Please select one business module (Cafe / Retail POS, B2B Supply, or B2C Mobile).";
+  }
+  return null;
+}
+
 /**
  * Strips private tenant business records (invoices, B2B/B2C customer lists,
  * delivery ledgers, smart imports) from enabled_modules before sending over the wire.
@@ -201,8 +215,8 @@ export async function POST(request: Request) {
       adminContactEmail,
       adminPassword,
       planId,
-      planType = "pro",
-      maxUsers = 25,
+      planType = "free",
+      maxUsers = 0,
       billingDurationMonths = 1,
       startDate,
       expiryDate,
@@ -213,7 +227,7 @@ export async function POST(request: Request) {
       geofenceLat,
       geofenceLng,
       geofenceRadiusMeters = 150,
-      geofenceEnabled = true,
+      geofenceEnabled = false,
       b2cVendorPreset: rawB2cPreset,
       enabledModules = {
         billing: true,
@@ -224,6 +238,9 @@ export async function POST(request: Request) {
         stock: true,
         salary: true,
         contacts: true,
+        b2b_bridge: false,
+        baker_mode: false,
+        b2c_mode: false,
       },
     } = body;
 
@@ -345,7 +362,22 @@ export async function POST(request: Request) {
       }
     }
 
-    const isB2cEnabled = Boolean(enabledModules?.b2c_mode);
+    const normalizedModules: Record<string, any> = {
+      ...(enabledModules || {}),
+      billing: Boolean(enabledModules?.billing),
+      baker_mode: Boolean(enabledModules?.baker_mode),
+      b2c_mode: Boolean(enabledModules?.b2c_mode),
+    };
+    normalizedModules.b2b_bridge = normalizedModules.baker_mode
+      ? Boolean(enabledModules?.b2b_bridge ?? true)
+      : false;
+
+    const moduleError = validateSinglePrimaryModule(normalizedModules);
+    if (moduleError) {
+      return NextResponse.json({ error: moduleError }, { status: 400 });
+    }
+
+    const isB2cEnabled = normalizedModules.b2c_mode;
     const resolvedB2cPreset: B2COnboardingPresetSelection =
       rawB2cPreset === "custom"
         ? "custom"
@@ -354,9 +386,10 @@ export async function POST(request: Request) {
           : "water_can";
 
     const enrichedModules: Record<string, any> = {
-      ...(enabledModules || {}),
+      ...normalizedModules,
       store_id: finalStoreId,
       store_prefix: finalStorePrefix,
+      store_email: contactEmail,
     };
 
     if (isB2cEnabled) {
@@ -400,6 +433,15 @@ export async function POST(request: Request) {
         ? customOverrides.support_level
         : (selectedPlan?.support_level || "standard");
 
+    const parsedGeofenceLat =
+      geofenceLat !== null && geofenceLat !== undefined && String(geofenceLat).trim() !== "" && !Number.isNaN(Number(geofenceLat))
+        ? Number(geofenceLat)
+        : null;
+    const parsedGeofenceLng =
+      geofenceLng !== null && geofenceLng !== undefined && String(geofenceLng).trim() !== "" && !Number.isNaN(Number(geofenceLng))
+        ? Number(geofenceLng)
+        : null;
+
     // 1. Create Business Record
     const { data: newBiz, error: bizErr } = await supa
       .from("businesses")
@@ -410,10 +452,14 @@ export async function POST(request: Request) {
         max_users: effectiveEmployeeLimit,
         currency_symbol: currencySymbol,
         timezone: timezone,
-        geofence_lat: geofenceLat ? Number(geofenceLat) : null,
-        geofence_lng: geofenceLng ? Number(geofenceLng) : null,
+        phone: "",
+        address: "",
+        logo_url: "",
+        signature_url: "",
+        geofence_lat: parsedGeofenceLat,
+        geofence_lng: parsedGeofenceLng,
         geofence_radius_meters: Number(geofenceRadiusMeters) || 150,
-        geofence_enabled: !!geofenceEnabled,
+        geofence_enabled: Boolean(geofenceEnabled && parsedGeofenceLat !== null && parsedGeofenceLng !== null),
         enabled_modules: enrichedModules,
         is_active: true,
       })
@@ -793,6 +839,18 @@ export async function PATCH(request: Request) {
         ...existingMods,
         ...incomingMods,
       };
+      if (enabled_modules && typeof enabled_modules === "object") {
+        mergedMods.billing = Boolean(mergedMods.billing);
+        mergedMods.baker_mode = Boolean(mergedMods.baker_mode);
+        mergedMods.b2c_mode = Boolean(mergedMods.b2c_mode);
+        if (!mergedMods.baker_mode) {
+          mergedMods.b2b_bridge = false;
+        }
+        const moduleError = validateSinglePrimaryModule(mergedMods);
+        if (moduleError) {
+          return NextResponse.json({ error: moduleError }, { status: 400 });
+        }
+      }
       if (existingMods._b2c_data || incomingMods._b2c_data || b2cVendorPreset !== undefined) {
         const prevB2c =
           existingMods._b2c_data && typeof existingMods._b2c_data === "object"

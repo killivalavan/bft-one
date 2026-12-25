@@ -46,13 +46,23 @@ export function ClientWelcomeModal() {
 
   useEffect(() => {
     if (!isOpen) return;
+
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         tour?.skipWelcomeKeepPageTips();
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [isOpen, tour]);
 
   if (!isOpen || !tour) return null;
@@ -74,12 +84,12 @@ export function ClientWelcomeModal() {
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-5 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-5 bg-slate-950/70 backdrop-blur-sm overscroll-contain animate-in fade-in duration-200"
       role="dialog"
       aria-modal="true"
       aria-labelledby="welcome-modal-title"
     >
-      <div className="relative w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl bg-white border border-slate-200 shadow-[0_25px_70px_rgba(11,19,43,0.45)] animate-in zoom-in-95 duration-200">
+      <div className="relative w-full max-w-2xl max-h-[92vh] overflow-y-auto overscroll-contain rounded-3xl bg-white border border-slate-200 shadow-[0_25px_70px_rgba(11,19,43,0.45)] animate-in zoom-in-95 duration-200">
         {/* Hero Header */}
         <div className="relative overflow-hidden bg-gradient-to-br from-[#0B132B] via-[#111D42] to-[#1E3A8A] px-6 sm:px-8 pt-7 pb-6 text-white">
           <div className="absolute -top-20 -right-16 w-64 h-64 rounded-full bg-blue-500/20 blur-3xl pointer-events-none" />

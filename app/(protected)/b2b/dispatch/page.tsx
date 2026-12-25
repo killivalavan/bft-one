@@ -98,7 +98,7 @@ export default function BakerDispatchPage() {
   }, [tabParam]);
 
   // Stores
-  const [stores, setStores] = useState<BakerStore[]>(DEFAULT_BAKER_SAMPLE_STORES);
+  const [stores, setStores] = useState<BakerStore[]>([]);
   const [selectedStoreId, setSelectedStoreId] = useState<string>("");
   const [storeSearch, setStoreSearch] = useState("");
   // Step 1 view mode: compact dropdown picker (default) or cards grid
@@ -147,10 +147,10 @@ export default function BakerDispatchPage() {
         if (Array.isArray(parsed)) {
           setProducts(parsed.map(normalizeBakerProduct).filter((p: BakerProduct) => p.is_active));
         } else {
-          setProducts(INITIAL_BAKER_PRODUCTS.map(normalizeBakerProduct));
+          setProducts([]);
         }
       } else {
-        setProducts(INITIAL_BAKER_PRODUCTS.map(normalizeBakerProduct));
+        setProducts([]);
       }
 
       // 2. Stores (Baker's own B2B client customer shops)
@@ -178,11 +178,12 @@ export default function BakerDispatchPage() {
       if (Array.isArray(cloudWorkspace.products)) {
         setProducts(cloudWorkspace.products.map(normalizeBakerProduct).filter((p: any) => p.is_active));
       }
-      if (Array.isArray(cloudWorkspace.stores) && cloudWorkspace.stores.length > 0) {
+      if (Array.isArray(cloudWorkspace.stores)) {
+        const sanitizedCloudStores = sanitizeBakerStores(cloudWorkspace.stores);
         setStores((prev) => {
           const prevKey = prev.map((s) => `${s.id}:${s.name}`).join("|");
-          const nextKey = cloudWorkspace.stores.map((s: any) => `${s.id}:${s.name}`).join("|");
-          return prevKey === nextKey ? prev : cloudWorkspace.stores;
+          const nextKey = sanitizedCloudStores.map((s: any) => `${s.id}:${s.name}`).join("|");
+          return prevKey === nextKey ? prev : sanitizedCloudStores;
         });
       }
     }
@@ -208,11 +209,12 @@ export default function BakerDispatchPage() {
       if (Array.isArray(cloudWorkspace.products)) {
         setProducts(cloudWorkspace.products.map(normalizeBakerProduct).filter((p: any) => p.is_active));
       }
-      if (Array.isArray(cloudWorkspace.stores) && cloudWorkspace.stores.length > 0) {
+      if (Array.isArray(cloudWorkspace.stores)) {
+        const sanitizedCloudStores = sanitizeBakerStores(cloudWorkspace.stores);
         setStores((prev) => {
           const prevKey = prev.map((s) => `${s.id}:${s.name}`).join("|");
-          const nextKey = cloudWorkspace.stores.map((s: any) => `${s.id}:${s.name}`).join("|");
-          return prevKey === nextKey ? prev : cloudWorkspace.stores;
+          const nextKey = sanitizedCloudStores.map((s: any) => `${s.id}:${s.name}`).join("|");
+          return prevKey === nextKey ? prev : sanitizedCloudStores;
         });
       }
     }
@@ -1769,11 +1771,33 @@ export default function BakerDispatchPage() {
                   );
                 })}
 
-                {filteredProducts.length === 0 && (
+                {products.length === 0 ? (
+                  <div className="col-span-full py-8 px-4 rounded-2xl bg-[#F8FAFC] border border-dashed border-[#CBD5E1] flex flex-col items-center justify-center text-center gap-2.5">
+                    <div className="w-11 h-11 rounded-2xl bg-white border border-[#E2E8F0] text-[#2563EB] flex items-center justify-center shadow-2xs">
+                      <Package size={20} aria-hidden="true" />
+                    </div>
+                    <div className="space-y-0.5">
+                      <p className="text-sm font-extrabold text-[#0F172A]">
+                        No products in your catalog yet
+                      </p>
+                      <p className="text-xs text-[#64748B] max-w-sm">
+                        Add your wholesale items first so you can tap quantities and generate delivery slips.
+                      </p>
+                    </div>
+                    <Link
+                      href="/b2b/products"
+                      className="mt-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] text-white text-xs font-extrabold shadow-xs shadow-blue-600/20 transition-all"
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                      <span>Add Product</span>
+                      <ArrowRight size={13} aria-hidden="true" />
+                    </Link>
+                  </div>
+                ) : filteredProducts.length === 0 ? (
                   <div className="col-span-full py-6 text-center text-xs font-semibold text-slate-400">
                     No products match &ldquo;{productSearch}&rdquo;.
                   </div>
-                )}
+                ) : null}
               </div>
             </div>
 

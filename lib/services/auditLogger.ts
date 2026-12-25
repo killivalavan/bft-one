@@ -4,6 +4,8 @@ export type AuditAction =
   | "USER_CREATED"
   | "USER_INVITED"
   | "USER_UPDATED"
+  | "USER_SUSPENDED"
+  | "USER_REACTIVATED"
   | "USER_DELETED"
   | "PASSWORD_CHANGED"
   | "PASSWORD_RESET"

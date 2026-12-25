@@ -68,8 +68,8 @@ export default function BakerBroadcastsPage() {
   const { toast } = useToast();
   const bizId = business?.id || "default";
 
-  const [stores, setStores] = useState<ClientStore[]>(DEFAULT_BAKER_SAMPLE_STORES);
-  const [products, setProducts] = useState<BakerProduct[]>(INITIAL_BAKER_PRODUCTS);
+  const [stores, setStores] = useState<ClientStore[]>([]);
+  const [products, setProducts] = useState<BakerProduct[]>([]);
   const [broadcasts, setBroadcasts] = useState<BakerBroadcast[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<"all" | "active" | "resolved">("all");

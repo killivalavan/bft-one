@@ -108,9 +108,9 @@ export default function BakerProductsPage() {
           return;
         }
       }
-      setProducts(INITIAL_BAKER_PRODUCTS.map(normalizeBakerProduct));
+      setProducts([]);
     } catch {
-      setProducts(INITIAL_BAKER_PRODUCTS.map(normalizeBakerProduct));
+      setProducts([]);
     }
   }, [bizId]);
 
@@ -220,6 +220,21 @@ export default function BakerProductsPage() {
     const uProfit = sPrice - mCost;
     const marginPct = sPrice > 0 ? parseFloat(((uProfit / sPrice) * 100).toFixed(1)) : 0;
     const cleanName = capitalizeWords(name);
+    const normalizedNameKey = cleanName.trim().replace(/\s+/g, " ").toLowerCase();
+    const duplicateProduct = products.find(
+      (p) =>
+        p.id !== editingProduct?.id &&
+        String(p.name || "").trim().replace(/\s+/g, " ").toLowerCase() === normalizedNameKey
+    );
+    if (duplicateProduct) {
+      toast({
+        title: "Duplicate Product",
+        description: `"${duplicateProduct.name}" already exists in your catalog. Edit the existing product instead.`,
+        variant: "error",
+      });
+      return;
+    }
+
     const targetId = editingProduct?.id || `bp-${Date.now()}`;
 
     try {

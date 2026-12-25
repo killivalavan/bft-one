@@ -182,8 +182,26 @@ export async function POST(request: Request) {
 
     let authenticatedSession: { access_token: string; refresh_token: string } | null = null;
     let rateLimitedError: string | null = null;
+    let suspendedAccountError = false;
 
     for (const candidateEmail of candidateEmails) {
+      // Check if profile is suspended before signing in
+      try {
+        const { data: profStatus } = await adminSupa
+          .from("profiles")
+          .select("status")
+          .eq("business_id", biz.id)
+          .eq("email", candidateEmail)
+          .maybeSingle();
+        const rawStatus = String((profStatus as { status?: string | null } | null)?.status || "active").toLowerCase();
+        if (rawStatus === "suspended" || rawStatus === "disabled" || rawStatus === "revoked") {
+          suspendedAccountError = true;
+          continue;
+        }
+      } catch {
+        // Ignore if status column is not yet migrated
+      }
+
       const { data, error } = await tempSupa.auth.signInWithPassword({
         email: candidateEmail,
         password,
@@ -197,6 +215,11 @@ export async function POST(request: Request) {
         break;
       }
 
+      if (error?.message?.toLowerCase().includes("banned")) {
+        suspendedAccountError = true;
+        continue;
+      }
+
       if (error?.message?.toLowerCase().includes("rate limit")) {
         rateLimitedError = error.message;
         break;
@@ -205,6 +228,13 @@ export async function POST(request: Request) {
 
     if (rateLimitedError) {
       return NextResponse.json({ error: rateLimitedError }, { status: 429 });
+    }
+
+    if (!authenticatedSession && suspendedAccountError) {
+      return NextResponse.json(
+        { error: "Your account is suspended. Please contact your Store Administrator." },
+        { status: 403 }
+      );
     }
 
     if (!authenticatedSession) {

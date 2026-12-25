@@ -86,8 +86,28 @@ export async function GET(request: NextRequest) {
         delete rawMods._invoices;
         delete rawMods._smart_imports;
 
+        const { data: primaryAdmin } = await supa
+          .from("profiles")
+          .select("email, contact_email")
+          .eq("business_id", profile.business_id)
+          .eq("is_admin", true)
+          .eq("is_super_admin", false)
+          .order("created_at", { ascending: true })
+          .limit(1)
+          .maybeSingle();
+
+        const registeredStoreEmail = String(
+          primaryAdmin?.contact_email ||
+            primaryAdmin?.email ||
+            rawMods.store_email ||
+            ""
+        )
+          .trim()
+          .toLowerCase();
+
         fullBusiness = {
           ...biz,
+          store_email: registeredStoreEmail,
           enabled_modules: rawMods,
         };
         homeBusiness = {

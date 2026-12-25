@@ -125,6 +125,29 @@ export async function POST(req: Request) {
       updated_at: new Date().toISOString(),
     };
 
+    // 0a. Prevent duplicate product names within the same business (case-insensitive)
+    const normalizedTargetName = productPayload.name.replace(/\s+/g, " ").toLowerCase();
+    const { data: existingBusinessProducts } = await supa
+      .from("b2b_products")
+      .select("id, name, channel")
+      .eq("business_id", businessId);
+
+    const dupInTable = (existingBusinessProducts || []).find(
+      (p: any) =>
+        p.id !== id &&
+        (!p.channel || p.channel === "b2b") &&
+        String(p.name || "").trim().replace(/\s+/g, " ").toLowerCase() === normalizedTargetName
+    );
+    if (dupInTable) {
+      return NextResponse.json(
+        {
+          error: `Product "${dupInTable.name}" already exists in your catalog. Edit the existing product instead.`,
+          code: "DUPLICATE_PRODUCT_NAME",
+        },
+        { status: 409 }
+      );
+    }
+
     // 0. Check Active Product Subscription Limit if creating a new active product or reactivating an inactive one
     const willBeActive = productPayload.is_active !== false;
     if (willBeActive) {

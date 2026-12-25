@@ -206,6 +206,28 @@ export async function POST(req: Request) {
     const rawId = typeof body.id === "string" ? body.id.trim() : "";
     const id = UUID_REGEX.test(rawId) ? rawId : crypto.randomUUID();
 
+    // Prevent duplicate product names within the same business (case-insensitive)
+    const normalizedTargetName = cleanName.replace(/\s+/g, " ").toLowerCase();
+    const { data: existingPosProds } = await supa
+      .from("products")
+      .select("id, name")
+      .eq("business_id", businessId);
+
+    const dupPosProd = (existingPosProds || []).find(
+      (p: any) =>
+        String(p.id) !== id &&
+        String(p.name || "").trim().replace(/\s+/g, " ").toLowerCase() === normalizedTargetName
+    );
+    if (dupPosProd) {
+      return NextResponse.json(
+        {
+          error: `Product "${dupPosProd.name}" already exists in your menu. Edit the existing product instead.`,
+          code: "DUPLICATE_PRODUCT_NAME",
+        },
+        { status: 409 }
+      );
+    }
+
     const rawSelling =
       body.selling_price !== undefined && body.selling_price !== null
         ? Number(body.selling_price)

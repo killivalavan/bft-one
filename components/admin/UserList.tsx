@@ -53,6 +53,8 @@ export type Profile = {
   next_increment_date?: string | null;
   increment_policy_note?: string | null;
   blood_group?: string | null;
+  status?: string | null;
+  suspended_at?: string | null;
 };
 
 export function generateNextEmployeeId(usersList: Profile[], currentId?: string | null): string {
@@ -86,6 +88,7 @@ interface UserListProps {
   users: Profile[];
   onAddUser: (email: string, pass: string, isAdmin?: boolean, sendInvite?: boolean) => Promise<void>;
   onRemoveUser: (id: string) => Promise<void>;
+  onToggleSuspendUser: (id: string, currentlySuspended: boolean) => Promise<void>;
   onUpdatePass: (email: string, pass: string) => Promise<void>;
   onToggleStockManager: (id: string, current: boolean) => Promise<void>;
   onUpdateMeta?: (id: string, field: string, val: any) => Promise<void>;
@@ -167,6 +170,7 @@ function UserAccordionRow({
   isExpanded,
   onToggle,
   onRemoveUser,
+  onToggleSuspendUser,
   onUpdatePass,
   onToggleStockManager,
   onUpdateFullProfile,
@@ -180,6 +184,7 @@ function UserAccordionRow({
   isExpanded: boolean;
   onToggle: () => void;
   onRemoveUser: (id: string) => Promise<void>;
+  onToggleSuspendUser: (id: string, currentlySuspended: boolean) => Promise<void>;
   onUpdatePass: (email: string, pass: string) => Promise<void>;
   onToggleStockManager: (id: string, current: boolean) => Promise<void>;
   onUpdateFullProfile: (id: string, updates: any) => Promise<void>;
@@ -198,7 +203,13 @@ function UserAccordionRow({
   const [password, setPassword] = useState("");
   const [isSavingPass, setIsSavingPass] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [showSuspendConfirm, setShowSuspendConfirm] = useState(false);
+  const [isTogglingSuspend, setIsTogglingSuspend] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [isDeletingUser, setIsDeletingUser] = useState(false);
+  const isSuspended =
+    String(user.status || "active").toLowerCase() === "suspended" ||
+    String(user.status || "active").toLowerCase() === "disabled";
   const [salaryRefreshKey, setSalaryRefreshKey] = useState(0);
   const [achievementsModalOpen, setAchievementsModalOpen] = useState(false);
 
@@ -627,11 +638,13 @@ function UserAccordionRow({
           <div
             className={cn(
               "w-9 h-9 rounded-lg flex items-center justify-center font-bold text-sm shrink-0 transition-colors",
-              user.is_admin
-                ? "bg-blue-600 text-white"
-                : user.is_stock_manager
-                  ? "bg-amber-100 text-amber-800 border border-amber-200"
-                  : "bg-blue-50 text-blue-700 border border-blue-100"
+              isSuspended
+                ? "bg-rose-100 text-rose-700 border border-rose-200"
+                : user.is_admin
+                  ? "bg-blue-600 text-white"
+                  : user.is_stock_manager
+                    ? "bg-amber-100 text-amber-800 border border-amber-200"
+                    : "bg-blue-50 text-blue-700 border border-blue-100"
             )}
           >
             {initial}
@@ -639,9 +652,16 @@ function UserAccordionRow({
 
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="font-semibold text-zinc-900 text-sm truncate capitalize">
+              <span className={cn("font-semibold text-sm truncate capitalize", isSuspended ? "text-zinc-500 line-through decoration-rose-400/70" : "text-zinc-900")}>
                 {displayName}
               </span>
+
+              {isSuspended && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase bg-rose-50 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded-md shrink-0">
+                  <ShieldAlert size={10} className="text-rose-600 shrink-0" />
+                  <span>Suspended</span>
+                </span>
+              )}
 
               {/* Role Badges */}
               {user.is_admin && (
@@ -1526,24 +1546,89 @@ function UserAccordionRow({
                 </div>
               </div>
 
-              {/* Danger Zone: Remove User */}
-              <div className="bg-red-50/50 rounded-xl border border-red-100 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              {/* Account Access: Suspend / Reactivate User (Preserves All Historical Data) */}
+              <div
+                className={cn(
+                  "rounded-xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3",
+                  isSuspended
+                    ? "bg-emerald-50/60 border-emerald-200"
+                    : "bg-amber-50/60 border-amber-200"
+                )}
+              >
                 <div>
-                  <h4 className="text-xs font-bold text-red-900 uppercase tracking-wider flex items-center gap-1.5">
-                    <UserX size={14} className="text-red-600" /> Danger Zone: Remove Member
+                  <h4
+                    className={cn(
+                      "text-xs font-bold uppercase tracking-wider flex items-center gap-1.5",
+                      isSuspended ? "text-emerald-900" : "text-amber-900"
+                    )}
+                  >
+                    {isSuspended ? (
+                      <>
+                        <UserCheck size={14} className="text-emerald-600" /> Account Suspended — Restore Access
+                      </>
+                    ) : (
+                      <>
+                        <ShieldAlert size={14} className="text-amber-600" /> Restrict Access: Suspend Member
+                      </>
+                    )}
                   </h4>
-                  <p className="text-xs text-red-600/80 mt-0.5">
-                    Permanently delete this staff profile and revoke all portal access.
+                  <p
+                    className={cn(
+                      "text-xs mt-0.5",
+                      isSuspended ? "text-emerald-800/80" : "text-amber-800/80"
+                    )}
+                  >
+                    {isSuspended
+                      ? "Login and portal access are currently blocked while all salary, attendance, and sales history remain preserved. Reactivate anytime to restore access."
+                      : "Immediately blocks portal login and revokes active sessions while keeping all historical salary, attendance, and payslip data intact."}
                   </p>
                 </div>
 
                 <Button
                   size="sm"
                   variant="outline"
+                  disabled={isTogglingSuspend}
+                  onClick={() => setShowSuspendConfirm(true)}
+                  className={cn(
+                    "font-semibold h-9 shrink-0",
+                    isSuspended
+                      ? "bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600"
+                      : "bg-white hover:bg-rose-50 text-rose-700 border-rose-200 hover:border-rose-300"
+                  )}
+                >
+                  {isSuspended ? (
+                    <>
+                      <UserCheck size={14} className="mr-1.5" />
+                      {isTogglingSuspend ? "Restoring..." : "Reactivate User"}
+                    </>
+                  ) : (
+                    <>
+                      <UserX size={14} className="mr-1.5" />
+                      {isTogglingSuspend ? "Suspending..." : "Suspend User"}
+                    </>
+                  )}
+                </Button>
+              </div>
+
+              {/* Danger Zone: Permanently Delete User & All Associated Data */}
+              <div className="bg-red-50/50 rounded-xl border border-red-100 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-xs font-bold text-red-900 uppercase tracking-wider flex items-center gap-1.5">
+                    <Trash2 size={14} className="text-red-600" /> Danger Zone: Delete User Permanently
+                  </h4>
+                  <p className="text-xs text-red-600/80 mt-0.5">
+                    Completely removes this user&apos;s account, profile, timesheets, leaves, and salary entries. Cannot be undone.
+                  </p>
+                </div>
+
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={isDeletingUser}
                   onClick={() => setShowDeleteConfirm(true)}
                   className="bg-white hover:bg-red-50 text-red-600 border-red-200 hover:border-red-300 font-semibold h-9 shrink-0"
                 >
-                  <UserX size={14} className="mr-1.5" /> Remove User
+                  <Trash2 size={14} className="mr-1.5" /> {isDeletingUser ? "Deleting..." : "Delete User"}
                 </Button>
               </div>
             </div>
@@ -1551,17 +1636,46 @@ function UserAccordionRow({
         </div>
       )}
 
-      {/* Confirm Delete Dialog */}
+      {/* Confirm Suspend / Reactivate Dialog */}
+      <ConfirmDialog
+        open={showSuspendConfirm}
+        title={isSuspended ? "Reactivate Team Member?" : "Suspend Team Member?"}
+        description={
+          isSuspended
+            ? `Restore portal login access for ${formatDisplayUserIdentifier(user.email, user.employee_id)}? They will be able to sign in again immediately.`
+            : `Suspend ${formatDisplayUserIdentifier(user.email, user.employee_id)}? Their portal access will be revoked immediately, while all historical salary, attendance, and sales records will remain safely preserved.`
+        }
+        confirmLabel={isSuspended ? "Reactivate Member" : "Suspend Member"}
+        cancelLabel="Cancel"
+        variant={isSuspended ? "success" : "danger"}
+        onConfirm={async () => {
+          setIsTogglingSuspend(true);
+          try {
+            await onToggleSuspendUser(user.id, isSuspended);
+          } finally {
+            setIsTogglingSuspend(false);
+            setShowSuspendConfirm(false);
+          }
+        }}
+        onCancel={() => setShowSuspendConfirm(false)}
+      />
+
+      {/* Confirm Permanent Delete Dialog */}
       <ConfirmDialog
         open={showDeleteConfirm}
-        title="Remove Team Member?"
-        description={`Are you sure you want to remove ${user.email}? This will delete their account profile and revoke portal access.`}
-        confirmLabel="Remove Member"
+        title="Permanently Delete Team Member?"
+        description={`Are you sure you want to permanently delete ${formatDisplayUserIdentifier(user.email, user.employee_id)}? This will completely erase their account, profile, timesheets, leaves, and salary records. Use "Suspend User" instead if you want to keep their data.`}
+        confirmLabel="Delete Permanently"
         cancelLabel="Cancel"
         variant="danger"
         onConfirm={async () => {
-          await onRemoveUser(user.id);
-          setShowDeleteConfirm(false);
+          setIsDeletingUser(true);
+          try {
+            await onRemoveUser(user.id);
+          } finally {
+            setIsDeletingUser(false);
+            setShowDeleteConfirm(false);
+          }
         }}
         onCancel={() => setShowDeleteConfirm(false)}
       />
@@ -1585,6 +1699,7 @@ export function UserList({
   users,
   onAddUser,
   onRemoveUser,
+  onToggleSuspendUser,
   onUpdatePass,
   onToggleStockManager,
   onUpdateFullProfile,
@@ -1605,7 +1720,7 @@ export function UserList({
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState("");
-  const [roleFilter, setRoleFilter] = useState<"all" | "admin" | "stock_manager" | "staff">("all");
+  const [roleFilter, setRoleFilter] = useState<"all" | "admin" | "stock_manager" | "staff" | "suspended">("all");
 
   // Accordion State: Track expanded row ID (allows smooth 1-at-a-time or multi)
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
@@ -1690,12 +1805,18 @@ export function UserList({
 
   const showAdminCard = primaryAdmin && matchesSearch(primaryAdmin) && (roleFilter === "all" || roleFilter === "admin");
 
+  const isSuspendedUser = (u: Profile) => {
+    const s = String(u.status || "active").toLowerCase();
+    return s === "suspended" || s === "disabled";
+  };
+
   const filteredStaff = useMemo(() => {
     if (roleFilter === "admin") return [];
     return staffMembers.filter((u) => {
       if (!matchesSearch(u)) return false;
-      if (roleFilter === "stock_manager") return !!u.is_stock_manager;
-      if (roleFilter === "staff") return !u.is_stock_manager;
+      if (roleFilter === "suspended") return isSuspendedUser(u);
+      if (roleFilter === "stock_manager") return !!u.is_stock_manager && !isSuspendedUser(u);
+      if (roleFilter === "staff") return !u.is_stock_manager && !isSuspendedUser(u);
       return true;
     });
   }, [staffMembers, searchQuery, roleFilter]);
@@ -1705,8 +1826,9 @@ export function UserList({
     return {
       all: (primaryAdmin ? 1 : 0) + staffMembers.length,
       admin: primaryAdmin ? 1 : 0,
-      stock_manager: staffMembers.filter((u) => u.is_stock_manager).length,
-      staff: staffMembers.filter((u) => !u.is_stock_manager).length,
+      stock_manager: staffMembers.filter((u) => u.is_stock_manager && !isSuspendedUser(u)).length,
+      staff: staffMembers.filter((u) => !u.is_stock_manager && !isSuspendedUser(u)).length,
+      suspended: staffMembers.filter((u) => isSuspendedUser(u)).length,
     };
   }, [primaryAdmin, staffMembers]);
 
@@ -2026,6 +2148,17 @@ export function UserList({
             >
               Staff ({counts.staff})
             </button>
+            <button
+              onClick={() => setRoleFilter("suspended")}
+              className={cn(
+                "px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors",
+                roleFilter === "suspended"
+                  ? "bg-rose-600 text-white shadow-sm"
+                  : "bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200/70"
+              )}
+            >
+              Suspended ({counts.suspended})
+            </button>
           </div>
         </div>
       </div>
@@ -2055,6 +2188,7 @@ export function UserList({
               isExpanded={expandedUserId === u.id}
               onToggle={() => handleToggleExpand(u.id)}
               onRemoveUser={onRemoveUser}
+              onToggleSuspendUser={onToggleSuspendUser}
               onUpdatePass={onUpdatePass}
               onToggleStockManager={onToggleStockManager}
               onUpdateFullProfile={onUpdateFullProfile}

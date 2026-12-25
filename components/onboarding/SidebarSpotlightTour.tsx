@@ -110,6 +110,19 @@ export function SidebarSpotlightTour() {
     };
   }, [isTourActive, currentStep, measureTarget]);
 
+  // Lock background page scroll while spotlight tour is active
+  useEffect(() => {
+    if (!isTourActive) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+    };
+  }, [isTourActive]);
+
   // Keyboard navigation
   useEffect(() => {
     if (!isTourActive || !tour) return;

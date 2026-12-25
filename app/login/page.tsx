@@ -41,6 +41,9 @@ export default function LoginPage() {
       if (emailParam) {
         setEmail(emailParam);
       }
+      if (params.get("suspended") === "1") {
+        setError("Your account is suspended. Please contact your Store Administrator.");
+      }
     }
   }, []);
 
@@ -61,6 +64,13 @@ export default function LoginPage() {
           });
           if (!res.ok) {
             if (res.status === 401 || res.status === 403) {
+              if (res.status === 403 && isMounted) {
+                const errBody = await res.json().catch(() => ({}));
+                const msg = String(errBody?.error || "").toLowerCase();
+                if (msg.includes("suspended") || msg.includes("disabled")) {
+                  setError("Your account is suspended. Please contact your Store Administrator.");
+                }
+              }
               await supabaseClient.auth
                 .signOut({ scope: "local" })
                 .catch(() => {});

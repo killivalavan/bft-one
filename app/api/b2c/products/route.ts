@@ -54,6 +54,29 @@ export async function POST(req: Request) {
       id: body.id || `b2c-prod-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     });
 
+    // Prevent duplicate item names within the same business B2C catalog (case-insensitive)
+    const normalizedTargetName = product.name.trim().replace(/\s+/g, " ").toLowerCase();
+    const { data: existingB2cProds } = await supa
+      .from("b2b_products")
+      .select("id, name, channel")
+      .eq("business_id", businessId);
+
+    const dupB2cProd = (existingB2cProds || []).find(
+      (p: any) =>
+        p.id !== product.id &&
+        p.channel === "b2c" &&
+        String(p.name || "").trim().replace(/\s+/g, " ").toLowerCase() === normalizedTargetName
+    );
+    if (dupB2cProd) {
+      return NextResponse.json(
+        {
+          error: `Item "${dupB2cProd.name}" already exists in your catalog. Edit the existing item instead.`,
+          code: "DUPLICATE_PRODUCT_NAME",
+        },
+        { status: 409 }
+      );
+    }
+
     // Check active item limit when creating a new active item or reactivating an inactive one
     if (product.is_active !== false) {
       const { data: existingProd } = await supa

@@ -13,6 +13,7 @@ export interface Business {
   signature_url?: string | null;
   address?: string | null;
   phone?: string | null;
+  store_email?: string | null;
   gstin?: string | null;
   upi_id?: string | null;
   upi_qr_url?: string | null;
@@ -41,6 +42,7 @@ export const NEUTRAL_BUSINESS: Business = {
   signature_url: null,
   address: "",
   phone: "",
+  store_email: "",
   gstin: "",
   upi_id: "",
   upi_qr_url: "",
@@ -613,6 +615,11 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       signature_url: resolvedSig,
       address: (raw.address as string) || localExtra.address || "",
       phone: (raw.phone as string) || localExtra.phone || "",
+      store_email:
+        (raw.store_email as string) ||
+        (raw.enabled_modules?.store_email as string) ||
+        localExtra.store_email ||
+        "",
       gstin: (raw.gstin as string) || localExtra.gstin || "",
       upi_id:
         (raw.upi_id as string) ||
@@ -677,6 +684,13 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
               existingExtra.upi_qr_url ||
               "";
 
+        const preservedStoreEmail =
+          (biz as any).store_email !== undefined
+            ? (biz as any).store_email || ""
+            : (biz as any).enabled_modules?.store_email ||
+              existingExtra.store_email ||
+              "";
+
         const entry: TenantCacheEntry = {
           ownerUserId,
           hostname: window.location.hostname.toLowerCase(),
@@ -684,6 +698,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
             ...biz,
             logo_url: preservedLogo,
             signature_url: preservedSig,
+            store_email: preservedStoreEmail,
             upi_id: preservedUpi,
             upi_qr_url: preservedUpiQr,
           },
@@ -700,6 +715,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
               signature_url: preservedSig,
               address: biz.address || existingExtra.address || "",
               phone: biz.phone || existingExtra.phone || "",
+              store_email: preservedStoreEmail,
               gstin: biz.gstin || existingExtra.gstin || "",
               upi_id: preservedUpi,
               upi_qr_url: preservedUpiQr,

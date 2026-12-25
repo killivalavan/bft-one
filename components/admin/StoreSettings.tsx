@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/Input";
 import { ImageCropperModal } from "@/components/ui/ImageCropperModal";
 import {
   Store, Image as ImageIcon, Save,
-  Phone, MapPin, Receipt, RefreshCw,
+  Phone, Mail, MapPin, Receipt, RefreshCw,
   FileSignature, Building2, Crop,
   Navigation, Crosshair, ExternalLink, ShieldCheck, LocateFixed,
   ClipboardPaste, Check, Loader2, CreditCard, CalendarCheck2, Copy,
@@ -30,6 +30,33 @@ import {
   type LoyaltyConfig,
 } from "@/lib/services/customerLoyaltyEngine";
 
+const ROOT_TEMPLATE_BUSINESS_ID = "a0000000-0000-0000-0000-000000000001";
+const LEGACY_DUMMY_PHONE = "+91 98765 43210";
+const LEGACY_DUMMY_ADDRESS =
+  "255, Rajiv Gandhi Salai (OMR), Navalur, Chennai, Tamil Nadu, India - 600130";
+
+function stripLegacyDummyValue(
+  value: string | null | undefined,
+  dummyValue: string,
+  isRootDefault: boolean
+): string {
+  const trimmed = String(value || "").trim();
+  if (!trimmed) return "";
+  if (!isRootDefault && trimmed === dummyValue) return "";
+  return trimmed;
+}
+
+function isLegacyDummyCoords(
+  lat: number | string | null | undefined,
+  lng: number | string | null | undefined,
+  isRootDefault: boolean
+): boolean {
+  if (isRootDefault) return false;
+  const nLat = Number(lat);
+  const nLng = Number(lng);
+  return Number.isFinite(nLat) && Number.isFinite(nLng) && nLat === 12.8439 && nLng === 80.2268;
+}
+
 export function StoreSettings() {
   const { business, refreshBusiness, isModuleEnabled } = useTenant();
   const { toast } = useToast();
@@ -46,6 +73,7 @@ export function StoreSettings() {
     normalizeLoyaltyConfig((business as any)?.enabled_modules?.loyalty_config)
   );
 
+  const isInitialRoot = business?.id === ROOT_TEMPLATE_BUSINESS_ID;
   const [name, setName] = useState(formatCafeName(business?.name || ""));
   const [logoUrl, setLogoUrl] = useState(() => {
     if (typeof window !== "undefined" && business?.id) {
@@ -54,7 +82,7 @@ export function StoreSettings() {
         if (isValidCustomLogo(extra.logo_url)) return extra.logo_url;
       } catch {}
     }
-    return isValidCustomLogo(business?.logo_url) ? (business!.logo_url as string) : (business?.logo_url || "/dummy-logo.svg");
+    return isValidCustomLogo(business?.logo_url) ? (business!.logo_url as string) : "";
   });
   const [signatureUrl, setSignatureUrl] = useState(() => {
     if (typeof window !== "undefined" && business?.id) {
@@ -64,10 +92,23 @@ export function StoreSettings() {
       } catch {}
     }
     const dbSig = (business as any)?.signature_url;
-    return isValidCustomSig(dbSig) ? dbSig : (dbSig || "/default-signature.svg");
+    return isValidCustomSig(dbSig) ? dbSig : "";
   });
-  const [address, setAddress] = useState((business as any)?.address || "");
-  const [phone, setPhone] = useState((business as any)?.phone || "");
+  const [address, setAddress] = useState(() =>
+    stripLegacyDummyValue((business as any)?.address, LEGACY_DUMMY_ADDRESS, isInitialRoot)
+  );
+  const [phone, setPhone] = useState(() =>
+    stripLegacyDummyValue((business as any)?.phone, LEGACY_DUMMY_PHONE, isInitialRoot)
+  );
+  const [storeEmail, setStoreEmail] = useState(() => {
+    if (typeof window !== "undefined" && business?.id) {
+      try {
+        const extra = JSON.parse(localStorage.getItem(`bftone_tenant_extra_${business.id}`) || "{}");
+        if (extra.store_email) return extra.store_email;
+      } catch {}
+    }
+    return (business as any)?.store_email || (business as any)?.enabled_modules?.store_email || "";
+  });
   const [gstin, setGstin] = useState((business as any)?.gstin || "");
   const [upiId, setUpiId] = useState(() => {
     if (typeof window !== "undefined" && business?.id) {
@@ -89,14 +130,24 @@ export function StoreSettings() {
   });
 
   // Store Geofence & Location state
-  const isInitialRoot = !business?.id || business?.id === "a0000000-0000-0000-0000-000000000001";
+  const hasInitialDummyCoords = isLegacyDummyCoords(
+    business?.geofence_lat,
+    business?.geofence_lng,
+    isInitialRoot
+  );
   const [geofenceLat, setGeofenceLat] = useState<string>(
-    business?.geofence_lat !== null && business?.geofence_lat !== undefined && !isNaN(Number(business.geofence_lat))
+    !hasInitialDummyCoords &&
+      business?.geofence_lat !== null &&
+      business?.geofence_lat !== undefined &&
+      !isNaN(Number(business.geofence_lat))
       ? String(business.geofence_lat)
       : (isInitialRoot ? "12.8439" : "")
   );
   const [geofenceLng, setGeofenceLng] = useState<string>(
-    business?.geofence_lng !== null && business?.geofence_lng !== undefined && !isNaN(Number(business.geofence_lng))
+    !hasInitialDummyCoords &&
+      business?.geofence_lng !== null &&
+      business?.geofence_lng !== undefined &&
+      !isNaN(Number(business.geofence_lng))
       ? String(business.geofence_lng)
       : (isInitialRoot ? "80.2268" : "")
   );
@@ -104,7 +155,7 @@ export function StoreSettings() {
     business?.geofence_radius_meters || 150
   );
   const [geofenceEnabled, setGeofenceEnabled] = useState<boolean>(
-    business?.geofence_enabled ?? true
+    hasInitialDummyCoords ? false : (business?.geofence_enabled ?? false)
   );
   const [detectingLocation, setDetectingLocation] = useState(false);
   const [savingLocation, setSavingLocation] = useState(false);
@@ -141,38 +192,71 @@ export function StoreSettings() {
 
       setName(formatCafeName(business.name || localExtra.name || ""));
 
-      // Respect custom logo from DB or local storage over default placeholders
+      const isRootDefault = bizId === ROOT_TEMPLATE_BUSINESS_ID;
+
+      // Only show real custom logos/signatures — otherwise render empty placeholder
       const hasCustomDbLogo = isValidCustomLogo(business.logo_url);
       const hasCustomLocalLogo = isValidCustomLogo(localExtra.logo_url);
-      const resolvedLogo = hasCustomDbLogo ? (business.logo_url as string) : (hasCustomLocalLogo ? localExtra.logo_url : (business.logo_url || "/dummy-logo.svg"));
+      const resolvedLogo = hasCustomDbLogo
+        ? (business.logo_url as string)
+        : (hasCustomLocalLogo ? localExtra.logo_url : "");
       setLogoUrl(resolvedLogo);
 
       const hasCustomDbSig = isValidCustomSig((business as any).signature_url);
       const hasCustomLocalSig = isValidCustomSig(localExtra.signature_url);
-      const resolvedSig = hasCustomDbSig ? ((business as any).signature_url as string) : (hasCustomLocalSig ? localExtra.signature_url : ((business as any).signature_url || "/default-signature.svg"));
+      const resolvedSig = hasCustomDbSig
+        ? ((business as any).signature_url as string)
+        : (hasCustomLocalSig ? localExtra.signature_url : "");
       setSignatureUrl(resolvedSig);
 
-      setAddress((business as any).address || localExtra.address || "");
-      setPhone((business as any).phone || localExtra.phone || "");
+      setAddress(
+        stripLegacyDummyValue((business as any).address, LEGACY_DUMMY_ADDRESS, isRootDefault) ||
+        stripLegacyDummyValue(localExtra.address, LEGACY_DUMMY_ADDRESS, isRootDefault)
+      );
+      setPhone(
+        stripLegacyDummyValue((business as any).phone, LEGACY_DUMMY_PHONE, isRootDefault) ||
+        stripLegacyDummyValue(localExtra.phone, LEGACY_DUMMY_PHONE, isRootDefault)
+      );
+      setStoreEmail(
+        (business as any).store_email ||
+        (business as any).enabled_modules?.store_email ||
+        localExtra.store_email ||
+        ""
+      );
       setGstin((business as any).gstin || localExtra.gstin || "");
       setUpiId((business as any).upi_id || (business as any).enabled_modules?.upi_id || localExtra.upi_id || "");
       setUpiQrUrl((business as any).upi_qr_url || (business as any).enabled_modules?.upi_qr_url || localExtra.upi_qr_url || "");
 
       // Prioritize active business record from database, then tenant-scoped cache
-      const isRootDefault = bizId === "a0000000-0000-0000-0000-000000000001";
-      const bLat = (business.geofence_lat !== null && business.geofence_lat !== undefined && !isNaN(Number(business.geofence_lat)))
+      const dbHasDummyCoords = isLegacyDummyCoords(
+        business.geofence_lat,
+        business.geofence_lng,
+        isRootDefault
+      );
+      const localLocHasDummyCoords = isLegacyDummyCoords(
+        localShopLoc.lat,
+        localShopLoc.lng,
+        isRootDefault
+      );
+      const localExtraHasDummyCoords = isLegacyDummyCoords(
+        localExtra.geofence_lat,
+        localExtra.geofence_lng,
+        isRootDefault
+      );
+
+      const bLat = (!dbHasDummyCoords && business.geofence_lat !== null && business.geofence_lat !== undefined && !isNaN(Number(business.geofence_lat)))
         ? String(business.geofence_lat)
-        : ((localShopLoc.lat !== undefined && localShopLoc.lat !== null && !isNaN(Number(localShopLoc.lat)))
+        : ((!localLocHasDummyCoords && localShopLoc.lat !== undefined && localShopLoc.lat !== null && !isNaN(Number(localShopLoc.lat)))
           ? String(localShopLoc.lat)
-          : (localExtra.geofence_lat !== undefined && localExtra.geofence_lat !== null && !isNaN(Number(localExtra.geofence_lat))
+          : ((!localExtraHasDummyCoords && localExtra.geofence_lat !== undefined && localExtra.geofence_lat !== null && !isNaN(Number(localExtra.geofence_lat)))
             ? String(localExtra.geofence_lat)
             : (isRootDefault ? "12.8439" : "")));
 
-      const bLng = (business.geofence_lng !== null && business.geofence_lng !== undefined && !isNaN(Number(business.geofence_lng)))
+      const bLng = (!dbHasDummyCoords && business.geofence_lng !== null && business.geofence_lng !== undefined && !isNaN(Number(business.geofence_lng)))
         ? String(business.geofence_lng)
-        : ((localShopLoc.lng !== undefined && localShopLoc.lng !== null && !isNaN(Number(localShopLoc.lng)))
+        : ((!localLocHasDummyCoords && localShopLoc.lng !== undefined && localShopLoc.lng !== null && !isNaN(Number(localShopLoc.lng)))
           ? String(localShopLoc.lng)
-          : (localExtra.geofence_lng !== undefined && localExtra.geofence_lng !== null && !isNaN(Number(localExtra.geofence_lng))
+          : ((!localExtraHasDummyCoords && localExtra.geofence_lng !== undefined && localExtra.geofence_lng !== null && !isNaN(Number(localExtra.geofence_lng)))
             ? String(localExtra.geofence_lng)
             : (isRootDefault ? "80.2268" : "")));
 
@@ -180,16 +264,19 @@ export function StoreSettings() {
         ? Number(business.geofence_radius_meters)
         : (localShopLoc.radius || (localExtra.geofence_radius_meters ? Number(localExtra.geofence_radius_meters) : 150));
 
-      const bEnabled = business.geofence_enabled !== undefined
-        ? business.geofence_enabled
-        : (localShopLoc.enabled !== undefined
-          ? localShopLoc.enabled
-          : (localExtra.geofence_enabled !== undefined ? localExtra.geofence_enabled : true));
+      const hasValidCoords = Boolean(bLat && bLng);
+      const bEnabled = !hasValidCoords
+        ? false
+        : (business.geofence_enabled !== undefined
+          ? business.geofence_enabled
+          : (localShopLoc.enabled !== undefined
+            ? localShopLoc.enabled
+            : (localExtra.geofence_enabled !== undefined ? localExtra.geofence_enabled : false)));
 
       setGeofenceLat(bLat);
       setGeofenceLng(bLng);
       setGeofenceRadius(Number(bRadius) || 150);
-      setGeofenceEnabled(bEnabled !== false);
+      setGeofenceEnabled(Boolean(bEnabled));
       setTimesheetEnabled(isModuleEnabled("timesheet"));
       setLoyaltyConfig(
         normalizeLoyaltyConfig((business as any).enabled_modules?.loyalty_config)
@@ -792,6 +879,18 @@ export function StoreSettings() {
     e.preventDefault();
     if (!business?.id) return;
 
+    const trimmedStoreEmail = isSuperAdmin
+      ? storeEmail.trim().toLowerCase()
+      : String((business as any)?.store_email || (business as any)?.enabled_modules?.store_email || storeEmail || "").trim().toLowerCase();
+    if (isSuperAdmin && trimmedStoreEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedStoreEmail)) {
+      toast({
+        title: "Invalid Store Mail ID",
+        description: "Please enter a valid email address (e.g. billing@yourstore.com).",
+        variant: "error",
+      });
+      return;
+    }
+
     setSaving(true);
     try {
       const numLat = geofenceLat !== "" && !isNaN(Number(geofenceLat)) ? Number(geofenceLat) : null;
@@ -800,10 +899,11 @@ export function StoreSettings() {
 
       const updatedProfile = {
         name: isSuperAdmin ? formatCafeName(name.trim() || business.name) : business.name,
-        logo_url: logoUrl.trim() || "/dummy-logo.svg",
-        signature_url: signatureUrl.trim() || "/default-signature.svg",
+        logo_url: logoUrl.trim(),
+        signature_url: signatureUrl.trim(),
         address: address.trim(),
         phone: phone.trim(),
+        store_email: trimmedStoreEmail,
         gstin: gstin.trim(),
         upi_id: upiId.trim(),
         upi_qr_url: upiQrUrl.trim(),
@@ -883,11 +983,128 @@ export function StoreSettings() {
     }
   }
 
+  // Business Profile Completion Tracker (8 client-configurable fields)
+  const profileCompletionItems = [
+    { key: "logo", label: "Shop Logo", done: isValidCustomLogo(logoUrl), targetId: "store-profile-brand-assets" },
+    { key: "signature", label: "Signature / Stamp", done: isValidCustomSig(signatureUrl), targetId: "store-profile-brand-assets" },
+    { key: "phone", label: "Phone Number", done: phone.trim().length > 0, targetId: "store-profile-phone" },
+    { key: "gstin", label: "GSTIN / Tax ID", done: gstin.trim().length > 0, targetId: "store-profile-gstin" },
+    { key: "upi_id", label: "UPI ID", done: upiId.trim().length > 0, targetId: "store-profile-upi" },
+    { key: "upi_qr", label: "UPI QR Code", done: upiQrUrl.trim().length > 0, targetId: "store-profile-upi-qr" },
+    { key: "address", label: "Store Address", done: address.trim().length > 0, targetId: "store-profile-address" },
+    {
+      key: "geofence",
+      label: "Store Location",
+      done:
+        geofenceLat.trim() !== "" &&
+        geofenceLng.trim() !== "" &&
+        !isNaN(Number(geofenceLat)) &&
+        !isNaN(Number(geofenceLng)),
+      targetId: "store-profile-geofence",
+    },
+  ];
+  const completedProfileCount = profileCompletionItems.filter((item) => item.done).length;
+  const profileCompletionPct = Math.round((completedProfileCount / profileCompletionItems.length) * 100);
+  const isProfileComplete = profileCompletionPct === 100;
+
+  function focusProfileSection(targetId: string) {
+    if (typeof document === "undefined") return;
+    const el = document.getElementById(targetId);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+      setTimeout(() => el.focus(), 250);
+    }
+  }
+
   return (
     <div className="max-w-4xl mx-auto">
       <form onSubmit={saveSettings} className="space-y-4 sm:space-y-5">
+        {/* Profile Completion Progress Card */}
+        <section
+          className={cn(
+            "rounded-2xl border p-4 sm:p-5 shadow-2xs transition-colors",
+            isProfileComplete
+              ? "bg-emerald-50/50 border-emerald-200"
+              : "bg-white border-[#E2E8F0]"
+          )}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-sm font-extrabold text-[#0F172A]">
+                  Business Profile Completion
+                </h2>
+                <span
+                  className={cn(
+                    "text-[11px] font-extrabold px-2 py-0.5 rounded-full border",
+                    isProfileComplete
+                      ? "bg-emerald-100 text-emerald-700 border-emerald-200"
+                      : "bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]"
+                  )}
+                >
+                  {completedProfileCount}/{profileCompletionItems.length} completed
+                </span>
+              </div>
+              <p className="text-xs text-[#64748B] mt-0.5">
+                {isProfileComplete
+                  ? "Your business profile is 100% complete and ready for bills, invoices & attendance."
+                  : "Fill in the remaining details below to reach 100% and unlock branded bills & invoices."}
+              </p>
+            </div>
+            <div
+              className={cn(
+                "text-xl sm:text-2xl font-black tabular-nums shrink-0",
+                isProfileComplete ? "text-emerald-600" : "text-[#2563EB]"
+              )}
+            >
+              {profileCompletionPct}%
+            </div>
+          </div>
+
+          <div
+            className="mt-3 h-2.5 w-full rounded-full bg-slate-100 overflow-hidden"
+            role="progressbar"
+            aria-valuenow={profileCompletionPct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Business profile completion percentage"
+          >
+            <div
+              className={cn(
+                "h-full rounded-full transition-all duration-300 ease-out",
+                isProfileComplete ? "bg-emerald-500" : "bg-[#2563EB]"
+              )}
+              style={{ width: `${profileCompletionPct}%` }}
+            />
+          </div>
+
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {profileCompletionItems.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => focusProfileSection(item.targetId)}
+                className={cn(
+                  "inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer",
+                  item.done
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200/80"
+                    : "bg-slate-50 hover:bg-[#EFF6FF] text-slate-600 hover:text-[#1D4ED8] border-slate-200 hover:border-[#BFDBFE]"
+                )}
+              >
+                {item.done ? (
+                  <Check className="w-3 h-3 text-emerald-600 shrink-0" aria-hidden="true" />
+                ) : (
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" aria-hidden="true" />
+                )}
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+
         {/* Card 1: Brand Assets (Logo & Signature) */}
-        <section className="bg-white rounded-2xl border border-[#E2E8F0] shadow-2xs overflow-hidden">
+        <section id="store-profile-brand-assets" className="bg-white rounded-2xl border border-[#E2E8F0] shadow-2xs overflow-hidden">
           <div className="px-4 py-3.5 sm:px-5 border-b border-slate-100 flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[#2563EB] flex items-center justify-center shrink-0">
               <ImageIcon className="w-4 h-4" aria-hidden="true" />
@@ -942,48 +1159,50 @@ export function StoreSettings() {
                     />
                   </label>
 
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      setLogoUrl("/dummy-logo.svg");
-                      if (business?.id) {
-                        try {
-                          const extraKey = `bftone_tenant_extra_${business.id}`;
-                          const existingExtraStr = localStorage.getItem(extraKey);
-                          const existingExtra = existingExtraStr ? JSON.parse(existingExtraStr) : {};
-                          localStorage.setItem(extraKey, JSON.stringify({ ...existingExtra, logo_url: "/dummy-logo.svg" }));
+                  {logoUrl && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setLogoUrl("");
+                        if (business?.id) {
+                          try {
+                            const extraKey = `bftone_tenant_extra_${business.id}`;
+                            const existingExtraStr = localStorage.getItem(extraKey);
+                            const existingExtra = existingExtraStr ? JSON.parse(existingExtraStr) : {};
+                            localStorage.setItem(extraKey, JSON.stringify({ ...existingExtra, logo_url: "" }));
 
-                          const cachedStr = localStorage.getItem("bftone_tenant_cache");
-                          if (cachedStr) {
-                            const parsed = JSON.parse(cachedStr);
-                            localStorage.setItem("bftone_tenant_cache", JSON.stringify({
-                              ...parsed,
-                              business: {
-                                ...(parsed.business || {}),
-                                logo_url: "/dummy-logo.svg",
-                              },
-                            }));
-                          }
+                            const cachedStr = localStorage.getItem("bftone_tenant_cache");
+                            if (cachedStr) {
+                              const parsed = JSON.parse(cachedStr);
+                              localStorage.setItem("bftone_tenant_cache", JSON.stringify({
+                                ...parsed,
+                                business: {
+                                  ...(parsed.business || {}),
+                                  logo_url: "",
+                                },
+                              }));
+                            }
 
-                          const headers = await getAuthHeaders();
-                          await fetch("/api/business/profile", {
-                            method: "POST",
-                            headers,
-                            body: JSON.stringify({
-                              businessId: business.id,
-                              logo_url: "/dummy-logo.svg",
-                            }),
-                          });
+                            const headers = await getAuthHeaders();
+                            await fetch("/api/business/profile", {
+                              method: "POST",
+                              headers,
+                              body: JSON.stringify({
+                                businessId: business.id,
+                                logo_url: "",
+                              }),
+                            });
 
-                          await refreshBusiness();
-                          toast({ title: "Reset to Default Logo", description: "Default CounterCub logo restored.", variant: "info" });
-                        } catch {}
-                      }
-                    }}
-                    className="h-8 px-2.5 rounded-lg text-xs font-semibold text-[#64748B] hover:text-[#0F172A] hover:bg-slate-200/60 transition cursor-pointer"
-                  >
-                    Reset
-                  </button>
+                            await refreshBusiness();
+                            toast({ title: "Logo Removed", description: "Store logo has been cleared.", variant: "info" });
+                          } catch {}
+                        }
+                      }}
+                      className="h-8 px-2.5 rounded-lg text-xs font-semibold text-[#64748B] hover:text-[#0F172A] hover:bg-slate-200/60 transition cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -1029,48 +1248,50 @@ export function StoreSettings() {
                     />
                   </label>
 
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      setSignatureUrl("/default-signature.svg");
-                      if (business?.id) {
-                        try {
-                          const extraKey = `bftone_tenant_extra_${business.id}`;
-                          const existingExtraStr = localStorage.getItem(extraKey);
-                          const existingExtra = existingExtraStr ? JSON.parse(existingExtraStr) : {};
-                          localStorage.setItem(extraKey, JSON.stringify({ ...existingExtra, signature_url: "/default-signature.svg" }));
+                  {signatureUrl && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setSignatureUrl("");
+                        if (business?.id) {
+                          try {
+                            const extraKey = `bftone_tenant_extra_${business.id}`;
+                            const existingExtraStr = localStorage.getItem(extraKey);
+                            const existingExtra = existingExtraStr ? JSON.parse(existingExtraStr) : {};
+                            localStorage.setItem(extraKey, JSON.stringify({ ...existingExtra, signature_url: "" }));
 
-                          const cachedStr = localStorage.getItem("bftone_tenant_cache");
-                          if (cachedStr) {
-                            const parsed = JSON.parse(cachedStr);
-                            localStorage.setItem("bftone_tenant_cache", JSON.stringify({
-                              ...parsed,
-                              business: {
-                                ...(parsed.business || {}),
-                                signature_url: "/default-signature.svg",
-                              },
-                            }));
-                          }
+                            const cachedStr = localStorage.getItem("bftone_tenant_cache");
+                            if (cachedStr) {
+                              const parsed = JSON.parse(cachedStr);
+                              localStorage.setItem("bftone_tenant_cache", JSON.stringify({
+                                ...parsed,
+                                business: {
+                                  ...(parsed.business || {}),
+                                  signature_url: "",
+                                },
+                              }));
+                            }
 
-                          const headers = await getAuthHeaders();
-                          await fetch("/api/business/profile", {
-                            method: "POST",
-                            headers,
-                            body: JSON.stringify({
-                              businessId: business.id,
-                              signature_url: "/default-signature.svg",
-                            }),
-                          });
+                            const headers = await getAuthHeaders();
+                            await fetch("/api/business/profile", {
+                              method: "POST",
+                              headers,
+                              body: JSON.stringify({
+                                businessId: business.id,
+                                signature_url: "",
+                              }),
+                            });
 
-                          await refreshBusiness();
-                          toast({ title: "Reset to Default Signature", description: "Default signature restored.", variant: "info" });
-                        } catch {}
-                      }
-                    }}
-                    className="h-8 px-2.5 rounded-lg text-xs font-semibold text-[#64748B] hover:text-[#0F172A] hover:bg-slate-200/60 transition cursor-pointer"
-                  >
-                    Reset
-                  </button>
+                            await refreshBusiness();
+                            toast({ title: "Signature Removed", description: "Authorised signature has been cleared.", variant: "info" });
+                          } catch {}
+                        }
+                      }}
+                      className="h-8 px-2.5 rounded-lg text-xs font-semibold text-[#64748B] hover:text-[#0F172A] hover:bg-slate-200/60 transition cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -1124,24 +1345,13 @@ export function StoreSettings() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="store-profile-name"
-                    className="text-xs font-bold text-[#0F172A] flex items-center gap-1.5"
-                  >
-                    <Store className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
-                    <span>Store / Business Name</span>
-                  </label>
-                  {!isSuperAdmin ? (
-                    <span className="bg-slate-100 text-[#64748B] border border-[#E2E8F0] text-[10px] font-bold px-2 py-0.5 rounded-md whitespace-nowrap">
-                      Locked
-                    </span>
-                  ) : (
-                    <span className="bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] text-[10px] font-bold px-2 py-0.5 rounded-md whitespace-nowrap">
-                      Editable
-                    </span>
-                  )}
-                </div>
+                <label
+                  htmlFor="store-profile-name"
+                  className="text-xs font-bold text-[#0F172A] flex items-center gap-1.5"
+                >
+                  <Store className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
+                  <span>Store / Business Name</span>
+                </label>
                 <Input
                   id="store-profile-name"
                   required
@@ -1183,22 +1393,29 @@ export function StoreSettings() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="space-y-1.5">
                 <label
-                  htmlFor="store-profile-upi"
+                  htmlFor="store-profile-email"
                   className="text-xs font-bold text-[#0F172A] flex items-center gap-1.5"
                 >
-                  <CreditCard className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
-                  <span>Store UPI ID</span>
+                  <Mail className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
+                  <span>Store Mail ID</span>
                 </label>
                 <Input
-                  id="store-profile-upi"
-                  placeholder="e.g. royalbaker@okaxis"
-                  value={upiId}
-                  onChange={(e) => setUpiId(e.target.value)}
-                  className="font-mono placeholder:font-sans placeholder:text-[13px]"
+                  id="store-profile-email"
+                  type="email"
+                  disabled={!isSuperAdmin}
+                  placeholder="Registered Store Admin Mail ID"
+                  value={storeEmail}
+                  onChange={(e) => setStoreEmail(e.target.value)}
+                  className={cn(
+                    "font-semibold placeholder:text-[13px]",
+                    !isSuperAdmin && "bg-slate-100/90 text-slate-700 border-slate-200 cursor-not-allowed select-none"
+                  )}
                 />
-                <p className="text-[11px] text-[#64748B]">
-                  Auto-included in WhatsApp collection links &amp; PDF statements.
-                </p>
+                {!isSuperAdmin && (
+                  <p className="text-[11px] text-[#64748B]">
+                    Locked to your registered Store Admin Mail ID. Contact Super Admin to change.
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -1219,8 +1436,28 @@ export function StoreSettings() {
               </div>
             </div>
 
+            <div className="space-y-1.5">
+              <label
+                htmlFor="store-profile-upi"
+                className="text-xs font-bold text-[#0F172A] flex items-center gap-1.5"
+              >
+                <CreditCard className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
+                <span>Store UPI ID</span>
+              </label>
+              <Input
+                id="store-profile-upi"
+                placeholder="e.g. royalbaker@okaxis"
+                value={upiId}
+                onChange={(e) => setUpiId(e.target.value)}
+                className="font-mono placeholder:font-sans placeholder:text-[13px]"
+              />
+              <p className="text-[11px] text-[#64748B]">
+                Auto-included in WhatsApp collection links &amp; PDF statements.
+              </p>
+            </div>
+
             {/* Payment UPI QR Code Upload */}
-            <div className="p-3.5 rounded-xl bg-slate-50/80 border border-[#E2E8F0] flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+            <div id="store-profile-upi-qr" className="p-3.5 rounded-xl bg-slate-50/80 border border-[#E2E8F0] flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-16 h-16 rounded-xl bg-white border border-[#E2E8F0] flex items-center justify-center overflow-hidden shrink-0 shadow-2xs">
                   {upiQrUrl ? (
@@ -1290,7 +1527,7 @@ export function StoreSettings() {
         </section>
 
         {/* Card 3: Location & Attendance Geofence */}
-        <section className="bg-white rounded-2xl border border-[#E2E8F0] shadow-2xs overflow-hidden">
+        <section id="store-profile-geofence" className="bg-white rounded-2xl border border-[#E2E8F0] shadow-2xs overflow-hidden">
           <div className="px-4 py-3.5 sm:px-5 border-b border-slate-100 flex items-center justify-between gap-3">
             <div className="min-w-0 flex-1 flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[#2563EB] flex items-center justify-center shrink-0">

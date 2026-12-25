@@ -143,6 +143,21 @@ export function useProfile() {
                             headers: { Authorization: `Bearer ${token}` },
                             cache: 'no-store',
                         });
+                        if (res.status === 403) {
+                            const errBody = await res.json().catch(() => ({}));
+                            const errMsg = String(errBody?.error || '').toLowerCase();
+                            if (errMsg.includes('suspended') || errMsg.includes('disabled')) {
+                                cachedProfileFlags = null;
+                                cachedProfileUserId = null;
+                                try {
+                                    await supabaseClient.auth.signOut({ scope: 'local' });
+                                } catch {}
+                                if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+                                    window.location.replace('/login?suspended=1');
+                                }
+                                return;
+                            }
+                        }
                         if (res.ok) {
                             const payload = await res.json();
                             if (payload?.flags && !isCancelled) {

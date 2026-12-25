@@ -45,6 +45,7 @@ export async function POST(request: Request) {
       signature_url,
       address,
       phone,
+      store_email,
       gstin,
       upi_id,
       upi_qr_url,
@@ -71,14 +72,14 @@ export async function POST(request: Request) {
     };
 
     if (logo_url !== undefined) {
-      const logoCheck = sanitizeAssetUrl(logo_url, "/dummy-logo.svg");
+      const logoCheck = sanitizeAssetUrl(logo_url, "");
       if (!logoCheck.ok) {
         return NextResponse.json({ error: logoCheck.error }, { status: 400 });
       }
       updatePayload.logo_url = logoCheck.value;
     }
     if (signature_url !== undefined) {
-      const sigCheck = sanitizeAssetUrl(signature_url, "/default-signature.svg");
+      const sigCheck = sanitizeAssetUrl(signature_url, "");
       if (!sigCheck.ok) {
         return NextResponse.json({ error: sigCheck.error }, { status: 400 });
       }
@@ -94,7 +95,13 @@ export async function POST(request: Request) {
       updatePayload.gstin = typeof gstin === "string" ? gstin.trim().slice(0, 32) : "";
     }
 
-    if (upi_id !== undefined || upi_qr_url !== undefined || timesheet_enabled !== undefined || loyalty_config !== undefined) {
+    if (
+      store_email !== undefined ||
+      upi_id !== undefined ||
+      upi_qr_url !== undefined ||
+      timesheet_enabled !== undefined ||
+      loyalty_config !== undefined
+    ) {
       const { data: currentBiz } = await supa
         .from("businesses")
         .select("enabled_modules")
@@ -105,6 +112,13 @@ export async function POST(request: Request) {
         ...((currentBiz?.enabled_modules as Record<string, unknown> | null) || {}),
       };
 
+      if (store_email !== undefined && caller.isSuperAdmin) {
+        const trimmedEmail = typeof store_email === "string" ? store_email.trim().toLowerCase().slice(0, 160) : "";
+        if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+          return NextResponse.json({ error: "Please enter a valid Store Mail ID." }, { status: 400 });
+        }
+        nextModules.store_email = trimmedEmail;
+      }
       if (upi_id !== undefined) {
         nextModules.upi_id = typeof upi_id === "string" ? upi_id.trim().slice(0, 100) : "";
       }
@@ -157,7 +171,7 @@ export async function POST(request: Request) {
       const minimalPayload: Record<string, unknown> = {
         updated_at: new Date().toISOString(),
       };
-      if (logo_url !== undefined) minimalPayload.logo_url = logo_url || "/dummy-logo.svg";
+      if (logo_url !== undefined) minimalPayload.logo_url = logo_url || "";
       if (caller.isSuperAdmin && name?.trim()) minimalPayload.name = name.trim();
       if (geofence_lat !== undefined) minimalPayload.geofence_lat = geofence_lat !== null ? Number(geofence_lat) : null;
       if (geofence_lng !== undefined) minimalPayload.geofence_lng = geofence_lng !== null ? Number(geofence_lng) : null;
@@ -178,6 +192,10 @@ export async function POST(request: Request) {
     if (updatedBiz) {
       updatedBiz = {
         ...updatedBiz,
+        store_email:
+          store_email !== undefined && caller.isSuperAdmin
+            ? (typeof store_email === "string" ? store_email.trim().toLowerCase() : "")
+            : (updatedBiz.enabled_modules?.store_email ?? updatedBiz.store_email ?? ""),
         upi_id: upi_id !== undefined ? upi_id : (updatedBiz.enabled_modules?.upi_id ?? updatedBiz.upi_id ?? ""),
       };
     }
