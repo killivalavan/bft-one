@@ -5,6 +5,7 @@ import Link from "next/link";
 import { addDays, format, isToday, isTomorrow, isYesterday, parseISO, subDays } from "date-fns";
 import { cn } from "@/lib/utils/cn";
 import { type BakerProduct, capitalizeWords, formatCafeName } from "@/lib/utils/bakerUtils";
+import { formatSlipTime } from "@/lib/utils/b2bSlipWhatsapp";
 import {
   ArrowUpRight,
   Calendar,
@@ -408,6 +409,7 @@ export function LiveDispatchSlipRail({
             <div className="min-w-0">
               <p className="text-[11px] font-extrabold text-emerald-900 truncate">
                 ✓ Saved {lastExpressSlip.invoiceNumber}
+                {formatSlipTime(lastExpressSlip) ? ` · ${formatSlipTime(lastExpressSlip)}` : ""}
               </p>
               <p className="text-[10px] font-semibold text-emerald-700 truncate">
                 {formatCafeName(lastExpressSlip.customerName)} ·{" "}

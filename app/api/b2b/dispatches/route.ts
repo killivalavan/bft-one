@@ -15,10 +15,14 @@ function toIsoDateOnly(input: any): string {
   if (input) {
     const parsed = new Date(input);
     if (!isNaN(parsed.getTime())) {
-      return parsed.toISOString().split("T")[0];
+      const y = parsed.getFullYear();
+      const m = String(parsed.getMonth() + 1).padStart(2, "0");
+      const d = String(parsed.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
     }
   }
-  return new Date().toISOString().split("T")[0];
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
 export async function GET(req: Request) {
@@ -46,7 +50,8 @@ export async function GET(req: Request) {
       .from("b2b_dispatches")
       .select("*")
       .eq("business_id", businessId)
-      .order("date", { ascending: false });
+      .order("date", { ascending: false })
+      .order("created_at", { ascending: false });
 
     if (!tableError && tableData && tableData.length > 0) {
       const b2bRows = tableData.filter((d: any) => !d.channel || d.channel === "b2b");
@@ -192,8 +197,15 @@ export async function POST(req: Request) {
       status = paidAmount >= absCredit ? "paid" : "unpaid";
     }
 
-    const isoDate = toIsoDateOnly(body.date);
+    const isoDate = toIsoDateOnly(body.dateIso || body.date);
     const isoDueDate = body.dueDate ? toIsoDateOnly(body.dueDate) : null;
+    const nowIso = new Date().toISOString();
+    const createdAtIso =
+      typeof body.createdAt === "string" && !isNaN(new Date(body.createdAt).getTime())
+        ? body.createdAt
+        : typeof body.created_at === "string" && !isNaN(new Date(body.created_at).getTime())
+          ? body.created_at
+          : nowIso;
 
     const dispatchPayload = {
       id,
@@ -216,7 +228,8 @@ export async function POST(req: Request) {
       notes: body.notes || "",
       vehicle_no: body.vehicleNo || "",
       driver_name: body.driverName || "",
-      updated_at: new Date().toISOString(),
+      created_at: createdAtIso,
+      updated_at: nowIso,
     };
 
     // 1. Try relational table upsert
@@ -266,6 +279,7 @@ export async function POST(req: Request) {
       totalAmount,
       paidAmount,
       balanceDue,
+      createdAt: createdAtIso,
     };
 
     const updatedInvoices = [

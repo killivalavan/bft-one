@@ -38,6 +38,9 @@ import {
   generateWhatsAppSlipMessage,
   resolveBusinessPaymentContact,
   summarizeB2BSlip,
+  formatSlipDisplayDate,
+  formatSlipTime,
+  formatSlipDateWithTime,
 } from "@/lib/utils/b2bSlipWhatsapp";
 import { resolveStoreWhatsAppConfig } from "@/lib/whatsapp/whatsappConfig";
 import { openWhatsAppDeepLink, WHATSAPP_WINDOW_NAME } from "@/lib/whatsapp/deepLink";
@@ -274,11 +277,25 @@ export default function BakerDispatchPage() {
     };
   }, [bizId, business?.id]);
 
-  // Synchronize cloud data reactively from TanStack Query
+  // Synchronize cloud data reactively from TanStack Query (preserving any freshly saved local slip not yet returned)
   useEffect(() => {
     if (cloudWorkspace) {
       if (Array.isArray(cloudWorkspace.invoices) && cloudWorkspace.invoices.length > 0) {
-        setSavedInvoices(cloudWorkspace.invoices);
+        setSavedInvoices((prev) => {
+          const cloudIds = new Set(
+            cloudWorkspace.invoices.map((inv: any) => String(inv.id || inv.invoiceNumber || ""))
+          );
+          const nowMs = Date.now();
+          const freshLocalOnly = prev.filter((inv: any) => {
+            const key = String(inv.id || inv.invoiceNumber || "");
+            if (!key || cloudIds.has(key)) return false;
+            const ts = inv.createdAt || inv.created_at;
+            if (!ts) return false;
+            const ms = new Date(ts).getTime();
+            return Number.isFinite(ms) && nowMs - ms < 60_000;
+          });
+          return [...freshLocalOnly, ...cloudWorkspace.invoices];
+        });
       }
       if (Array.isArray(cloudWorkspace.products)) {
         setProducts(cloudWorkspace.products.map(normalizeBakerProduct).filter((p: any) => p.is_active));
@@ -967,6 +984,7 @@ export default function BakerDispatchPage() {
       grossDelivered: grossDeliveredTotal,
       returnDeduction: returnDeductionTotal,
       date: dateStr,
+      dateIso: isoDateStr,
       dueDate: dateStr,
       clientId: isWalkinSelected ? "walkin" : selectedStore.id,
       customerName: selectedStore.name,
@@ -1136,7 +1154,7 @@ export default function BakerDispatchPage() {
     const { message } = generateWhatsAppSlipMessage({
       slip: {
         invoiceNumber: slip.invoiceNumber,
-        date: slip.date,
+        date: formatSlipDateWithTime(slip) || slip.date,
         customerName: slip.customerName,
         customerPhone: recipientPhone,
         totalAmount: slip.totalAmount,
@@ -1257,7 +1275,7 @@ export default function BakerDispatchPage() {
       customerName: slip.customerName,
       customerPhone: slip.customerPhone,
       customerAddress: slip.customerAddress,
-      date: slip.date,
+      date: formatSlipDateWithTime(slip) || slip.date,
       items: summary.allItems.map((it) => ({
         name: capitalizeWords(it.name),
         qty: it.qty,
@@ -1326,20 +1344,6 @@ export default function BakerDispatchPage() {
     try {
       const slip = await createDeliverySlip({ openModal: true });
       if (!slip) return;
-      const summary = summarizeB2BSlip(slip);
-      toast({
-        title: summary.isMixed
-          ? "Delivery & Return Slip Recorded! 📦🔄"
-          : summary.isPureReturn
-            ? "Return Slip Recorded! 🔄"
-            : "Delivery Slip Recorded! 📦",
-        description: summary.isMixed
-          ? `Slip ${slip.invoiceNumber} saved for ${slip.customerName} (Net ${summary.netTotal < 0 ? "-" : ""}₹${Math.abs(summary.netTotal).toLocaleString("en-IN")}).`
-          : summary.isPureReturn
-            ? `Return Slip ${slip.invoiceNumber} recorded. Amount deducted from ${slip.customerName}.`
-            : `Slip ${slip.invoiceNumber} recorded for ${slip.customerName}.`,
-        variant: "success",
-      });
       resetSlipDraft();
     } finally {
       setSavingIntent(null);
@@ -1400,15 +1404,31 @@ export default function BakerDispatchPage() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [activeTab, createdSlipModal, viewingSlipDetails, isAddStoreOpen, selectedStore, hasAnyItems, isSaving]);
 
-  // Filtered History
+  // Filtered History — always sorted newest-first by exact creation timestamp (then slip date)
   const filteredHistory = useMemo(() => {
-    if (!historySearch.trim()) return savedInvoices;
-    const q = historySearch.toLowerCase();
-    return savedInvoices.filter(
-      (inv) =>
-        (inv.invoiceNumber && inv.invoiceNumber.toLowerCase().includes(q)) ||
-        (inv.customerName && inv.customerName.toLowerCase().includes(q))
-    );
+    const getSortMs = (inv: any): number => {
+      const ts = inv?.createdAt || inv?.created_at || inv?.updated_at;
+      if (ts && typeof ts === "string" && !/^\d{4}-\d{2}-\d{2}$/.test(ts.trim())) {
+        const ms = new Date(ts).getTime();
+        if (Number.isFinite(ms)) return ms;
+      }
+      if (inv?.date) {
+        const ms = new Date(inv.date).getTime();
+        if (Number.isFinite(ms)) return ms;
+      }
+      return 0;
+    };
+
+    const q = historySearch.trim().toLowerCase();
+    const list = q
+      ? savedInvoices.filter(
+          (inv) =>
+            (inv.invoiceNumber && inv.invoiceNumber.toLowerCase().includes(q)) ||
+            (inv.customerName && inv.customerName.toLowerCase().includes(q))
+        )
+      : savedInvoices;
+
+    return [...list].sort((a, b) => getSortMs(b) - getSortMs(a));
   }, [savedInvoices, historySearch]);
 
   return (
@@ -2620,7 +2640,12 @@ export default function BakerDispatchPage() {
                               </span>
                             ) : null}
                             <span className="text-slate-300">•</span>
-                            <span className="text-[#64748B] font-medium">{slip.date}</span>
+                            <span className="text-[#64748B] font-medium">
+                              {formatSlipDisplayDate(slip.date) || slip.date}
+                              {formatSlipTime(slip) ? (
+                                <span className="text-slate-400 font-semibold ml-1">· {formatSlipTime(slip)}</span>
+                              ) : null}
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -2763,7 +2788,7 @@ export default function BakerDispatchPage() {
                     <thead>
                       <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider">
                         <th className="py-3 px-4 whitespace-nowrap">Slip #</th>
-                        <th className="py-3 px-4 whitespace-nowrap">Date</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Date &amp; Time</th>
                         <th className="py-3 px-4 whitespace-nowrap">Store / Client</th>
                         <th className="py-3 px-4 whitespace-nowrap">Items Summary</th>
                         <th className="py-3 px-4 whitespace-nowrap">Total Amount</th>
@@ -2796,7 +2821,16 @@ export default function BakerDispatchPage() {
                               </div>
                             </td>
                             <td className="py-3.5 px-4 text-slate-600 whitespace-nowrap">
-                              {slip.date}
+                              <div className="flex flex-col leading-tight">
+                                <span className="font-semibold text-slate-700">
+                                  {formatSlipDisplayDate(slip.date) || slip.date}
+                                </span>
+                                {formatSlipTime(slip) && (
+                                  <span className="text-[10.5px] font-medium text-slate-400 mt-0.5 tabular-nums">
+                                    {formatSlipTime(slip)}
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="py-3.5 px-4 whitespace-nowrap">
                               <div className="flex items-center gap-1.5 font-extrabold text-sm text-[#0F172A] tracking-tight font-sans">
@@ -3026,8 +3060,10 @@ export default function BakerDispatchPage() {
 
                 <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 space-y-1.5 text-xs">
                   <div className="flex justify-between text-slate-600">
-                    <span>Date:</span>
-                    <span className="font-semibold text-slate-800">{createdSlipModal.date}</span>
+                    <span>Date &amp; Time:</span>
+                    <span className="font-semibold text-slate-800">
+                      {formatSlipDateWithTime(createdSlipModal) || createdSlipModal.date}
+                    </span>
                   </div>
                   {isMixed && (
                     <>
@@ -3236,7 +3272,10 @@ export default function BakerDispatchPage() {
 
                 <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 space-y-1 text-xs">
                   <p><strong className="text-slate-700">{isRet && !isMixed ? "Client / Café:" : "Delivered To:"}</strong> {viewingSlipDetails.customerName}</p>
-                  <p><strong className="text-slate-700">Date:</strong> {viewingSlipDetails.date}</p>
+                  <p>
+                    <strong className="text-slate-700">Date &amp; Time:</strong>{" "}
+                    {formatSlipDateWithTime(viewingSlipDetails) || viewingSlipDetails.date}
+                  </p>
                   <p><strong className="text-slate-700">Phone:</strong> {viewingSlipDetails.customerPhone || "N/A"}</p>
                   <p><strong className="text-slate-700">Status:</strong> {isRet ? "Deducted from Outstanding Balance" : viewingSlipDetails.status === "paid" ? "Settled (Paid)" : "Pending Dues"}</p>
                 </div>

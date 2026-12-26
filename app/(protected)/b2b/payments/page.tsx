@@ -19,6 +19,8 @@ import {
   buildWhatsAppPaymentLines,
   resolveBusinessPaymentContact,
   summarizeB2BSlip,
+  formatSlipDisplayDate,
+  formatSlipTime,
 } from "@/lib/utils/b2bSlipWhatsapp";
 import { resolveStoreWhatsAppConfig } from "@/lib/whatsapp/whatsappConfig";
 import { openWhatsAppDeepLink } from "@/lib/whatsapp/deepLink";
@@ -1113,7 +1115,12 @@ export default function BakerPaymentsPage() {
                               </span>
                             ) : null}
                             <span className="text-slate-300">•</span>
-                            <span className="text-[#64748B] font-medium">{inv.date}</span>
+                            <span className="text-[#64748B] font-medium">
+                              {formatSlipDisplayDate(inv.date) || inv.date}
+                              {formatSlipTime(inv) ? (
+                                <span className="text-slate-400 ml-1">· {formatSlipTime(inv)}</span>
+                              ) : null}
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -1262,7 +1269,16 @@ export default function BakerPaymentsPage() {
                               </span>
                             </button>
                           </td>
-                          <td className="py-3.5 px-4 text-[#64748B] font-medium whitespace-nowrap">{inv.date}</td>
+                          <td className="py-3.5 px-4 text-[#64748B] font-medium whitespace-nowrap">
+                            <div className="flex flex-col leading-tight">
+                              <span>{formatSlipDisplayDate(inv.date) || inv.date}</span>
+                              {formatSlipTime(inv) && (
+                                <span className="text-[10.5px] text-slate-400 mt-0.5 tabular-nums">
+                                  {formatSlipTime(inv)}
+                                </span>
+                              )}
+                            </div>
+                          </td>
                           <td className="py-3.5 px-4 font-black text-base whitespace-nowrap">
                             {isRet ? (
                               <span className="text-amber-800 font-mono">

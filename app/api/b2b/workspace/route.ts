@@ -55,9 +55,9 @@ export async function GET(req: Request) {
 
     // 1. Check primary relational tables
     const [dispatchesRes, productsRes, paymentsRes, expensesRes, broadcastsRes, clientsRes] = await Promise.all([
-      supa.from("b2b_dispatches").select("*").eq("business_id", businessId).order("date", { ascending: false }),
+      supa.from("b2b_dispatches").select("*").eq("business_id", businessId).order("date", { ascending: false }).order("created_at", { ascending: false }),
       supa.from("b2b_products").select(B2B_PRODUCT_PUBLIC_COLUMNS).eq("business_id", businessId),
-      supa.from("b2b_payments").select("*").eq("business_id", businessId).order("date", { ascending: false }),
+      supa.from("b2b_payments").select("*").eq("business_id", businessId).order("date", { ascending: false }).order("created_at", { ascending: false }),
       supa.from("b2b_expenses").select("*").eq("business_id", businessId).order("date", { ascending: false }),
       supa.from("b2b_broadcasts").select("*").eq("business_id", businessId).order("created_at", { ascending: false }),
       supa.from("b2b_clients").select("*").eq("business_id", businessId).order("name", { ascending: true }),

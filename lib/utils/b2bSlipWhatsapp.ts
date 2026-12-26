@@ -279,13 +279,51 @@ export function buildWhatsAppPaymentLines(
 
 export function formatSlipDisplayDate(dateStr?: string): string {
   if (!dateStr) return "";
-  const d = new Date(dateStr);
+  const trimmed = dateStr.trim();
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (isoMatch) {
+    const year = Number(isoMatch[1]);
+    const monthIdx = Number(isoMatch[2]) - 1;
+    const day = Number(isoMatch[3]);
+    return `${day} ${months[monthIdx] || ""} ${year}`.trim();
+  }
+  const d = new Date(trimmed);
   if (isNaN(d.getTime())) return dateStr;
   const day = d.getDate();
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const month = months[d.getMonth()] || d.toLocaleString("en-US", { month: "short" });
   const year = d.getFullYear();
   return `${day} ${month} ${year}`;
+}
+
+export function formatSlipTime(slipOrIso?: any): string {
+  const raw =
+    typeof slipOrIso === "string"
+      ? slipOrIso
+      : slipOrIso?.createdAt || slipOrIso?.created_at || slipOrIso?.updated_at;
+  if (!raw || typeof raw !== "string") return "";
+  // Ignore date-only strings that have no time component
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) return "";
+  const d = new Date(raw);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("en-IN", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
+
+export function formatSlipDateWithTime(slip?: {
+  date?: string;
+  createdAt?: string;
+  created_at?: string;
+  updated_at?: string;
+} | null): string {
+  if (!slip) return "";
+  const datePart = formatSlipDisplayDate(slip.date) || slip.date || "";
+  const timePart = formatSlipTime(slip);
+  if (datePart && timePart) return `${datePart} · ${timePart}`;
+  return datePart || timePart;
 }
 
 export function formatContactNumber(phoneStr?: string): string {
@@ -313,7 +351,7 @@ export function generateWhatsAppSlipMessage(params: WhatsAppSlipParams): { messa
   const bizDisplayName = (business?.name || "Your Business").toUpperCase();
 
   const divider = "━━━━━━━━━━━━━━━━━━";
-  const displayDate = formatSlipDisplayDate(slip.date);
+  const displayDate = formatSlipDateWithTime(slip as any);
   const formattedStore = formatCafeName(slip.customerName);
 
   const summary = summarizeB2BSlip({
@@ -539,6 +577,8 @@ export function normalizeDispatch(inv: any) {
       ? "RETURN & CREDIT SLIP"
       : "DELIVERY SLIP";
 
+  const resolvedCreatedAt = inv.createdAt || inv.created_at || inv.updated_at || undefined;
+
   return {
     ...inv,
     id: inv.id || invoiceNumber,
@@ -569,6 +609,8 @@ export function normalizeDispatch(inv: any) {
     is_return: isReturn,
     title: inv.title || defaultTitle,
     date: inv.date || inv.invoice_date || (inv.created_at ? inv.created_at.split("T")[0] : new Date().toISOString().split("T")[0]),
+    createdAt: resolvedCreatedAt,
+    created_at: resolvedCreatedAt,
   };
 }
 

@@ -1,5 +1,5 @@
 import { formatCafeName, capitalizeWords } from "./bakerUtils.ts";
-import { summarizeB2BSlip } from "./b2bSlipWhatsapp.ts";
+import { summarizeB2BSlip, formatSlipDateWithTime } from "./b2bSlipWhatsapp.ts";
 import { numberToIndianRupeesWords } from "./numberToWords.ts";
 
 export type PrintPaperSize =
@@ -125,7 +125,7 @@ export function buildB2BPrintSlipHtml(params: PrintB2BSlipParams): string {
   const bizTitle = formatCafeName(businessName || "Merchant");
   const custTitle = formatCafeName(slip?.customerName || "Client / Recipient");
   const invNo = escapeHtml(slip?.invoiceNumber || slip?.slip_number || "");
-  const dateStr = escapeHtml(slip?.date || "");
+  const dateStr = escapeHtml(formatSlipDateWithTime(slip) || slip?.date || "");
   const custPhone = String(slip?.customerPhone || "").trim();
   const custAddr = String(slip?.customerAddress || "").trim();
 
