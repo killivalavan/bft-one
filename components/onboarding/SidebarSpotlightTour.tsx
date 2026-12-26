@@ -31,6 +31,23 @@ export function SidebarSpotlightTour() {
   const isTourActive = tour?.phase === "tour" && Boolean(tour.currentStep);
   const currentStep = tour?.currentStep ?? null;
 
+  const getTargetElement = useCallback(
+    (desktop: boolean, navId: string): HTMLElement | null => {
+      if (navId === "__mode_switcher__") {
+        return document.querySelector(
+          desktop ? '[data-tour-mode-switcher="desktop"]' : '[data-tour-mode-switcher="mobile"]'
+        ) as HTMLElement | null;
+      }
+      const sidebarScope = desktop
+        ? '[data-tour-sidebar="desktop"]'
+        : '[data-tour-sidebar="mobile"]';
+      return document.querySelector(
+        `${sidebarScope} [data-tour-nav-id="${navId}"]`
+      ) as HTMLElement | null;
+    },
+    []
+  );
+
   const measureTarget = useCallback(() => {
     if (typeof window === "undefined" || !currentStep) return;
     const desktop = window.innerWidth >= 768;
@@ -43,16 +60,7 @@ export function SidebarSpotlightTour() {
       }
     }
 
-    if (!desktop) {
-      setTargetRect(null);
-      return;
-    }
-
-    const selector =
-      currentStep.navId === "__mode_switcher__"
-        ? '[data-tour-mode-switcher="desktop"]'
-        : `[data-tour-nav-id="${currentStep.navId}"]`;
-    const el = document.querySelector(selector) as HTMLElement | null;
+    const el = getTargetElement(desktop, currentStep.navId);
 
     if (!el) {
       setTargetRect(null);
@@ -65,13 +73,19 @@ export function SidebarSpotlightTour() {
       return;
     }
 
+    // Ignore off-screen drawer while it is still sliding in from the left on mobile
+    if (!desktop && rect.right <= 8) {
+      setTargetRect(null);
+      return;
+    }
+
     setTargetRect({
       top: rect.top,
       left: rect.left,
       width: rect.width,
       height: rect.height,
     });
-  }, [currentStep]);
+  }, [currentStep, getTargetElement]);
 
   // Scroll the highlighted sidebar entry into view whenever step changes
   useEffect(() => {
@@ -80,33 +94,32 @@ export function SidebarSpotlightTour() {
     const scrollAndMeasure = () => {
       const desktop = window.innerWidth >= 768;
       setIsDesktop(desktop);
-      if (desktop) {
-        const selector =
-          currentStep.navId === "__mode_switcher__"
-            ? '[data-tour-mode-switcher="desktop"]'
-            : `[data-tour-nav-id="${currentStep.navId}"]`;
-        const el = document.querySelector(selector) as HTMLElement | null;
-        if (el) {
-          el.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        }
+      const el = getTargetElement(desktop, currentStep.navId);
+      if (el) {
+        el.scrollIntoView({
+          behavior: "smooth",
+          block: desktop ? "nearest" : "start",
+        });
       }
       measureTarget();
     };
 
     scrollAndMeasure();
-    // Re-measure after sidebar expand transition or smooth scroll settles
-    const t1 = window.setTimeout(measureTarget, 180);
-    const t2 = window.setTimeout(measureTarget, 360);
+    // Re-measure after sidebar expand / mobile drawer slide-in transition and smooth scroll settle
+    const t1 = window.setTimeout(measureTarget, 120);
+    const t2 = window.setTimeout(scrollAndMeasure, 320);
+    const t3 = window.setTimeout(measureTarget, 480);
 
     window.addEventListener("resize", measureTarget);
     window.addEventListener("scroll", measureTarget, true);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
+      window.clearTimeout(t3);
       window.removeEventListener("resize", measureTarget);
       window.removeEventListener("scroll", measureTarget, true);
     };
-  }, [isTourActive, currentStep, measureTarget]);
+  }, [isTourActive, currentStep, measureTarget, getTargetElement]);
 
   // Lock background page scroll while spotlight tour is active
   useEffect(() => {
@@ -170,6 +183,14 @@ export function SidebarSpotlightTour() {
     };
   }
 
+  // On mobile, place the sheet at the top if the spotlighted item would be covered by the bottom sheet
+  const mobileCardAtTop = Boolean(
+    !isDesktop &&
+      targetRect &&
+      typeof window !== "undefined" &&
+      targetRect.top + targetRect.height > window.innerHeight - cardHeight - 24
+  );
+
   return (
     <div
       className="fixed inset-0 z-[95]"
@@ -177,8 +198,8 @@ export function SidebarSpotlightTour() {
       aria-modal="true"
       aria-label={`Workspace tour step ${tour.stepIndex + 1} of ${tour.steps.length}: ${currentStep.title}`}
     >
-      {/* Dimmed backdrop — desktop uses spotlight cutout ring via massive box-shadow */}
-      {isDesktop && targetRect ? (
+      {/* Dimmed backdrop — uses spotlight cutout ring via massive box-shadow on both desktop and open mobile drawer */}
+      {targetRect ? (
         <>
           <div
             className="fixed inset-0 bg-transparent"
@@ -211,7 +232,7 @@ export function SidebarSpotlightTour() {
         className={
           isDesktop && targetRect
             ? "z-[96] rounded-2xl bg-white border border-slate-200 shadow-[0_24px_60px_rgba(11,19,43,0.45)] overflow-y-auto animate-in fade-in zoom-in-95 duration-150"
-            : "fixed inset-x-3 bottom-3 max-h-[calc(100dvh-24px)] overflow-y-auto sm:inset-auto sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-[400px] z-[96] rounded-3xl bg-white border border-slate-200 shadow-[0_24px_60px_rgba(11,19,43,0.5)] animate-in fade-in slide-in-from-bottom-4 duration-200"
+            : `fixed inset-x-3 ${mobileCardAtTop ? "top-3" : "bottom-3"} mx-auto max-w-[400px] max-h-[calc(100dvh-24px)] overflow-y-auto z-[96] rounded-3xl bg-white border border-slate-200 shadow-[0_24px_60px_rgba(11,19,43,0.5)] animate-in fade-in slide-in-from-bottom-4 duration-200`
         }
         onClick={(e) => e.stopPropagation()}
       >

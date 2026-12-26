@@ -4,6 +4,7 @@ import React, { useEffect } from "react";
 import { CounterCubMark } from "@/components/ui/SeyalLogo";
 import { useTenant } from "@/lib/context/TenantContext";
 import { getBusinessStoreId } from "@/lib/utils/storeIdGenerator";
+import { formatCafeName } from "@/lib/utils/bakerUtils";
 import { useOnboardingTour } from "./OnboardingTourContext";
 import { getQuickStartActionsForMode, QuickStartAction } from "@/lib/onboarding/tourCatalog";
 import {
@@ -68,7 +69,7 @@ export function ClientWelcomeModal() {
   if (!isOpen || !tour) return null;
 
   const { storeId } = getBusinessStoreId(business);
-  const storeName = business?.name || "Your Store";
+  const storeName = business?.name ? formatCafeName(business.name) : "Your Store";
   const quickActions = getQuickStartActionsForMode(tour.activeMode);
 
   const enabledModeBadges: Array<{ label: string; icon: React.ReactNode }> = [];

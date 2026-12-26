@@ -14,6 +14,7 @@ import { performClientLogout } from "@/lib/auth/clientLogout";
 import { getPlatformAdminUrl, getTenantUrl } from "@/lib/tenant/hostUrls";
 import { resolveCanonicalHostname } from "@/lib/tenant/hostnameResolver";
 import { getBusinessStoreId } from "@/lib/utils/storeIdGenerator";
+import { formatCafeName } from "@/lib/utils/bakerUtils";
 import { SyncStatusBadge } from "@/components/offline/SyncStatusBadge";
 import { supabaseClient } from "@/lib/supabaseClient";
 import { cn } from "@/lib/utils/cn";
@@ -537,6 +538,8 @@ function AppShellContent({
             sessionStorage.setItem("bftone_admin_sidebar_collapsed", "false");
           } catch {}
         }}
+        onOpenMobileSidebar={() => setIsMobileDrawerOpen(true)}
+        onCloseMobileSidebar={() => setIsMobileDrawerOpen(false)}
       >
       <div
         className={cn(
@@ -549,7 +552,7 @@ function AppShellContent({
         <AdminSidebar
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={handleToggleSidebar}
-          storeName={business?.name || "CounterCub Store"}
+          storeName={business?.name ? formatCafeName(business.name) : "CounterCub Store"}
           isMobileOpen={isMobileDrawerOpen}
           onCloseMobile={() => setIsMobileDrawerOpen(false)}
         />
@@ -582,7 +585,7 @@ function AppShellContent({
                   </button>
                   <Link href={homeHref} className="min-w-0 flex-1">
                     <div className="text-[14px] font-extrabold text-[#0F172A] tracking-tight truncate leading-tight">
-                      {business?.name || "CounterCub"}
+                      {business?.name ? formatCafeName(business.name) : "CounterCub"}
                     </div>
                     {storeId && (
                       <div className="text-[11px] font-semibold text-[#64748B] truncate leading-tight mt-0.5">

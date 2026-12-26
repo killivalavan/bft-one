@@ -63,7 +63,7 @@ export async function GET(req: Request) {
       supa.from("b2b_clients").select("*").eq("business_id", businessId).order("name", { ascending: true }),
     ]);
 
-    const hasTables = !dispatchesRes.error && !productsRes.error;
+    const hasTables = !dispatchesRes.error || !productsRes.error;
 
     if (hasTables) {
       let expenses = expensesRes.data || [];

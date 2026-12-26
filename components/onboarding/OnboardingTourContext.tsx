@@ -43,6 +43,7 @@ interface OnboardingTourContextValue {
   dismissCurrentPageIntro: () => void;
   dismissAllPageIntros: () => void;
   replayTour: (options?: { resetPageTips?: boolean; mode?: "welcome" | "tour" }) => void;
+  setVisibleSidebarNavIds: (ids: string[]) => void;
 }
 
 const OnboardingTourContext = createContext<OnboardingTourContextValue | null>(null);
@@ -56,6 +57,8 @@ interface OnboardingTourProviderProps {
   bootSplashDone: boolean;
   isSidebarCollapsed: boolean;
   onExpandSidebar: () => void;
+  onOpenMobileSidebar?: () => void;
+  onCloseMobileSidebar?: () => void;
 }
 
 export function OnboardingTourProvider({
@@ -63,19 +66,36 @@ export function OnboardingTourProvider({
   bootSplashDone,
   isSidebarCollapsed,
   onExpandSidebar,
+  onOpenMobileSidebar,
+  onCloseMobileSidebar,
 }: OnboardingTourProviderProps) {
   const pathname = usePathname() || "/";
   const router = useRouter();
   const { user, loading: userLoading } = useUser();
   const { flags, loading: profileLoading } = useProfile();
-  const { status: tenantStatus, isModuleEnabled, impersonationSession } = useTenant();
+  const { business, status: tenantStatus, isModuleEnabled, impersonationSession } = useTenant();
 
   const [phase, setPhase] = useState<OnboardingPhase>("idle");
   const [stepIndex, setStepIndex] = useState(0);
   const [isReplaySession, setIsReplaySession] = useState(false);
   const [localOnboarding, setLocalOnboarding] = useState<OnboardingState | null>(null);
   const [appModePref, setAppModePref] = useState<WorkspaceMode>("cafe");
+  const [visibleSidebarNavIds, setVisibleSidebarNavIdsState] = useState<string[] | null>(null);
+  const visibleSidebarNavIdsKeyRef = useRef<string | null>(null);
   const autoTriggeredForUserRef = useRef<string | null>(null);
+
+  const setVisibleSidebarNavIds = useCallback((ids: string[]) => {
+    const key = ids.join("|");
+    if (visibleSidebarNavIdsKeyRef.current === key) return;
+    visibleSidebarNavIdsKeyRef.current = key;
+    setVisibleSidebarNavIdsState(ids);
+  }, []);
+
+  const isFreePlan = (business?.plan_type || "").toLowerCase() === "free";
+  const isPaymentAnalyticsEnabled =
+    business?.enabled_modules?.payment_analytics !== undefined
+      ? Boolean(business.enabled_modules.payment_analytics)
+      : !isFreePlan;
 
   const enabledModules: EnabledWorkspaceModules = useMemo(
     () => ({
@@ -86,8 +106,9 @@ export function OnboardingTourProvider({
       posInventory: isModuleEnabled ? isModuleEnabled("pos_inventory_enabled") : false,
       b2bInventory: isModuleEnabled ? isModuleEnabled("b2b_inventory_enabled") : false,
       b2cInventory: isModuleEnabled ? isModuleEnabled("b2c_inventory_enabled") : false,
+      paymentAnalytics: isPaymentAnalyticsEnabled,
     }),
-    [isModuleEnabled]
+    [isModuleEnabled, isPaymentAnalyticsEnabled]
   );
 
   // Sync preferred workspace mode from localStorage and custom events
@@ -255,9 +276,16 @@ export function OnboardingTourProvider({
   );
 
   const steps = useMemo(
-    () => getTourStepsForMode(activeMode, enabledModules),
-    [activeMode, enabledModules]
+    () => getTourStepsForMode(activeMode, enabledModules, visibleSidebarNavIds),
+    [activeMode, enabledModules, visibleSidebarNavIds]
   );
+
+  // Keep stepIndex in bounds if visible sidebar items change while tour is open
+  useEffect(() => {
+    if (steps.length > 0 && stepIndex >= steps.length) {
+      setStepIndex(steps.length - 1);
+    }
+  }, [steps.length, stepIndex]);
 
   const currentStep = phase === "tour" ? steps[stepIndex] || steps[0] || null : null;
 
@@ -265,16 +293,20 @@ export function OnboardingTourProvider({
     if (isSidebarCollapsed) {
       onExpandSidebar();
     }
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      onOpenMobileSidebar?.();
+    }
     setStepIndex(0);
     setPhase("tour");
-  }, [isSidebarCollapsed, onExpandSidebar]);
+  }, [isSidebarCollapsed, onExpandSidebar, onOpenMobileSidebar]);
 
   const finishTour = useCallback(() => {
     setPhase("idle");
+    onCloseMobileSidebar?.();
     if (!isReplaySession || localOnboarding?.completedAt === null) {
       void persistAction("complete_tour");
     }
-  }, [isReplaySession, localOnboarding?.completedAt, persistAction]);
+  }, [isReplaySession, localOnboarding?.completedAt, persistAction, onCloseMobileSidebar]);
 
   const nextStep = useCallback(() => {
     if (stepIndex < steps.length - 1) {
@@ -304,11 +336,12 @@ export function OnboardingTourProvider({
     if (!step) return;
     if (step.navId === "__mode_switcher__") return;
     setPhase("idle");
+    onCloseMobileSidebar?.();
     if (!isReplaySession || localOnboarding?.completedAt === null) {
       void persistAction("complete_tour");
     }
     router.push(step.href);
-  }, [steps, stepIndex, isReplaySession, localOnboarding?.completedAt, persistAction, router]);
+  }, [steps, stepIndex, isReplaySession, localOnboarding?.completedAt, persistAction, router, onCloseMobileSidebar]);
 
   const quickJumpToPage = useCallback(
     (href: string) => {
@@ -369,12 +402,15 @@ export function OnboardingTourProvider({
       setStepIndex(0);
       if (options?.mode === "tour") {
         if (isSidebarCollapsed) onExpandSidebar();
+        if (typeof window !== "undefined" && window.innerWidth < 768) {
+          onOpenMobileSidebar?.();
+        }
         setPhase("tour");
       } else {
         setPhase("welcome");
       }
     },
-    [isEligibleAdmin, persistAction, isSidebarCollapsed, onExpandSidebar]
+    [isEligibleAdmin, persistAction, isSidebarCollapsed, onExpandSidebar, onOpenMobileSidebar]
   );
 
   const value: OnboardingTourContextValue = useMemo(
@@ -400,6 +436,7 @@ export function OnboardingTourProvider({
       dismissCurrentPageIntro,
       dismissAllPageIntros,
       replayTour,
+      setVisibleSidebarNavIds,
     }),
     [
       phase,
@@ -423,6 +460,7 @@ export function OnboardingTourProvider({
       dismissCurrentPageIntro,
       dismissAllPageIntros,
       replayTour,
+      setVisibleSidebarNavIds,
     ]
   );
 

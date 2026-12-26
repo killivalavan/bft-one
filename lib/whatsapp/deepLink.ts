@@ -76,12 +76,34 @@ export interface OpenWhatsAppDeepLinkResult {
  */
 export const WHATSAPP_WINDOW_NAME = "countercub_whatsapp";
 
+function isMobileBrowser(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /Android|iPhone|iPad|iPod|IEMobile|Opera Mini/i.test(navigator.userAgent || "");
+}
+
+function buildDesktopWebUrl(
+  phone: string | null | undefined,
+  message: string,
+  defaultCountryCode = "91"
+): string {
+  const targetPhone = formatWhatsAppPhone(phone, defaultCountryCode);
+  const encodedText = encodeURIComponent(message);
+  return targetPhone
+    ? `https://web.whatsapp.com/send?phone=${targetPhone}&text=${encodedText}`
+    : `https://web.whatsapp.com/send?text=${encodedText}`;
+}
+
 export async function openWhatsAppDeepLink(
   params: OpenWhatsAppDeepLinkParams
 ): Promise<OpenWhatsAppDeepLinkResult> {
   const { phone, message, defaultCountryCode = "91", preOpenedWindow } = params;
   const targetPhone = formatWhatsAppPhone(phone, defaultCountryCode);
-  const waUrl = buildWhatsAppDeepLink(phone, message, defaultCountryCode);
+  const isMobile = isMobileBrowser();
+  // On desktop, go straight to web.whatsapp.com/send to skip the
+  // "Open app / Use WhatsApp Web" interstitial page and extra tab.
+  const waUrl = isMobile
+    ? buildWhatsAppDeepLink(phone, message, defaultCountryCode)
+    : buildDesktopWebUrl(phone, message, defaultCountryCode);
 
   let copied = false;
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {

@@ -8,6 +8,7 @@ export interface EnabledWorkspaceModules {
   posInventory: boolean;
   b2bInventory: boolean;
   b2cInventory: boolean;
+  paymentAnalytics?: boolean;
 }
 
 export interface TourCatalogEntry {
@@ -818,7 +819,8 @@ function applyDynamicLabels(entry: TourCatalogEntry, modules: EnabledWorkspaceMo
 
 export function getTourStepsForMode(
   mode: WorkspaceMode,
-  modules: EnabledWorkspaceModules
+  modules: EnabledWorkspaceModules,
+  visibleNavIds?: string[] | null
 ): TourCatalogEntry[] {
   const enabledModesCount =
     (modules.billing ? 1 : 0) + (modules.bakerMode ? 1 : 0) + (modules.b2cMode ? 1 : 0);
@@ -829,6 +831,7 @@ export function getTourStepsForMode(
   } else if (mode === "baker") {
     base = B2B_TOUR_CATALOG.filter((item) => {
       if (item.navId === "baker-billing" && !modules.billing) return false;
+      if (item.navId === "baker-sales-analytics" && modules.paymentAnalytics === false) return false;
       if (
         (item.navId === "baker-timesheet" || item.navId === "baker-fill-timesheet") &&
         !modules.timesheet
@@ -839,6 +842,7 @@ export function getTourStepsForMode(
     });
   } else {
     base = CAFE_TOUR_CATALOG.filter((item) => {
+      if (item.navId === "admin-sales" && modules.paymentAnalytics === false) return false;
       if (
         (item.navId === "timesheet" || item.navId === "fill-timesheet") &&
         !modules.timesheet
@@ -847,6 +851,13 @@ export function getTourStepsForMode(
       }
       return true;
     });
+  }
+
+  // Strictly match what is actually visible in the sidebar (e.g. hides Log Timesheet when
+  // no staff exist, hides staff-only Timesheets for admins, hides plan-gated entries, etc.)
+  if (Array.isArray(visibleNavIds)) {
+    const visibleSet = new Set(visibleNavIds);
+    base = base.filter((item) => visibleSet.has(item.navId));
   }
 
   const normalized = base.map((item) => applyDynamicLabels(item, modules));

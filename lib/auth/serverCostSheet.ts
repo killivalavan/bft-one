@@ -1,5 +1,5 @@
 export const B2B_PRODUCT_PUBLIC_COLUMNS =
-  "id, business_id, channel, name, category, rate, selling_price, unit, is_active, min_order_qty, stock_available, b2c_meta, created_at, updated_at";
+  "id, business_id, channel, name, category, rate, unit, is_active, min_order_qty, stock_available, b2c_meta, created_at, updated_at";
 
 export const CHANNEL_MATERIAL_PUBLIC_COLUMNS =
   "id, business_id, channel, name, kind, unit, current_stock, low_stock_level, linked_product_id, is_active, created_at, updated_at";

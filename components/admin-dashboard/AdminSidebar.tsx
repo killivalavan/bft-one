@@ -12,6 +12,7 @@ import {
   getBusinessStoreId,
   formatDisplayUserIdentifier,
 } from "@/lib/utils/storeIdGenerator";
+import { formatCafeName } from "@/lib/utils/bakerUtils";
 import { CounterCubMark } from "@/components/ui/SeyalLogo";
 import {
   PanelLeftClose,
@@ -104,6 +105,10 @@ export function AdminSidebar({
   const { user, loading } = useUser();
   const { flags } = useProfile();
   const { business, isModuleEnabled } = useTenant();
+  const displayStoreName =
+    storeName && storeName !== "CounterCub Store"
+      ? formatCafeName(storeName)
+      : "CounterCub Store";
   const onboardingTour = useOnboardingTour();
   const isBakerModuleEnabled = isModuleEnabled ? isModuleEnabled("baker_mode") : false;
   const isB2CModuleEnabled = isModuleEnabled ? isModuleEnabled("b2c_mode") : false;
@@ -922,7 +927,7 @@ export function AdminSidebar({
 
     return (
       <div
-        data-tour-mode-switcher={variant === "desktop" ? "desktop" : undefined}
+        data-tour-mode-switcher={variant}
         className={cn(
           "bg-slate-950/70 rounded-xl border border-slate-800/80 flex items-center gap-1",
           containerPadding
@@ -984,6 +989,19 @@ export function AdminSidebar({
   };
 
   const isRoleLocked = (item: NavItemConfig) => Boolean(item.adminOnly && !isServerAdmin);
+
+  // Sync the exact visible sidebar nav IDs into the onboarding tour so hidden entries
+  // (e.g. Log Timesheet when no staff exist, staff-only items, plan-gated items) are never toured.
+  const setVisibleSidebarNavIds = onboardingTour?.setVisibleSidebarNavIds;
+  const visibleNavIdsKey = activeNavItems
+    .filter((item) => !isRoleLocked(item))
+    .map((item) => item.id)
+    .join("|");
+
+  React.useEffect(() => {
+    if (!setVisibleSidebarNavIds) return;
+    setVisibleSidebarNavIds(visibleNavIdsKey ? visibleNavIdsKey.split("|") : []);
+  }, [setVisibleSidebarNavIds, visibleNavIdsKey]);
 
   const isItemActive = (item: NavItemConfig) => {
     if (item.isLocked || isRoleLocked(item)) return false;
@@ -1198,6 +1216,7 @@ export function AdminSidebar({
 
       {/* Mobile Slide-Over Drawer (< md screens) */}
       <aside
+        data-tour-sidebar="mobile"
         className={cn(
           "fixed inset-y-0 left-0 z-50 w-[280px] max-w-[85vw] flex flex-col bg-[#0B132B] border-r border-slate-800/90 text-slate-300 transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] md:hidden select-none",
           isMobileOpen
@@ -1227,8 +1246,8 @@ export function AdminSidebar({
               <Store size={15} />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold text-white truncate leading-tight" title={storeName}>
-                {storeName}
+              <p className="text-xs font-bold text-white truncate leading-tight" title={displayStoreName}>
+                {displayStoreName}
               </p>
               <span className="text-[9.5px] font-semibold text-slate-400 uppercase tracking-wider block mt-0.5">
                 {storeReferenceId ? `${storeReferenceId}` : (isBakerActive ? "B2B Supply & Wholesale" : "Connected Store")}
@@ -1241,7 +1260,12 @@ export function AdminSidebar({
         </div>
 
         {/* Mobile Nav Items */}
-        <div className="flex-1 overflow-y-auto py-2.5 px-2.5 space-y-3 scrollbar-none pb-10">
+        <div
+          className={cn(
+            "flex-1 overflow-y-auto py-2.5 px-2.5 space-y-3 scrollbar-none",
+            onboardingTour?.phase === "tour" ? "pb-64" : "pb-10"
+          )}
+        >
           {categories.map((cat, catIdx) => {
             const itemsInCat = activeNavItems.filter(
               (item) => item.category === cat && !isRoleLocked(item)
@@ -1276,6 +1300,7 @@ export function AdminSidebar({
                   return (
                     <Link
                       key={`mob-${item.id}`}
+                      data-tour-nav-id={item.id}
                       href={item.href}
                       onClick={(e) => handleNavClick(item, e)}
                       className={cn(
@@ -1388,7 +1413,6 @@ export function AdminSidebar({
               <button
                 type="button"
                 onClick={() => {
-                  onCloseMobile?.();
                   onboardingTour.replayTour({ mode: "tour" });
                 }}
                 className="w-full flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold text-blue-300 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-400/30 active:scale-95 transition-all min-h-[40px]"
@@ -1410,6 +1434,7 @@ export function AdminSidebar({
 
       {/* Desktop Sticky Sidebar (>= md screens) */}
       <aside
+        data-tour-sidebar="desktop"
         onMouseEnter={() => {
           if (isCollapsed) setIsHoverExpanded(true);
         }}
@@ -1468,8 +1493,8 @@ export function AdminSidebar({
                 <Store size={13} />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-xs font-bold text-white truncate leading-tight" title={storeName}>
-                  {storeName}
+                <p className="text-xs font-bold text-white truncate leading-tight" title={displayStoreName}>
+                  {displayStoreName}
                 </p>
                 {storeReferenceId && (
                   <span className="text-[10px] font-mono font-bold text-blue-300/90 tracking-wider block mt-0.5 truncate">
@@ -1486,7 +1511,7 @@ export function AdminSidebar({
           <div className="py-1.5 flex flex-col items-center gap-1.5 shrink-0">
             <div
               className="w-8 h-8 rounded-lg bg-slate-900/90 border border-slate-800 flex items-center justify-center text-blue-400 relative group cursor-default"
-              title={`Store: ${storeName}`}
+              title={`Store: ${displayStoreName}`}
             >
               <Store size={14} />
             </div>
