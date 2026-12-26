@@ -283,7 +283,17 @@ export async function applyChannelInventorySaleDeduction(params: {
   }
 
   try {
-    const snapshot = await loadChannelInventorySnapshot(supa, businessId, channel, true);
+    // Fast-path: check only the channel inventory toggle before querying materials, recipes, or waste logs.
+    const flagKey = getChannelInventoryFlagKey(channel);
+    const { data: bizFlagRow } = await supa
+      .from("businesses")
+      .select("enabled_modules")
+      .eq("id", businessId)
+      .maybeSingle();
+    if (!bizFlagRow?.enabled_modules?.[flagKey]) return;
+
+    // isAdmin = false skips unused 500-row waste_logs and cost-sheet merges during stock deduction
+    const snapshot = await loadChannelInventorySnapshot(supa, businessId, channel, false);
     if (!snapshot.enabled) return;
 
     const products = await loadChannelProductsForInventory(
@@ -337,7 +347,15 @@ export async function applyChannelInventoryVoidRestock(params: {
   }
 
   try {
-    const snapshot = await loadChannelInventorySnapshot(supa, businessId, channel, true);
+    const flagKey = getChannelInventoryFlagKey(channel);
+    const { data: bizFlagRow } = await supa
+      .from("businesses")
+      .select("enabled_modules")
+      .eq("id", businessId)
+      .maybeSingle();
+    if (!bizFlagRow?.enabled_modules?.[flagKey]) return 0;
+
+    const snapshot = await loadChannelInventorySnapshot(supa, businessId, channel, false);
     if (!snapshot.enabled) return 0;
 
     const products = await loadChannelProductsForInventory(

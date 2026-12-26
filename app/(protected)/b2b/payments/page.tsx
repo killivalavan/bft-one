@@ -15,7 +15,11 @@ import {
   X, Building2, History, Receipt, RotateCcw
 } from "lucide-react";
 import { formatCafeName } from "@/lib/utils/bakerUtils";
-import { summarizeB2BSlip } from "@/lib/utils/b2bSlipWhatsapp";
+import {
+  buildWhatsAppPaymentLines,
+  resolveBusinessPaymentContact,
+  summarizeB2BSlip,
+} from "@/lib/utils/b2bSlipWhatsapp";
 import { resolveStoreWhatsAppConfig } from "@/lib/whatsapp/whatsappConfig";
 import { openWhatsAppDeepLink } from "@/lib/whatsapp/deepLink";
 import { fetchB2BClients, B2B_CUSTOMERS_UPDATED_EVENT } from "@/lib/services/b2bClients";
@@ -404,17 +408,26 @@ export default function BakerPaymentsPage() {
 
   // WhatsApp Single Slip Reminder
   const handleSendReminder = (inv: any) => {
-    const upiLine = business?.upi_id?.trim()
-      ? `UPI ID: ${business.upi_id.trim()}\n\n`
-      : "";
+    const waConfig = resolveStoreWhatsAppConfig(business);
+    const paymentContact = resolveBusinessPaymentContact(business, waConfig.whatsapp_phone);
+    const paymentLines = buildWhatsAppPaymentLines(paymentContact, {
+      includeUpi: waConfig.include_upi,
+      includeContactPhone: waConfig.include_contact_phone,
+    });
+    const paymentBlock = paymentLines.length > 0 ? `${paymentLines.join("\n")}\n\n` : "";
 
-    const message = `Hello *${formatCafeName(inv.customerName)}* 👋\n` +
+    const remainingDue =
+      inv.balanceDue !== undefined && Number.isFinite(Number(inv.balanceDue)) && Number(inv.balanceDue) > 0
+        ? Math.round(Number(inv.balanceDue) * 100) / 100
+        : Math.max(0, Math.round((Number(inv.totalAmount || 0) - Number(inv.paidAmount || 0)) * 100) / 100);
+
+    const message =
+      `Hello *${formatCafeName(inv.customerName)}* 👋\n` +
       `Friendly reminder from *${business?.name || "Dispatch Central"}*:\n` +
-      `Delivery slip *${inv.invoiceNumber}* dated ${inv.date} for *₹${(inv.totalAmount || 0).toLocaleString("en-IN")}* is pending payment.\n\n` +
-      upiLine +
+      `Delivery slip *${inv.invoiceNumber}* dated ${inv.date} for *₹${remainingDue.toLocaleString("en-IN")}* is pending payment.\n\n` +
+      paymentBlock +
       `_Please let us know once paid. Thank you!_`;
 
-    const waConfig = resolveStoreWhatsAppConfig(business);
     void openWhatsAppDeepLink({
       phone: inv.customerPhone || "",
       message,
@@ -436,13 +449,22 @@ export default function BakerPaymentsPage() {
       return;
     }
 
-    const totalDues = storeInvs.reduce((acc, inv) => acc + (inv.totalAmount || 0), 0);
-    const upiLine = business?.upi_id?.trim()
-      ? `\nUPI ID: *${business.upi_id.trim()}*\n`
-      : "";
+    const getSlipDue = (inv: any) =>
+      inv.balanceDue !== undefined && Number.isFinite(Number(inv.balanceDue)) && Number(inv.balanceDue) > 0
+        ? Math.round(Number(inv.balanceDue) * 100) / 100
+        : Math.max(0, Math.round((Number(inv.totalAmount || 0) - Number(inv.paidAmount || 0)) * 100) / 100);
+
+    const totalDues = Math.round(storeInvs.reduce((acc, inv) => acc + getSlipDue(inv), 0) * 100) / 100;
+    const waConfig = resolveStoreWhatsAppConfig(business);
+    const paymentContact = resolveBusinessPaymentContact(business, waConfig.whatsapp_phone);
+    const paymentLines = buildWhatsAppPaymentLines(paymentContact, {
+      includeUpi: waConfig.include_upi,
+      includeContactPhone: waConfig.include_contact_phone,
+    });
+    const paymentBlock = paymentLines.length > 0 ? `\n${paymentLines.join("\n")}\n` : "";
 
     const slipsBreakdown = storeInvs
-      .map((inv) => `• Slip ${inv.invoiceNumber} (${inv.date}): ₹${(inv.totalAmount || 0).toLocaleString("en-IN")}`)
+      .map((inv) => `• Slip ${inv.invoiceNumber} (${inv.date}): ₹${getSlipDue(inv).toLocaleString("en-IN")}`)
       .join("\n");
 
     const message =
@@ -450,11 +472,10 @@ export default function BakerPaymentsPage() {
       `Payment summary from *${business?.name || "CounterCub Dispatch"}*:\n` +
       `Total Outstanding Due: *₹${totalDues.toLocaleString("en-IN")}* (${storeInvs.length} delivery ${storeInvs.length === 1 ? "slip" : "slips"})\n\n` +
       `*Pending Slips:*\n${slipsBreakdown}\n` +
-      upiLine +
+      paymentBlock +
       `\n_Please confirm once transferred. Thank you!_`;
 
     const phone = storeStats[storeName]?.phone || storeInvs[0]?.customerPhone || "";
-    const waConfig = resolveStoreWhatsAppConfig(business);
     void openWhatsAppDeepLink({
       phone,
       message,

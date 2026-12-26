@@ -135,6 +135,15 @@ export function StoreSettings() {
     }
     return (business as any)?.upi_id || (business as any)?.enabled_modules?.upi_id || "";
   });
+  const [gpayNumber, setGpayNumber] = useState(() => {
+    if (typeof window !== "undefined" && business?.id) {
+      try {
+        const extra = JSON.parse(localStorage.getItem(`bftone_tenant_extra_${business.id}`) || "{}");
+        if (extra.gpay_number) return extra.gpay_number;
+      } catch {}
+    }
+    return (business as any)?.gpay_number || (business as any)?.enabled_modules?.gpay_number || "";
+  });
   const [upiQrUrl, setUpiQrUrl] = useState<string>(() => {
     if (typeof window !== "undefined" && business?.id) {
       try {
@@ -241,6 +250,7 @@ export function StoreSettings() {
       );
       setGstin((business as any).gstin || localExtra.gstin || "");
       setUpiId((business as any).upi_id || (business as any).enabled_modules?.upi_id || localExtra.upi_id || "");
+      setGpayNumber((business as any).gpay_number || (business as any).enabled_modules?.gpay_number || localExtra.gpay_number || "");
       setUpiQrUrl((business as any).upi_qr_url || (business as any).enabled_modules?.upi_qr_url || localExtra.upi_qr_url || "");
 
       // Prioritize active business record from database, then tenant-scoped cache
@@ -303,7 +313,7 @@ export function StoreSettings() {
         )
       );
     }
-  }, [business?.id, business?.logo_url, (business as any)?.signature_url, (business as any)?.upi_id, (business as any)?.enabled_modules]);
+  }, [business?.id, business?.logo_url, (business as any)?.signature_url, (business as any)?.upi_id, (business as any)?.gpay_number, (business as any)?.enabled_modules]);
 
   // Cropper Modal States
   const [cropperState, setCropperState] = useState<{
@@ -927,6 +937,7 @@ export function StoreSettings() {
         store_email: trimmedStoreEmail,
         gstin: gstin.trim(),
         upi_id: upiId.trim(),
+        gpay_number: gpayNumber.trim(),
         upi_qr_url: upiQrUrl.trim(),
         timesheet_enabled: Boolean(timesheetEnabled),
         loyalty_config: normalizeLoyaltyConfig(loyaltyConfig),
@@ -981,6 +992,12 @@ export function StoreSettings() {
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}));
           console.warn("Backend API profile update warning:", errData);
+          toast({
+            title: "Cloud Save Warning",
+            description: errData?.error || "Saved locally, but could not sync profile to the server.",
+            variant: "error",
+          });
+          return;
         } else {
           await refreshBusiness();
           queryClient.invalidateQueries({ queryKey: ["customer-directory"] });
@@ -1458,25 +1475,45 @@ export function StoreSettings() {
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="store-profile-upi"
-                className="text-xs font-bold text-[#0F172A] flex items-center gap-1.5"
-              >
-                <CreditCard className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
-                <span>Store UPI ID</span>
-              </label>
-              <Input
-                id="store-profile-upi"
-                placeholder="e.g. royalbaker@okaxis"
-                value={upiId}
-                onChange={(e) => setUpiId(e.target.value)}
-                className="font-mono placeholder:font-sans placeholder:text-[13px]"
-              />
-              <p className="text-[11px] text-[#64748B]">
-                Auto-included in WhatsApp collection links &amp; PDF statements.
-              </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="store-profile-upi"
+                  className="text-xs font-bold text-[#0F172A] flex items-center gap-1.5"
+                >
+                  <CreditCard className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
+                  <span>Store UPI ID</span>
+                </label>
+                <Input
+                  id="store-profile-upi"
+                  placeholder="e.g. yourstore@okaxis"
+                  value={upiId}
+                  onChange={(e) => setUpiId(e.target.value)}
+                  className="font-mono placeholder:font-sans placeholder:text-[13px]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="store-profile-gpay"
+                  className="text-xs font-bold text-[#0F172A] flex items-center gap-1.5"
+                >
+                  <Phone className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
+                  <span>GPay / UPI Mobile Number</span>
+                </label>
+                <Input
+                  id="store-profile-gpay"
+                  type="tel"
+                  placeholder="e.g. +91 98765 00000"
+                  value={gpayNumber}
+                  onChange={(e) => setGpayNumber(e.target.value)}
+                  className="font-mono placeholder:font-sans placeholder:text-[13px]"
+                />
+              </div>
             </div>
+            <p className="text-[11px] text-[#64748B] -mt-1.5">
+              Auto-included on Dispatch Slips, Payment Reminders, WhatsApp bills, PDFs &amp; printed receipts.
+            </p>
 
             {/* Payment UPI QR Code Upload */}
             <div id="store-profile-upi-qr" className="p-3.5 rounded-xl bg-slate-50/80 border border-[#E2E8F0] flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
@@ -2401,6 +2438,7 @@ export function StoreSettings() {
                     name: name || business?.name || "Your Business",
                     phone: phone || "",
                     upi_id: upiId || "",
+                    gpay_number: gpayNumber || "",
                     enabled_modules: {
                       whatsapp_config: normalizeWhatsAppConfig(whatsappConfig),
                     },

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
 import { normalizeDispatch } from "@/lib/utils/b2bSlipWhatsapp";
 import { applyChannelInventorySaleDeduction } from "@/lib/services/serverChannelInventory";
@@ -228,7 +228,9 @@ export async function POST(req: Request) {
 
     if (!tableError) {
       if (deliveredItems.length > 0) {
-        await applyChannelInventorySaleDeduction({ supa, businessId, channel: "b2b", items: deliveredItems });
+        after(() =>
+          applyChannelInventorySaleDeduction({ supa, businessId, channel: "b2b", items: deliveredItems })
+        );
       }
       return NextResponse.json({ ok: true, dispatch: normalizeDispatch(tableData || dispatchPayload), source: "table" });
     }
@@ -303,7 +305,9 @@ export async function POST(req: Request) {
     }
 
     if (deliveredItems.length > 0) {
-      await applyChannelInventorySaleDeduction({ supa, businessId, channel: "b2b", items: deliveredItems });
+      after(() =>
+        applyChannelInventorySaleDeduction({ supa, businessId, channel: "b2b", items: deliveredItems })
+      );
     }
 
     return NextResponse.json({ ok: true, dispatch: normalizeDispatch(legacyUiRecord), source: "modules_fallback" });

@@ -61,6 +61,8 @@ export interface LiveDispatchSlipRailProps {
   selectedStore: DispatchRecipient | null;
   isWalkinSelected: boolean;
   storePendingDue: number;
+  includePreviousDue: boolean;
+  onToggleIncludePreviousDue: (next: boolean) => void;
   onOpenStorePicker: () => void;
   onSelectWalkin: () => void;
 
@@ -130,6 +132,8 @@ export function LiveDispatchSlipRail({
   selectedStore,
   isWalkinSelected,
   storePendingDue,
+  includePreviousDue,
+  onToggleIncludePreviousDue,
   onOpenStorePicker,
   onSelectWalkin,
   slipDateIso,
@@ -206,10 +210,30 @@ export function LiveDispatchSlipRail({
   const clampedPartial = Math.min(parsedPartial, Math.max(0, netBillTotal));
   const partialBalanceDue = Math.max(0, Math.round((netBillTotal - clampedPartial) * 100) / 100);
 
+  const hasCarryForwardOption = !isWalkinSelected && storePendingDue > 0 && hasAnyItems;
+  const activePreviousDue = hasCarryForwardOption && includePreviousDue ? storePendingDue : 0;
+  const currentDueForTotal = isNetCreditDraft
+    ? -Math.abs(netBillTotal)
+    : netBillTotal <= 0
+      ? 0
+      : settlementMode === "paid"
+        ? 0
+        : settlementMode === "partial"
+          ? partialBalanceDue
+          : netBillTotal;
+  const totalPayableWithPrev =
+    activePreviousDue > 0
+      ? Math.max(0, Math.round((activePreviousDue + currentDueForTotal) * 100) / 100)
+      : netBillTotal;
+
   const formattedNetTotal =
     netBillTotal < 0
       ? `-₹${Math.abs(netBillTotal).toLocaleString("en-IN")}`
       : `₹${netBillTotal.toLocaleString("en-IN")}`;
+  const formattedDisplayTotal =
+    activePreviousDue > 0
+      ? `₹${totalPayableWithPrev.toLocaleString("en-IN")}`
+      : formattedNetTotal;
 
   const primaryCtaLabel = !selectedStore
     ? `Select Store to Dispatch (${formattedNetTotal})`
@@ -898,28 +922,61 @@ export function LiveDispatchSlipRail({
           </div>
         )}
 
+        {/* Carry-Forward Previous Unsettled Due Toggle */}
+        {hasCarryForwardOption && (
+          <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-rose-50/70 border border-rose-200/80 cursor-pointer select-none">
+            <span className="flex items-center gap-2 min-w-0">
+              <input
+                type="checkbox"
+                checked={includePreviousDue}
+                onChange={(e) => onToggleIncludePreviousDue(e.target.checked)}
+                className="w-3.5 h-3.5 rounded accent-rose-600 cursor-pointer shrink-0"
+              />
+              <span className="text-[11px] font-bold text-rose-900 truncate">
+                Add Prev. Unsettled Due
+              </span>
+            </span>
+            <span className="text-[11px] font-extrabold text-rose-700 tabular-nums shrink-0">
+              +₹{storePendingDue.toLocaleString("en-IN")}
+            </span>
+          </label>
+        )}
+
         {/* Prominent Net Payable Row */}
         <div className="flex items-baseline justify-between gap-2 pt-0.5">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-            {isNetCreditDraft
-              ? "Net Credit"
-              : isZeroReplacementDraft
-                ? "Net Payable"
-                : isMixedDraft
-                  ? "Net Payable"
-                  : "Billed Total"}
-          </span>
+          <div className="min-w-0">
+            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+              {activePreviousDue > 0
+                ? isNetCreditDraft
+                  ? "Updated Balance"
+                  : "Total Payable"
+                : isNetCreditDraft
+                  ? "Net Credit"
+                  : isZeroReplacementDraft
+                    ? "Net Payable"
+                    : isMixedDraft
+                      ? "Net Payable"
+                      : "Billed Total"}
+            </span>
+            {activePreviousDue > 0 && (
+              <span className="ml-1.5 text-[10px] font-semibold text-slate-400 tabular-nums">
+                (Today {formattedNetTotal})
+              </span>
+            )}
+          </div>
           <span
             className={cn(
               "text-2xl font-black tracking-tight tabular-nums leading-none",
-              isNetCreditDraft
-                ? "text-amber-700"
-                : isZeroReplacementDraft
-                  ? "text-emerald-700"
-                  : "text-[#0F172A]"
+              activePreviousDue > 0
+                ? "text-rose-700"
+                : isNetCreditDraft
+                  ? "text-amber-700"
+                  : isZeroReplacementDraft
+                    ? "text-emerald-700"
+                    : "text-[#0F172A]"
             )}
           >
-            {formattedNetTotal}
+            {formattedDisplayTotal}
           </span>
         </div>
 

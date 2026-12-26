@@ -49,6 +49,7 @@ export async function POST(request: Request) {
       store_email,
       gstin,
       upi_id,
+      gpay_number,
       upi_qr_url,
       timesheet_enabled,
       loyalty_config,
@@ -100,6 +101,7 @@ export async function POST(request: Request) {
     if (
       store_email !== undefined ||
       upi_id !== undefined ||
+      gpay_number !== undefined ||
       upi_qr_url !== undefined ||
       timesheet_enabled !== undefined ||
       loyalty_config !== undefined ||
@@ -124,6 +126,9 @@ export async function POST(request: Request) {
       }
       if (upi_id !== undefined) {
         nextModules.upi_id = typeof upi_id === "string" ? upi_id.trim().slice(0, 100) : "";
+      }
+      if (gpay_number !== undefined) {
+        nextModules.gpay_number = typeof gpay_number === "string" ? gpay_number.trim().slice(0, 40) : "";
       }
       if (upi_qr_url !== undefined) {
         const qrCheck = sanitizeAssetUrl(upi_qr_url, "");
@@ -173,11 +178,13 @@ export async function POST(request: Request) {
 
     if (updateErr) {
       console.warn("Business profile update failed, falling back to minimal payload:", updateErr.message);
-      // Fallback: minimal logo and geofence
+      // Fallback: preserve logo, geofence, phone, and enabled_modules (upi_id, gpay_number, whatsapp_config)
       const minimalPayload: Record<string, unknown> = {
         updated_at: new Date().toISOString(),
       };
       if (logo_url !== undefined) minimalPayload.logo_url = logo_url || "";
+      if (updatePayload.phone !== undefined) minimalPayload.phone = updatePayload.phone;
+      if (updatePayload.enabled_modules !== undefined) minimalPayload.enabled_modules = updatePayload.enabled_modules;
       if (caller.isSuperAdmin && name?.trim()) minimalPayload.name = name.trim();
       if (geofence_lat !== undefined) minimalPayload.geofence_lat = geofence_lat !== null ? Number(geofence_lat) : null;
       if (geofence_lng !== undefined) minimalPayload.geofence_lng = geofence_lng !== null ? Number(geofence_lng) : null;
@@ -203,6 +210,10 @@ export async function POST(request: Request) {
             ? (typeof store_email === "string" ? store_email.trim().toLowerCase() : "")
             : (updatedBiz.enabled_modules?.store_email ?? updatedBiz.store_email ?? ""),
         upi_id: upi_id !== undefined ? upi_id : (updatedBiz.enabled_modules?.upi_id ?? updatedBiz.upi_id ?? ""),
+        gpay_number:
+          gpay_number !== undefined
+            ? (typeof gpay_number === "string" ? gpay_number.trim() : "")
+            : (updatedBiz.enabled_modules?.gpay_number ?? updatedBiz.gpay_number ?? ""),
       };
     }
 

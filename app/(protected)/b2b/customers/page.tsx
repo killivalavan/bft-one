@@ -19,7 +19,11 @@ import {
   getDateRangeInterval,
   type CafeCustomer,
 } from "@/lib/utils/bakerUtils";
-import { generateWhatsAppSlipMessage, summarizeB2BSlip } from "@/lib/utils/b2bSlipWhatsapp";
+import {
+  generateWhatsAppSlipMessage,
+  resolveBusinessPaymentContact,
+  summarizeB2BSlip,
+} from "@/lib/utils/b2bSlipWhatsapp";
 import { resolveStoreWhatsAppConfig } from "@/lib/whatsapp/whatsappConfig";
 import { openWhatsAppDeepLink } from "@/lib/whatsapp/deepLink";
 import {
@@ -584,11 +588,12 @@ export default function BakerCustomersPage() {
     const totalDeliveredQty = slipSummaries.reduce((acc, s) => acc + s.deliveredQty, 0);
     const totalReturnedQty = slipSummaries.reduce((acc, s) => acc + s.returnedQty, 0);
 
+    const paymentContact = resolveBusinessPaymentContact(business);
     const pdfData: CombinedLedgerPdfData = {
       businessName: business?.name || "CounterCub Dispatch",
-      businessPhone: business?.phone || "+91 98765 43210",
-      businessAddress: business?.address || "OMR, Chennai",
-      upiId: business?.upi_id?.trim() || "",
+      businessPhone: paymentContact.businessPhone || "",
+      businessAddress: paymentContact.businessAddress || "",
+      upiId: paymentContact.upiId || "",
       logoUrl: business?.logo_url || undefined,
       mode: "client",
       entityName: client.name,

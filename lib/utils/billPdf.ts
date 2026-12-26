@@ -49,9 +49,11 @@ export type BillPdfData = {
   };
   upiDetails?: {
     upiId?: string;
+    gpayNumber?: string;
     payeeName?: string;
     qrUrl?: string;
   };
+  previousDue?: number;
   logoUrl?: string | null;
   signatureUrl?: string | null;
   currencySymbol?: string;
@@ -352,6 +354,12 @@ export async function generateBillPdf(data: BillPdfData) {
   const rawTotal = data.totalAmount !== undefined
     ? data.totalAmount
     : (data.totalCents !== undefined ? data.totalCents / 100 : (rawSubtotal + rawTax - rawTds - rawDiscount + rawAdditional));
+
+  const rawPrevDue = Number(data.previousDue ?? 0);
+  const previousDue = Number.isFinite(rawPrevDue) && rawPrevDue > 0 ? Math.round(rawPrevDue * 100) / 100 : 0;
+  const effectiveGrandTotal = previousDue > 0
+    ? Math.max(0, Math.round((rawTotal + previousDue) * 100) / 100)
+    : rawTotal;
 
   const doc = new jsPDF({
     orientation: "portrait",
@@ -659,11 +667,11 @@ export async function generateBillPdf(data: BillPdfData) {
 
   // --- Left: Total in words & Optional Bank/UPI Details ---
   const wordsText =
-    rawTotal === 0
+    effectiveGrandTotal === 0
       ? "Zero Rupees Only (Settled Replacement)"
-      : rawTotal < 0
-        ? `Credit of ${numberToIndianRupeesWords(Math.abs(rawTotal))}`
-        : numberToIndianRupeesWords(rawTotal);
+      : effectiveGrandTotal < 0
+        ? `Credit of ${numberToIndianRupeesWords(Math.abs(effectiveGrandTotal))}`
+        : numberToIndianRupeesWords(effectiveGrandTotal);
 
   doc.setFontSize(8.5);
   doc.setFont(fontName, "bold");
@@ -677,7 +685,7 @@ export async function generateBillPdf(data: BillPdfData) {
 
   // Bank / UPI details box under words if available
   const leftBottomY = totalsY + 12 + wordsLines.length * 4;
-  if (bankDetails?.bankName || upiDetails?.upiId || upiDetails?.qrUrl) {
+  if (bankDetails?.bankName || upiDetails?.upiId || upiDetails?.gpayNumber || upiDetails?.qrUrl || businessPhone) {
     let qrData: { dataUrl: string; width: number; height: number } | null = null;
     if (upiDetails?.qrUrl) {
       try {
@@ -695,7 +703,9 @@ export async function generateBillPdf(data: BillPdfData) {
     doc.setFontSize(7);
     let bankStr = "";
     if (bankDetails?.bankName) bankStr += `Bank: ${bankDetails.bankName} | A/C: ${bankDetails.accountNo || "-"} | IFSC: ${bankDetails.ifsc || "-"}\n`;
-    if (upiDetails?.upiId) bankStr += `UPI ID: ${upiDetails.upiId} (${upiDetails.payeeName || businessName})`;
+    if (upiDetails?.upiId) bankStr += `UPI ID: ${upiDetails.upiId}${upiDetails.payeeName ? ` (${upiDetails.payeeName})` : ""}\n`;
+    if (upiDetails?.gpayNumber) bankStr += `GPay / UPI No: ${upiDetails.gpayNumber}\n`;
+    if (businessPhone) bankStr += `Store Phone: ${businessPhone}`;
     const bLines = bankStr.trim() ? doc.splitTextToSize(bankStr.trim(), textMaxW) : [];
     const textHeight = 9 + bLines.length * 3.8 + 3;
     const boxH = Math.max(22, textHeight, qrData ? qrSize + 10 : 22);
@@ -776,6 +786,17 @@ export async function generateBillPdf(data: BillPdfData) {
     }
   }
 
+  // Previous Unsettled Due Carry-Forward (optional statement row)
+  if (previousDue > 0) {
+    doc.setFont(fontName, "bold");
+    doc.setTextColor(185, 28, 28);
+    doc.text("Previous Unsettled Due", summaryX, rightCalcY + 4);
+    doc.text(`+${sym}${previousDue.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`, summaryValX, rightCalcY + 4, { align: "right" });
+    doc.setFont(fontName, "normal");
+    doc.setTextColor(71, 85, 105);
+    rightCalcY += 5.5;
+  }
+
   // Divider Line before Total
   rightCalcY += 2;
   doc.setDrawColor(15, 23, 42);
@@ -786,13 +807,21 @@ export async function generateBillPdf(data: BillPdfData) {
   // Total Amount (Bold Black / Amber for Net Credit)
   doc.setFont(fontName, "bold");
   doc.setFontSize(11);
-  doc.setTextColor(rawTotal < 0 ? 180 : 0, rawTotal < 0 ? 83 : 0, rawTotal < 0 ? 9 : 0);
-  doc.text(rawTotal < 0 ? "Net Credit" : "Total Amount", summaryX, rightCalcY);
+  doc.setTextColor(effectiveGrandTotal < 0 ? 180 : 0, effectiveGrandTotal < 0 ? 83 : 0, effectiveGrandTotal < 0 ? 9 : 0);
+  doc.text(
+    previousDue > 0
+      ? "Total Payable Due"
+      : effectiveGrandTotal < 0
+        ? "Net Credit"
+        : "Total Amount",
+    summaryX,
+    rightCalcY
+  );
   doc.setFontSize(11.5);
   const formattedGrandTotal =
-    rawTotal < 0
-      ? `-${sym}${Math.abs(rawTotal).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`
-      : `${sym}${rawTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
+    effectiveGrandTotal < 0
+      ? `-${sym}${Math.abs(effectiveGrandTotal).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`
+      : `${sym}${effectiveGrandTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
   doc.text(formattedGrandTotal, summaryValX, rightCalcY, { align: "right" });
 
   // Bottom underline

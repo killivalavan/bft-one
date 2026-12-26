@@ -34,7 +34,11 @@ import {
   sanitizeBakerStores,
 } from "@/lib/utils/bakerUtils";
 import { fetchB2BClients, saveB2BClient, B2B_CUSTOMERS_UPDATED_EVENT } from "@/lib/services/b2bClients";
-import { generateWhatsAppSlipMessage, summarizeB2BSlip } from "@/lib/utils/b2bSlipWhatsapp";
+import {
+  generateWhatsAppSlipMessage,
+  resolveBusinessPaymentContact,
+  summarizeB2BSlip,
+} from "@/lib/utils/b2bSlipWhatsapp";
 import { resolveStoreWhatsAppConfig } from "@/lib/whatsapp/whatsappConfig";
 import { openWhatsAppDeepLink } from "@/lib/whatsapp/deepLink";
 import { WhatsAppSlipModal } from "@/components/baker/WhatsAppSlipModal";
@@ -163,6 +167,7 @@ export default function BakerDispatchPage() {
   const [deliveryQuantities, setDeliveryQuantities] = useState<Record<string, number>>({});
   const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>({});
   const [expandedReturnIds, setExpandedReturnIds] = useState<Record<string, boolean>>({});
+  const [includePreviousDue, setIncludePreviousDue] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [savingIntent, setSavingIntent] = useState<"record" | "whatsapp" | "pdf" | null>(null);
   const [waModalState, setWaModalState] = useState<{
@@ -944,6 +949,13 @@ export default function BakerDispatchPage() {
       }),
     ];
 
+    // Snapshot prior unsettled due for carry-forward statement display ONLY
+    // (totalAmount / balanceDue stay strictly equal to today's slip so the Client Ledger never double-counts)
+    const carryForwardDue =
+      !isWalkinSelected && includePreviousDue && selectedStorePendingDue > 0
+        ? Math.round(selectedStorePendingDue * 100) / 100
+        : 0;
+
     const newInvoice = {
       id: `inv-${Date.now()}`,
       invoiceNumber: invNumber,
@@ -965,6 +977,7 @@ export default function BakerDispatchPage() {
       totalAmount: Number.isFinite(slipTotal) ? slipTotal : 0,
       balanceDue: Number.isFinite(slipBalanceDue) ? slipBalanceDue : 0,
       paidAmount: Number.isFinite(slipPaidAmount) ? slipPaidAmount : 0,
+      previousDue: carryForwardDue,
       status: slipStatus,
       paymentMode: slipPaymentMode,
       createdAt: new Date().toISOString(),
@@ -978,39 +991,48 @@ export default function BakerDispatchPage() {
       localStorage.setItem(`bftone_invoices_${bizId}`, JSON.stringify(updatedList));
     } catch { }
 
-    // Persist to Supabase via TanStack mutation before finishing so refresh never loses the slip
-    try {
-      await createDispatchMutation.mutateAsync(newInvoice);
-      // Also record an immediate payment receipt in Payment Tracking when a partner store pays full/partial on delivery
-      if (slipPaidAmount > 0 && !isWalkinSelected && slipTotal > 0) {
-        const payRec = {
-          id: `pay-${Date.now()}`,
-          storeName: selectedStore.name,
-          amount: slipPaidAmount,
-          paymentMode: paymentMethod === "UPI" ? "UPI (GPay / PhonePe)" : "Cash",
-          date: dateStr,
-          invoiceNumber: invNumber,
-          notes:
-            slipBalanceDue > 0
-              ? `Partial payment on dispatch slip ${invNumber} (Balance ₹${slipBalanceDue.toLocaleString("en-IN")})`
-              : `Paid on delivery for slip ${invNumber}`,
-        };
-        try {
-          const prevRaw = localStorage.getItem(`bftone_baker_payments_${bizId}`);
-          const prevList = prevRaw ? JSON.parse(prevRaw) : [];
-          const nextPays = [payRec, ...(Array.isArray(prevList) ? prevList : [])];
-          localStorage.setItem(`bftone_baker_payments_${bizId}`, JSON.stringify(nextPays));
-        } catch { }
-        recordPaymentMutation.mutate({ payment: payRec, updatedInvoices: updatedList });
-      }
-    } catch (e: any) {
-      console.warn("Cloud dispatch persistence note:", e);
-      toast({
-        title: "Saved Locally (Cloud Sync Pending)",
-        description: e?.message || "Could not reach server; slip is stored locally.",
-        variant: "error",
-      });
+    // Optimistic instant persistence: UI, localStorage, and IndexedDB update immediately (< 20ms),
+    // while Supabase cloud sync + payment receipt run cleanly in the background.
+    const pendingPayRec =
+      slipPaidAmount > 0 && !isWalkinSelected && slipTotal > 0
+        ? {
+            id: `pay-${Date.now()}`,
+            storeName: selectedStore.name,
+            amount: slipPaidAmount,
+            paymentMode: paymentMethod === "UPI" ? "UPI (GPay / PhonePe)" : "Cash",
+            date: dateStr,
+            invoiceNumber: invNumber,
+            notes:
+              slipBalanceDue > 0
+                ? `Partial payment on dispatch slip ${invNumber} (Balance ₹${slipBalanceDue.toLocaleString("en-IN")})`
+                : `Paid on delivery for slip ${invNumber}`,
+          }
+        : null;
+
+    if (pendingPayRec) {
+      try {
+        const prevRaw = localStorage.getItem(`bftone_baker_payments_${bizId}`);
+        const prevList = prevRaw ? JSON.parse(prevRaw) : [];
+        const nextPays = [pendingPayRec, ...(Array.isArray(prevList) ? prevList : [])];
+        localStorage.setItem(`bftone_baker_payments_${bizId}`, JSON.stringify(nextPays));
+      } catch { }
     }
+
+    createDispatchMutation.mutate(newInvoice, {
+      onSuccess: () => {
+        if (pendingPayRec) {
+          recordPaymentMutation.mutate({ payment: pendingPayRec, updatedInvoices: updatedList });
+        }
+      },
+      onError: (e: any) => {
+        console.warn("Cloud dispatch persistence note:", e);
+        toast({
+          title: "Saved Locally (Cloud Sync Pending)",
+          description: e?.message || "Could not reach server; slip is stored locally.",
+          variant: "error",
+        });
+      },
+    });
 
     // Save to IDB
     putItem<LocalInvoice>(STORES.invoices, {
@@ -1119,6 +1141,7 @@ export default function BakerDispatchPage() {
         totalAmount: slip.totalAmount,
         paidAmount: slip.paidAmount,
         balanceDue: slip.balanceDue,
+        previousDue: Number(slip.previousDue ?? 0),
         status: slip.status,
         isReturn: summary.isPureReturn,
         title: slip.title,
@@ -1202,18 +1225,8 @@ export default function BakerDispatchPage() {
       pdfAdjustments.push({ label: "Less: Paid on Delivery", amount: paidAmt, type: "deduction" });
     }
 
-    const isRootDefaultBiz = business?.id === "a0000000-0000-0000-0000-000000000001";
-    const LEGACY_DUMMY_PHONE = "+91 98765 43210";
-    const LEGACY_DUMMY_ADDRESS =
-      "255, Rajiv Gandhi Salai (OMR), Navalur, Chennai, Tamil Nadu, India - 600130";
-    const cleanBusinessPhone =
-      business?.phone && (isRootDefaultBiz || business.phone.trim() !== LEGACY_DUMMY_PHONE)
-        ? business.phone.trim()
-        : undefined;
-    const cleanBusinessAddress =
-      business?.address && (isRootDefaultBiz || business.address.trim() !== LEGACY_DUMMY_ADDRESS)
-        ? business.address.trim()
-        : undefined;
+    const paymentContact = resolveBusinessPaymentContact(business);
+    const slipPreviousDue = Math.max(0, Number(slip.previousDue ?? slip.previous_due ?? 0));
 
     const pdfData: BillPdfData = {
       orderId: slip.invoiceNumber,
@@ -1225,9 +1238,19 @@ export default function BakerDispatchPage() {
           ? "RETURN & CREDIT SLIP"
           : (slip.title || "DELIVERY SLIP"),
       businessName: business?.name || "",
-      businessPhone: cleanBusinessPhone,
-      businessAddress: cleanBusinessAddress,
+      businessPhone: paymentContact.businessPhone || undefined,
+      businessAddress: paymentContact.businessAddress || undefined,
       businessGstin: business?.gstin || undefined,
+      upiDetails:
+        paymentContact.upiId || paymentContact.gpayNumber || paymentContact.upiQrUrl
+          ? {
+              upiId: paymentContact.upiId || undefined,
+              gpayNumber: paymentContact.gpayNumber || undefined,
+              payeeName: business?.name || undefined,
+              qrUrl: paymentContact.upiQrUrl || undefined,
+            }
+          : undefined,
+      previousDue: slipPreviousDue > 0 ? slipPreviousDue : undefined,
       logoUrl: business?.logo_url || undefined,
       signatureUrl: business?.signature_url || undefined,
       customerName: slip.customerName,
@@ -1278,34 +1301,19 @@ export default function BakerDispatchPage() {
   const handlePrintSlip = (slip: any, sizeOverride?: PrintPaperSize) => {
     if (!slip) return;
     const size = sizeOverride || printPaperSize;
-    const isRootDefaultBiz = business?.id === "a0000000-0000-0000-0000-000000000001";
-    const LEGACY_DUMMY_PHONE = "+91 98765 43210";
-    const LEGACY_DUMMY_ADDRESS =
-      "255, Rajiv Gandhi Salai (OMR), Navalur, Chennai, Tamil Nadu, India - 600130";
-    const cleanBusinessPhone =
-      business?.phone && (isRootDefaultBiz || business.phone.trim() !== LEGACY_DUMMY_PHONE)
-        ? business.phone.trim()
-        : undefined;
-    const cleanBusinessAddress =
-      business?.address && (isRootDefaultBiz || business.address.trim() !== LEGACY_DUMMY_ADDRESS)
-        ? business.address.trim()
-        : undefined;
-    let upiId: string | undefined = (business as any)?.upi_id || undefined;
-    if (!upiId && typeof window !== "undefined" && business?.id) {
-      try {
-        const extra = JSON.parse(localStorage.getItem(`bftone_tenant_extra_${business.id}`) || "{}");
-        if (extra?.upi_id) upiId = String(extra.upi_id).trim();
-      } catch {}
-    }
+    const paymentContact = resolveBusinessPaymentContact(business);
+    const slipPreviousDue = Math.max(0, Number(slip.previousDue ?? slip.previous_due ?? 0));
 
     printB2BSlip({
       slip,
       paperSize: size,
       businessName: business?.name || "",
-      businessPhone: cleanBusinessPhone,
-      businessAddress: cleanBusinessAddress,
+      businessPhone: paymentContact.businessPhone || undefined,
+      businessAddress: paymentContact.businessAddress || undefined,
       businessGstin: business?.gstin || undefined,
-      upiId,
+      upiId: paymentContact.upiId || undefined,
+      gpayNumber: paymentContact.gpayNumber || undefined,
+      previousDue: slipPreviousDue > 0 ? slipPreviousDue : undefined,
       logoUrl: business?.logo_url || undefined,
       signatureUrl: business?.signature_url || undefined,
     });
@@ -2429,6 +2437,8 @@ export default function BakerDispatchPage() {
                 selectedStore={selectedStore}
                 isWalkinSelected={isWalkinSelected}
                 storePendingDue={selectedStorePendingDue}
+                includePreviousDue={includePreviousDue}
+                onToggleIncludePreviousDue={setIncludePreviousDue}
                 onOpenStorePicker={handleOpenStorePicker}
                 onSelectWalkin={() => {
                   selectRecipientStore(WALKIN_STORE_ID);
@@ -3068,6 +3078,32 @@ export default function BakerDispatchPage() {
                             ? `✓ Paid (${createdSlipModal.paymentMode || "Settled"})`
                             : "Credit Due (Pending)"}
                         </span>
+                      </div>
+                    );
+                  })()}
+
+                  {Number(createdSlipModal.previousDue || 0) > 0 && (() => {
+                    const prevDue = Math.round(Number(createdSlipModal.previousDue || 0) * 100) / 100;
+                    const currDue = isRet
+                      ? -absTotal
+                      : createdSlipModal.status === "paid"
+                        ? 0
+                        : Math.max(0, Number(createdSlipModal.balanceDue ?? absTotal));
+                    const combinedDue = Math.max(0, Math.round((prevDue + currDue) * 100) / 100);
+                    return (
+                      <div className="pt-1.5 border-t border-slate-200/70 space-y-1">
+                        <div className="flex justify-between text-[11px] text-rose-700 font-semibold">
+                          <span>Previous Unsettled Due:</span>
+                          <span className="tabular-nums">
+                            +₹{prevDue.toLocaleString("en-IN")}
+                          </span>
+                        </div>
+                        <div className="flex justify-between text-xs font-black text-rose-800">
+                          <span>{isRet ? "Updated Balance Due:" : "Total Payable Due:"}</span>
+                          <span className="tabular-nums">
+                            ₹{combinedDue.toLocaleString("en-IN")}
+                          </span>
+                        </div>
                       </div>
                     );
                   })()}

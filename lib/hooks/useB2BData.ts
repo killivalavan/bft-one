@@ -116,6 +116,21 @@ export function useCreateDispatchMutation(bizId: string | undefined) {
       }
       return res.json();
     },
+    onMutate: async (slip: any) => {
+      if (!bizId) return;
+      queryClient.setQueryData<B2BWorkspaceData>(["b2b", bizId, "workspace"], (old) => {
+        if (!old) return old;
+        const prev = Array.isArray(old.invoices) ? old.invoices : [];
+        return {
+          ...old,
+          invoices: [slip, ...prev.filter((inv) => inv.id !== slip.id)],
+        };
+      });
+      queryClient.setQueryData<any[]>(["b2b", bizId, "dispatches"], (old) => {
+        if (!Array.isArray(old)) return old;
+        return [slip, ...old.filter((inv) => inv.id !== slip.id)];
+      });
+    },
     onSuccess: () => {
       if (bizId) {
         queryClient.invalidateQueries({ queryKey: ["b2b", bizId, "dispatches"] });

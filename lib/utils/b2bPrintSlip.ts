@@ -86,6 +86,8 @@ export interface PrintB2BSlipParams {
   businessAddress?: string;
   businessGstin?: string;
   upiId?: string;
+  gpayNumber?: string;
+  previousDue?: number;
   logoUrl?: string;
   signatureUrl?: string;
 }
@@ -99,6 +101,8 @@ export function buildB2BPrintSlipHtml(params: PrintB2BSlipParams): string {
     businessAddress = "",
     businessGstin = "",
     upiId = "",
+    gpayNumber = "",
+    previousDue: previousDueParam,
     logoUrl = "",
     signatureUrl = "",
   } = params;
@@ -142,15 +146,37 @@ export function buildB2BPrintSlipHtml(params: PrintB2BSlipParams): string {
 
   const rawNet = isMixed ? summary.netTotal : (slip?.totalAmount ?? summary.netTotal ?? 0);
   const numericNet = Number(rawNet) || 0;
-  const netLabel = isRet
-    ? "Net Credit"
-    : summary.isZeroReplacement
-      ? "Net Payable"
-      : isMixed
+  const rawPrevDue = Number(previousDueParam ?? slip?.previousDue ?? slip?.previous_due ?? 0);
+  const previousDue = Number.isFinite(rawPrevDue) && rawPrevDue > 0 ? Math.round(rawPrevDue * 100) / 100 : 0;
+  const currentDueForCarry = isRet
+    ? -Math.abs(numericNet)
+    : isPaid
+      ? 0
+      : isPartial
+        ? balDue
+        : Math.max(0, numericNet);
+  const totalPayableWithPrev =
+    previousDue > 0
+      ? Math.max(0, Math.round((previousDue + currentDueForCarry) * 100) / 100)
+      : numericNet;
+
+  const netLabel = previousDue > 0
+    ? isRet
+      ? "Updated Balance Due"
+      : "Total Payable Due"
+    : isRet
+      ? "Net Credit"
+      : summary.isZeroReplacement
         ? "Net Payable"
-        : "Total Amount";
+        : isMixed
+          ? "Net Payable"
+          : "Total Amount";
   const netDisplay = `${numericNet < 0 ? "-" : ""}${formatInr(numericNet)}`;
-  const wordsText = numberToIndianRupeesWords(Math.abs(numericNet));
+  const grandDisplay =
+    previousDue > 0 ? formatInr(totalPayableWithPrev) : netDisplay;
+  const wordsText = numberToIndianRupeesWords(
+    Math.abs(previousDue > 0 ? totalPayableWithPrev : numericNet)
+  );
 
   const cleanLogoUrl = logoUrl && !logoUrl.startsWith("/dummy-logo.svg") ? logoUrl : "";
   const cleanSigUrl = signatureUrl && !signatureUrl.startsWith("/default-signature.svg") ? signatureUrl : "";
@@ -287,17 +313,30 @@ export function buildB2BPrintSlipHtml(params: PrintB2BSlipParams): string {
            <div class="tot-row"><span>Less Returns (${summary.returnedQty})</span><span>-${formatInr(summary.returnDeduction)}</span></div>`
         : ""
     }
+    ${
+      previousDue > 0
+        ? `<div class="tot-row"><span>${isRet ? "Return Credit" : "Current Bill"}</span><span>${netDisplay}</span></div>
+           ${
+             isPartial
+               ? `<div class="tot-row"><span>Paid on Delivery</span><span>-${formatInr(paidAmt)}</span></div>`
+               : ""
+           }
+           <div class="tot-row"><span>Prev. Unsettled Due</span><span>${formatInr(previousDue)}</span></div>`
+        : ""
+    }
     <div class="tot-grand">
       <span>${escapeHtml(netLabel)}</span>
-      <span>${netDisplay}</span>
+      <span>${grandDisplay}</span>
     </div>
     ${
-      isPartial
+      isPartial && previousDue <= 0
         ? `<div class="tot-row" style="margin-top:3px;"><span>Paid on Delivery</span><span>${formatInr(paidAmt)}</span></div>
            <div class="tot-row bold"><span>Balance Due</span><span>${formatInr(balDue)}</span></div>`
         : `<div class="sub" style="margin-top:3px;"><strong>Status:</strong> ${escapeHtml(statusText)}</div>`
     }
-    ${upiId ? `<div class="sub" style="margin-top:2px;">UPI: ${escapeHtml(upiId)}</div>` : ""}
+    ${upiId ? `<div class="sub" style="margin-top:2px;"><strong>UPI:</strong> ${escapeHtml(upiId)}</div>` : ""}
+    ${gpayNumber ? `<div class="sub" style="margin-top:1px;"><strong>GPay:</strong> ${escapeHtml(gpayNumber)}</div>` : ""}
+    ${businessPhone ? `<div class="sub" style="margin-top:1px;"><strong>Ph:</strong> ${escapeHtml(businessPhone)}</div>` : ""}
   </div>
 
   <div class="foot">
@@ -529,23 +568,41 @@ export function buildB2BPrintSlipHtml(params: PrintB2BSlipParams): string {
         <div class="words-lbl">Total (in words):</div>
         <div class="words-val">${escapeHtml(wordsText)}</div>
         <div class="status-pill">${escapeHtml(statusText)}</div>
-        ${upiId ? `<div style="margin-top:6px;font-size:${isA5 ? "9.5px" : "10.5px"};color:#475569;"><strong>UPI ID:</strong> ${escapeHtml(upiId)}</div>` : ""}
+        ${
+          upiId || gpayNumber || businessPhone
+            ? `<div style="margin-top:8px;padding:7px 10px;border-radius:8px;background:#EFF6FF;border:1px solid #DBEAFE;font-size:${isA5 ? "9.5px" : "10.5px"};color:#334155;line-height:1.5;">
+                 <div style="font-weight:800;color:#2563EB;margin-bottom:2px;font-size:${isA5 ? "9px" : "10px"};">Payment Details</div>
+                 ${upiId ? `<div><strong>UPI ID:</strong> ${escapeHtml(upiId)}</div>` : ""}
+                 ${gpayNumber ? `<div><strong>GPay / UPI No:</strong> ${escapeHtml(gpayNumber)}</div>` : ""}
+                 ${businessPhone ? `<div><strong>Store Phone:</strong> ${escapeHtml(businessPhone)}</div>` : ""}
+               </div>`
+            : ""
+        }
       </div>
       <div class="totals">
         ${
           isMixed
             ? `<div class="t-row"><span>Gross Delivered (${summary.deliveredQty} pcs)</span><span>${formatInr(summary.grossDelivered)}</span></div>
                <div class="t-row" style="color:#B45309;"><span>Less Returns (${summary.returnedQty} pcs)</span><span>-${formatInr(summary.returnDeduction)}</span></div>`
-            : `<div class="t-row"><span>Amount</span><span>${netDisplay}</span></div>`
+            : `<div class="t-row"><span>${isRet ? "Return Credit" : "Current Bill"}</span><span>${netDisplay}</span></div>`
+        }
+        ${
+          isPartial
+            ? `<div class="t-row"><span>Paid on Delivery</span><span>-${formatInr(paidAmt)}</span></div>`
+            : ""
+        }
+        ${
+          previousDue > 0
+            ? `<div class="t-row" style="font-weight:700;color:#B91C1C;"><span>Previous Unsettled Due</span><span>+${formatInr(previousDue)}</span></div>`
+            : ""
         }
         <div class="t-grand">
           <span>${escapeHtml(netLabel)}</span>
-          <span>${netDisplay}</span>
+          <span>${grandDisplay}</span>
         </div>
         ${
-          isPartial
-            ? `<div class="t-row" style="margin-top:4px;"><span>Paid on Delivery</span><span>${formatInr(paidAmt)}</span></div>
-               <div class="t-row" style="font-weight:800;color:#B91C1C;"><span>Balance Due</span><span>${formatInr(balDue)}</span></div>`
+          isPartial && previousDue <= 0
+            ? `<div class="t-row" style="margin-top:4px;font-weight:800;color:#B91C1C;"><span>Balance Due</span><span>${formatInr(balDue)}</span></div>`
             : ""
         }
       </div>

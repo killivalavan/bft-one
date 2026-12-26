@@ -17,6 +17,7 @@ import {
   formatContactNumber,
   formatSlipDisplayDate,
   generateWhatsAppSlipMessage,
+  buildWhatsAppPaymentLines,
 } from "../../lib/utils/b2bSlipWhatsapp.ts";
 
 import {
@@ -514,6 +515,109 @@ describe("B2B Supply & Wholesale Suite", () => {
       assert.match(htmlA4, /size:\s*A4 portrait/);
       assert.match(htmlA4, /Total \(in words\)/);
       assert.doesNotMatch(htmlA4, /royalbaker|Protechsoft|98765 43210|Rajiv Gandhi/i);
+    });
+
+    it("carries forward previous unsettled due and shows UPI ID, GPay number & Store Phone across WhatsApp and print outputs", () => {
+      const biz = {
+        id: "biz-carry-1",
+        name: "Sunrise Bakery",
+        phone: "9840011223",
+        gpay_number: "9840099887",
+        upi_id: "sunrise@okaxis",
+      };
+
+      const { message } = generateWhatsAppSlipMessage({
+        slip: {
+          invoiceNumber: "SLIP-9001",
+          date: "2026-12-26",
+          customerName: "BFT Navalur",
+          customerPhone: "9876500001",
+          totalAmount: 22,
+          paidAmount: 0,
+          balanceDue: 22,
+          previousDue: 1156,
+          status: "unpaid",
+          items: [{ name: "Brownie", qty: 1, rate: 22, amount: 22 }],
+        },
+        business: biz,
+      });
+
+      assert.match(message, /Previous Unsettled Due:\* ₹1,156/);
+      assert.match(message, /Total Payable Due: ₹1,178/);
+      assert.match(message, /UPI ID:\* sunrise@okaxis/);
+      assert.match(message, /GPay \/ UPI No:\* \+91 98400 99887/);
+      assert.match(message, /Store Phone:\* \+91 98400 11223/);
+
+      const reminderLines = buildWhatsAppPaymentLines({
+        upiId: biz.upi_id,
+        gpayNumber: biz.gpay_number,
+        businessPhone: biz.phone,
+      });
+      assert.equal(reminderLines.length, 3);
+      assert.match(reminderLines[0], /sunrise@okaxis/);
+      assert.match(reminderLines[1], /98400 99887/);
+      assert.match(reminderLines[2], /98400 11223/);
+
+      // Return slip deducts against previous unsettled due
+      const retWa = generateWhatsAppSlipMessage({
+        slip: {
+          invoiceNumber: "RET-9002",
+          date: "2026-12-26",
+          customerName: "BFT Navalur",
+          totalAmount: -156,
+          previousDue: 1156,
+          isReturn: true,
+          items: [{ name: "Brownie", qty: 1, rate: 156, amount: -156, isReturn: true }],
+        },
+        business: biz,
+        isReturn: true,
+      });
+      assert.match(retWa.message, /Previous Unsettled Due:\* ₹1,156/);
+      assert.match(retWa.message, /Updated Balance Due: ₹1,000/);
+
+      // Thermal & A4 print HTML include Previous Unsettled Due + UPI + GPay + Store Phone
+      const carrySlip = {
+        invoiceNumber: "SLIP-9001",
+        date: "2026-12-26",
+        customerName: "BFT Navalur",
+        totalAmount: 22,
+        paidAmount: 0,
+        balanceDue: 22,
+        previousDue: 1156,
+        status: "unpaid",
+        items: [{ name: "Brownie", qty: 1, rate: 22, amount: 22 }],
+      };
+
+      const thermalHtml = buildB2BPrintSlipHtml({
+        slip: carrySlip,
+        paperSize: "57x50mm",
+        businessName: biz.name,
+        businessPhone: "+91 98400 11223",
+        gpayNumber: "+91 98400 99887",
+        upiId: biz.upi_id,
+      });
+      assert.match(thermalHtml, /Prev\. Unsettled Due/);
+      assert.match(thermalHtml, /1,156/);
+      assert.match(thermalHtml, /1,178/);
+      assert.match(thermalHtml, /UPI:.*sunrise@okaxis/);
+      assert.match(thermalHtml, /GPay:.*\+91 98400 99887/);
+      assert.match(thermalHtml, /Ph:.*\+91 98400 11223/);
+
+      const sheetHtml = buildB2BPrintSlipHtml({
+        slip: carrySlip,
+        paperSize: "A4",
+        businessName: biz.name,
+        businessPhone: "+91 98400 11223",
+        gpayNumber: "+91 98400 99887",
+        upiId: biz.upi_id,
+      });
+      assert.match(sheetHtml, /Previous Unsettled Due/);
+      assert.match(sheetHtml, /Total Payable Due/);
+      assert.match(sheetHtml, /1,178/);
+      assert.match(sheetHtml, /Payment Details/);
+      assert.match(sheetHtml, /sunrise@okaxis/);
+      assert.match(sheetHtml, /\+91 98400 99887/);
+      assert.match(sheetHtml, /\+91 98400 11223/);
     });
   });
 });

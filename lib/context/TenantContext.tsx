@@ -16,6 +16,7 @@ export interface Business {
   store_email?: string | null;
   gstin?: string | null;
   upi_id?: string | null;
+  gpay_number?: string | null;
   upi_qr_url?: string | null;
   currency_symbol: string;
   timezone: string;
@@ -45,6 +46,7 @@ export const NEUTRAL_BUSINESS: Business = {
   store_email: "",
   gstin: "",
   upi_id: "",
+  gpay_number: "",
   upi_qr_url: "",
   currency_symbol: "₹",
   timezone: "Asia/Kolkata",
@@ -626,6 +628,11 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         (raw.enabled_modules?.upi_id as string) ||
         localExtra.upi_id ||
         "",
+      gpay_number:
+        (raw.gpay_number as string) ||
+        (raw.enabled_modules?.gpay_number as string) ||
+        localExtra.gpay_number ||
+        "",
       upi_qr_url:
         (raw.upi_qr_url as string) ||
         (raw.enabled_modules?.upi_qr_url as string) ||
@@ -677,6 +684,13 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
           existingExtra.upi_id ||
           "";
 
+        const preservedGpay =
+          (biz as any).gpay_number !== undefined
+            ? (biz as any).gpay_number || ""
+            : (biz as any).enabled_modules?.gpay_number ||
+              existingExtra.gpay_number ||
+              "";
+
         const preservedUpiQr =
           (biz as any).upi_qr_url !== undefined
             ? (biz as any).upi_qr_url || ""
@@ -700,6 +714,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
             signature_url: preservedSig,
             store_email: preservedStoreEmail,
             upi_id: preservedUpi,
+            gpay_number: preservedGpay,
             upi_qr_url: preservedUpiQr,
           },
           cachedAt: Date.now(),
@@ -718,6 +733,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
               store_email: preservedStoreEmail,
               gstin: biz.gstin || existingExtra.gstin || "",
               upi_id: preservedUpi,
+              gpay_number: preservedGpay,
               upi_qr_url: preservedUpiQr,
               geofence_lat: biz.geofence_lat,
               geofence_lng: biz.geofence_lng,

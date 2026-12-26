@@ -154,6 +154,7 @@ export interface WhatsAppSlipParams {
     totalAmount: number;
     paidAmount?: number;
     balanceDue?: number;
+    previousDue?: number;
     status?: string;
     isReturn?: boolean;
     title?: string;
@@ -169,11 +170,111 @@ export interface WhatsAppSlipParams {
     id?: string;
     name?: string;
     phone?: string | null;
+    address?: string | null;
+    gstin?: string | null;
     upi_id?: string | null;
+    gpay_number?: string | null;
+    upi_qr_url?: string | null;
+    logo_url?: string | null;
+    signature_url?: string | null;
     enabled_modules?: Record<string, unknown> | null;
   } | null;
   isReturn?: boolean;
   whatsappConfigOverride?: Partial<WhatsAppStoreConfig>;
+}
+
+export interface BusinessPaymentContact {
+  businessPhone: string;
+  gpayNumber: string;
+  upiId: string;
+  upiQrUrl: string;
+  businessAddress: string;
+}
+
+const LEGACY_DUMMY_ADDRESS =
+  "255, Rajiv Gandhi Salai (OMR), Navalur, Chennai, Tamil Nadu, India - 600130";
+
+/**
+ * Resolves real store contact and payment details from the active business profile
+ * (with tenant-scoped localStorage cache fallback and legacy dummy stripping).
+ */
+export function resolveBusinessPaymentContact(
+  business?: WhatsAppSlipParams["business"] | null,
+  whatsappPhoneOverride?: string
+): BusinessPaymentContact {
+  const isRootDefault = business?.id === "a0000000-0000-0000-0000-000000000001";
+  const modules = (business?.enabled_modules || {}) as Record<string, unknown>;
+
+  let businessPhone = sanitizeBusinessPhone(
+    whatsappPhoneOverride || business?.phone,
+    business?.id
+  );
+  let gpayNumber = String(business?.gpay_number || modules.gpay_number || "").trim();
+  let upiId = String(business?.upi_id || modules.upi_id || "").trim();
+  let upiQrUrl = String(business?.upi_qr_url || modules.upi_qr_url || "").trim();
+  let businessAddress = String(business?.address || "").trim();
+  if (!isRootDefault && businessAddress === LEGACY_DUMMY_ADDRESS) {
+    businessAddress = "";
+  }
+
+  if (typeof window !== "undefined" && business?.id) {
+    try {
+      const extraStr = window.localStorage.getItem(`bftone_tenant_extra_${business.id}`);
+      if (extraStr) {
+        const extra = JSON.parse(extraStr) as Record<string, unknown>;
+        if (!businessPhone && extra.phone) {
+          businessPhone = sanitizeBusinessPhone(String(extra.phone), business.id);
+        }
+        if (!gpayNumber && extra.gpay_number) {
+          gpayNumber = String(extra.gpay_number).trim();
+        }
+        if (!upiId && extra.upi_id) {
+          upiId = String(extra.upi_id).trim();
+        }
+        if (!upiQrUrl && extra.upi_qr_url) {
+          upiQrUrl = String(extra.upi_qr_url).trim();
+        }
+        if (!businessAddress && extra.address) {
+          const candidate = String(extra.address).trim();
+          if (isRootDefault || candidate !== LEGACY_DUMMY_ADDRESS) {
+            businessAddress = candidate;
+          }
+        }
+      }
+    } catch {}
+  }
+
+  return { businessPhone, gpayNumber, upiId, upiQrUrl, businessAddress };
+}
+
+/**
+ * Formats the shared UPI / GPay / Store Phone payment footer block for both
+ * dispatch slips and payment reminder WhatsApp messages.
+ */
+export function buildWhatsAppPaymentLines(
+  contact: Pick<BusinessPaymentContact, "businessPhone" | "gpayNumber" | "upiId">,
+  options?: { includeUpi?: boolean; includeContactPhone?: boolean }
+): string[] {
+  const includeUpi = options?.includeUpi !== false;
+  const includeContactPhone = options?.includeContactPhone !== false;
+  const lines: string[] = [];
+
+  if (includeUpi && contact.upiId) {
+    lines.push(`💳 *UPI ID:* ${contact.upiId}`);
+  }
+  if (includeUpi && contact.gpayNumber) {
+    const gpayFormatted = formatContactNumber(contact.gpayNumber);
+    if (gpayFormatted) {
+      lines.push(`📱 *GPay / UPI No:* ${gpayFormatted}`);
+    }
+  }
+  if (includeContactPhone && contact.businessPhone) {
+    const contactFormatted = formatContactNumber(contact.businessPhone);
+    if (contactFormatted) {
+      lines.push(`📞 *Store Phone:* ${contactFormatted}`);
+    }
+  }
+  return lines;
 }
 
 export function formatSlipDisplayDate(dateStr?: string): string {
@@ -208,28 +309,9 @@ export function generateWhatsAppSlipMessage(params: WhatsAppSlipParams): { messa
     : baseWaConfig;
 
   // Resolve store contact and payment details from business profile & tenant cache
-  let businessPhone = sanitizeBusinessPhone(
-    waConfig.whatsapp_phone || business?.phone,
-    business?.id
-  );
-  let businessUpi = (business as any)?.upi_id?.trim() || "";
-
-  if (typeof window !== "undefined" && business?.id) {
-    try {
-      const extraStr = localStorage.getItem(`bftone_tenant_extra_${business.id}`);
-      if (extraStr) {
-        const extra = JSON.parse(extraStr);
-        if (!businessPhone && extra.phone) {
-          businessPhone = sanitizeBusinessPhone(extra.phone, business.id);
-        }
-        if (!businessUpi && extra.upi_id) businessUpi = extra.upi_id.trim();
-      }
-    } catch {}
-  }
-
+  const paymentContact = resolveBusinessPaymentContact(business, waConfig.whatsapp_phone);
   const bizDisplayName = (business?.name || "Your Business").toUpperCase();
 
-  const contactFormatted = formatContactNumber(businessPhone);
   const divider = "━━━━━━━━━━━━━━━━━━";
   const displayDate = formatSlipDisplayDate(slip.date);
   const formattedStore = formatCafeName(slip.customerName);
@@ -263,32 +345,59 @@ export function generateWhatsAppSlipMessage(params: WhatsAppSlipParams): { messa
     return `📦 ${it.qty} × ${it.name}${rateSegment} = ${isPureReturn ? "-" : ""}₹${itAmt.toLocaleString("en-IN")}`;
   });
 
-  const paymentLines: string[] = [];
-  if (waConfig.include_upi && businessUpi) {
-    paymentLines.push(`💳 *UPI ID:* \`${businessUpi}\``);
-  }
-  if (waConfig.include_contact_phone && contactFormatted) {
-    paymentLines.push(`📞 *Contact:* ${contactFormatted}`);
-  }
+  const paymentLines = buildWhatsAppPaymentLines(paymentContact, {
+    includeUpi: waConfig.include_upi,
+    includeContactPhone: waConfig.include_contact_phone,
+  });
   const paymentBlock = paymentLines.length > 0 ? `\n\n${paymentLines.join("\n")}` : "";
+
+  const rawPrevDue = Number(slip.previousDue ?? 0);
+  const previousDue = Number.isFinite(rawPrevDue) && rawPrevDue > 0 ? Math.round(rawPrevDue * 100) / 100 : 0;
+
+  const formatCarryForwardLines = (currentSlipDue: number, isReturnFlow = false) => {
+    if (previousDue <= 0) return "";
+    if (isReturnFlow) {
+      const updatedBal = Math.max(0, Math.round((previousDue - Math.abs(currentSlipDue)) * 100) / 100);
+      return (
+        `\n📌 *Previous Unsettled Due:* ₹${previousDue.toLocaleString("en-IN")}\n` +
+        `🔴 *Updated Balance Due: ₹${updatedBal.toLocaleString("en-IN")}*`
+      );
+    }
+    const combinedPayable = Math.round((previousDue + Math.max(0, currentSlipDue)) * 100) / 100;
+    return (
+      `\n📌 *Previous Unsettled Due:* ₹${previousDue.toLocaleString("en-IN")}\n` +
+      `🔴 *Total Payable Due: ₹${combinedPayable.toLocaleString("en-IN")}*`
+    );
+  };
+
+  const getCurrentSlipDue = (payable: number) => {
+    const rawPaid = Number(slip.paidAmount ?? 0);
+    const safePaid = Number.isFinite(rawPaid) && rawPaid > 0 ? Math.round(rawPaid * 100) / 100 : 0;
+    if (slip.status === "paid" || (safePaid > 0 && safePaid >= payable)) return 0;
+    if (safePaid > 0 && safePaid < payable) {
+      return slip.balanceDue !== undefined && Number.isFinite(Number(slip.balanceDue))
+        ? Math.max(0, Math.round(Number(slip.balanceDue) * 100) / 100)
+        : Math.max(0, Math.round((payable - safePaid) * 100) / 100);
+    }
+    return Math.max(0, Math.round(payable * 100) / 100);
+  };
 
   const formatPositivePaymentLines = (payable: number) => {
     const rawPaid = Number(slip.paidAmount ?? 0);
     const safePaid = Number.isFinite(rawPaid) && rawPaid > 0 ? Math.round(rawPaid * 100) / 100 : 0;
+    const due = getCurrentSlipDue(payable);
     if (slip.status === "paid" || (safePaid > 0 && safePaid >= payable)) {
-      return `📌 *Payment Status:* ✅ Settled (Paid)`;
+      return `📌 *Payment Status:* ✅ Settled (Paid)` + formatCarryForwardLines(0);
     }
     if (safePaid > 0 && safePaid < payable) {
-      const due =
-        slip.balanceDue !== undefined && Number.isFinite(Number(slip.balanceDue))
-          ? Math.max(0, Math.round(Number(slip.balanceDue) * 100) / 100)
-          : Math.max(0, Math.round((payable - safePaid) * 100) / 100);
+      const dueLabel = previousDue > 0 ? "Current Slip Due" : "Balance Due";
       return (
         `💵 *Paid on Delivery:* ₹${safePaid.toLocaleString("en-IN")}\n` +
-        `📌 *Balance Due:* ₹${due.toLocaleString("en-IN")} (Pending Settlement)`
+        `📌 *${dueLabel}:* ₹${due.toLocaleString("en-IN")} (Pending Settlement)` +
+        formatCarryForwardLines(due)
       );
     }
-    return `📌 *Payment Status:* ⏳ Pending Settlement`;
+    return `📌 *Payment Status:* ⏳ Pending Settlement` + formatCarryForwardLines(due);
   };
 
   const defaultDeliveryFooter = "🙏 Thank you for your business and continued support! 🤝✨";
@@ -304,9 +413,11 @@ export function generateWhatsAppSlipMessage(params: WhatsAppSlipParams): { messa
         formatPositivePaymentLines(summary.netTotal)
       : summary.netTotal === 0
         ? `⚖️ *Net Payable: ₹0 (1-for-1 Replacement)*\n` +
-          `📌 *Payment Status:* ✅ Settled (Zero Balance)`
+          `📌 *Payment Status:* ✅ Settled (Zero Balance)` +
+          formatCarryForwardLines(0)
         : `📉 *Net Credit Deducted: -₹${Math.abs(summary.netTotal).toLocaleString("en-IN")}*\n` +
-          `📌 *Balance Adjustment:* Credited against outstanding due balance`;
+          `📌 *Balance Adjustment:* Credited against outstanding due balance` +
+          formatCarryForwardLines(Math.abs(summary.netTotal), true);
 
     message =
       `🧾 *DELIVERY & RETURN SLIP – ${bizDisplayName}* 🍰\n\n` +
@@ -334,8 +445,9 @@ export function generateWhatsAppSlipMessage(params: WhatsAppSlipParams): { messa
       `${(returnedLines.length > 0 ? returnedLines : legacyItemsLines).join("\n")}\n\n` +
       `${divider}\n` +
       `📉 *Total Deducted Amount: -₹${absTotal.toLocaleString("en-IN")}*\n` +
-      `📌 *Balance Adjustment:* Deducted from outstanding due balance\n` +
-      `${divider}` +
+      `📌 *Balance Adjustment:* Deducted from outstanding due balance` +
+      formatCarryForwardLines(absTotal, true) +
+      `\n${divider}` +
       paymentBlock +
       `\n\n${returnFooter}`;
   } else {
