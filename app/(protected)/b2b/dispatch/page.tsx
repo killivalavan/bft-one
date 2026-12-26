@@ -1586,7 +1586,7 @@ export default function BakerDispatchPage() {
                               </button>
                             )}
                           </div>
-                          <div role="listbox" className="max-h-[45vh] sm:max-h-64 overflow-y-auto overscroll-contain scrollbar-thin scrollbar-thumb-slate-200">
+                          <div role="listbox" className="max-h-[45vh] sm:max-h-64 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-200">
                             {showWalkinOption && (
                               <button
                                 type="button"
@@ -2972,7 +2972,7 @@ export default function BakerDispatchPage() {
                       <span>Items ({summary.deliveredQty + summary.returnedQty} pcs)</span>
                       <span>Amount</span>
                     </div>
-                    <div className="divide-y divide-slate-100 max-h-44 overflow-y-auto overscroll-contain scrollbar-thin scrollbar-thumb-slate-200">
+                    <div className="divide-y divide-slate-100 max-h-44 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-200">
                       {summary.allItems.map((it, idx) => (
                         <div
                           key={`${it.productId || it.name}-${idx}`}
