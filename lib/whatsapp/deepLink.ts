@@ -74,6 +74,8 @@ export interface OpenWhatsAppDeepLinkResult {
  * Returns `opened: false` if the browser blocked the popup so the UI can show
  * a fallback modal.
  */
+export const WHATSAPP_WINDOW_NAME = "countercub_whatsapp";
+
 export async function openWhatsAppDeepLink(
   params: OpenWhatsAppDeepLinkParams
 ): Promise<OpenWhatsAppDeepLinkResult> {
@@ -98,6 +100,10 @@ export async function openWhatsAppDeepLink(
   if (preOpenedWindow && !preOpenedWindow.closed) {
     try {
       preOpenedWindow.location.href = waUrl;
+      preOpenedWindow.focus();
+      try {
+        preOpenedWindow.opener = null;
+      } catch {}
       return { opened: true, waUrl, copied, targetPhone };
     } catch {
       try {
@@ -106,7 +112,17 @@ export async function openWhatsAppDeepLink(
     }
   }
 
-  const popup = window.open(waUrl, "_blank", "noopener,noreferrer");
+  // Named target reuses the same WhatsApp tab across dispatches on desktop
+  // instead of spawning a new WhatsApp Web tab every time.
+  const popup = window.open(waUrl, WHATSAPP_WINDOW_NAME);
+  if (popup) {
+    try {
+      popup.focus();
+    } catch {}
+    try {
+      popup.opener = null;
+    } catch {}
+  }
   const opened = Boolean(popup);
   return { opened, waUrl, copied, targetPhone };
 }

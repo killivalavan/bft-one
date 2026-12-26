@@ -40,7 +40,7 @@ import {
   summarizeB2BSlip,
 } from "@/lib/utils/b2bSlipWhatsapp";
 import { resolveStoreWhatsAppConfig } from "@/lib/whatsapp/whatsappConfig";
-import { openWhatsAppDeepLink } from "@/lib/whatsapp/deepLink";
+import { openWhatsAppDeepLink, WHATSAPP_WINDOW_NAME } from "@/lib/whatsapp/deepLink";
 import { WhatsAppSlipModal } from "@/components/baker/WhatsAppSlipModal";
 import { useB2BWorkspace, useCreateDispatchMutation, useRecordPaymentMutation } from "@/lib/hooks/useB2BData";
 import { useChannelInventory } from "@/lib/hooks/useChannelInventory";
@@ -1108,10 +1108,11 @@ export default function BakerDispatchPage() {
     const hasCandidatePhone = Boolean(String(candidatePhone).replace(/[^0-9]/g, ""));
     const shouldInstantOpen = waConfig.launch_mode === "instant" && hasCandidatePhone;
 
-    // Open blank window synchronously inside user click before async DB save so mobile/desktop browsers never block it.
+    // Only pre-open a blank tab when an async slip save happens first (without `noopener`,
+    // otherwise browsers return `null` and leave the blank tab orphaned).
     let preOpenedWindow: Window | null = null;
-    if (shouldInstantOpen && typeof window !== "undefined") {
-      preOpenedWindow = window.open("about:blank", "_blank", "noopener,noreferrer");
+    if (shouldInstantOpen && !customSlip && typeof window !== "undefined") {
+      preOpenedWindow = window.open("about:blank", WHATSAPP_WINDOW_NAME);
     }
 
     const slip = customSlip || (await createDeliverySlip({ openModal: options?.openModal ?? true }));
@@ -3147,34 +3148,17 @@ export default function BakerDispatchPage() {
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleSendWhatsApp(createdSlipModal);
-                        setCreatedSlipModal(null);
-                      }}
-                      className="py-2.5 rounded-xl text-xs font-extrabold bg-[#16A34A] hover:bg-[#15803D] text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
-                    >
-                      <Send size={13.5} />
-                      <span>WhatsApp</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleDownloadPdf(createdSlipModal);
-                        setCreatedSlipModal(null);
-                      }}
-                      className={cn(
-                        "py-2.5 rounded-xl text-xs font-extrabold text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-xs",
-                        isRet ? "bg-amber-600 hover:bg-amber-700" : "bg-blue-600 hover:bg-blue-700"
-                      )}
-                    >
-                      <Download size={13.5} />
-                      <span>Save PDF</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleSendWhatsApp(createdSlipModal);
+                      setCreatedSlipModal(null);
+                    }}
+                    className="w-full py-2.5 rounded-xl text-xs font-extrabold bg-[#16A34A] hover:bg-[#15803D] text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+                  >
+                    <Send size={13.5} />
+                    <span>Share on WhatsApp</span>
+                  </button>
 
                   <button
                     type="button"

@@ -107,8 +107,8 @@ export interface LiveDispatchSlipRailProps {
   onResetDraft: () => void;
 
   onRecordAndDispatch: () => void;
-  onExpressWhatsApp: () => void;
-  onExpressPdf: () => void;
+  onExpressWhatsApp?: () => void;
+  onExpressPdf?: () => void;
 }
 
 function getTodayIso(): string {
@@ -980,73 +980,33 @@ export function LiveDispatchSlipRail({
           </span>
         </div>
 
-        {/* Single-Hero CTA Footer (Zero Pastel Disabled Soup) */}
+        {/* Single-Hero CTA Footer */}
         {hasAnyItems ? (
-          <div className="space-y-1.5">
-            <button
-              type="button"
-              disabled={isSaving}
-              onClick={handlePrimaryClick}
-              className={cn(
-                "w-full h-10 px-4 rounded-xl text-xs sm:text-[13px] font-extrabold disabled:opacity-50 disabled:cursor-not-allowed text-white flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer shadow-sm",
-                !selectedStore || isNetCreditDraft
-                  ? "bg-amber-600 hover:bg-amber-700 shadow-amber-500/15"
-                  : "bg-[#2563EB] hover:bg-[#1D4ED8] shadow-blue-500/20"
-              )}
-            >
-              {!selectedStore ? (
-                <Store size={15} className="shrink-0" aria-hidden="true" />
-              ) : isNetCreditDraft ? (
-                <RotateCcw size={15} className="shrink-0" aria-hidden="true" />
-              ) : (
-                <CheckCircle2 size={15} className="shrink-0" aria-hidden="true" />
-              )}
-              <span className="truncate">{primaryCtaLabel}</span>
-              {selectedStore && !isSaving && (
-                <kbd className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded bg-white/20 text-[10px] font-bold tracking-tight shrink-0">
-                  Ctrl+↵
-                </kbd>
-              )}
-            </button>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={() => {
-                  if (!selectedStore) {
-                    onOpenStorePicker();
-                    return;
-                  }
-                  onExpressWhatsApp();
-                }}
-                className="h-8.5 px-3 rounded-xl text-[11.5px] font-bold bg-white hover:bg-emerald-50/70 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 hover:text-emerald-800 border border-slate-200 hover:border-emerald-300 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <Send size={12.5} className="shrink-0 text-emerald-600" aria-hidden="true" />
-                <span className="truncate">
-                  {isSaving && savingIntent === "whatsapp" ? "Sending..." : "Save & WhatsApp"}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={() => {
-                  if (!selectedStore) {
-                    onOpenStorePicker();
-                    return;
-                  }
-                  onExpressPdf();
-                }}
-                className="h-8.5 px-3 rounded-xl text-[11.5px] font-bold bg-white hover:bg-blue-50/70 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 hover:text-blue-800 border border-slate-200 hover:border-blue-300 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <Download size={12.5} className="shrink-0 text-blue-600" aria-hidden="true" />
-                <span className="truncate">
-                  {isSaving && savingIntent === "pdf" ? "Saving..." : "Save & PDF"}
-                </span>
-              </button>
-            </div>
-          </div>
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={handlePrimaryClick}
+            className={cn(
+              "w-full h-10 px-4 rounded-xl text-xs sm:text-[13px] font-extrabold disabled:opacity-50 disabled:cursor-not-allowed text-white flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer shadow-sm",
+              !selectedStore || isNetCreditDraft
+                ? "bg-amber-600 hover:bg-amber-700 shadow-amber-500/15"
+                : "bg-[#2563EB] hover:bg-[#1D4ED8] shadow-blue-500/20"
+            )}
+          >
+            {!selectedStore ? (
+              <Store size={15} className="shrink-0" aria-hidden="true" />
+            ) : isNetCreditDraft ? (
+              <RotateCcw size={15} className="shrink-0" aria-hidden="true" />
+            ) : (
+              <CheckCircle2 size={15} className="shrink-0" aria-hidden="true" />
+            )}
+            <span className="truncate">{primaryCtaLabel}</span>
+            {selectedStore && !isSaving && (
+              <kbd className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded bg-white/20 text-[10px] font-bold tracking-tight shrink-0">
+                Ctrl+↵
+              </kbd>
+            )}
+          </button>
         ) : (
           <div className="w-full h-10 px-4 rounded-xl bg-slate-100 border border-slate-200/80 text-slate-400 text-xs font-bold flex items-center justify-center select-none">
             Tap + on products to build dispatch slip
