@@ -513,9 +513,9 @@ export function LiveDispatchSlipRail({
       </div>
 
       {/* ============================================================ */}
-      {/* ZONE 2: SCROLLABLE LIVE ITEMIZED BILL BODY                   */}
+      {/* ZONE 2: SCROLLABLE LIVE ITEMIZED BILL BODY (lg+ only)        */}
       {/* ============================================================ */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 scrollbar-thin scrollbar-thumb-slate-200">
+      <div className="p-3.5 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain scrollbar-thin scrollbar-thumb-slate-200">
         {hasAnyItems ? (
           <div className="space-y-3">
             {/* Delivered Items */}
