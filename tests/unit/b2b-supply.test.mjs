@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 
 import {
   normalizeDispatch,
+  summarizeB2BSlip,
   formatContactNumber,
   formatSlipDisplayDate,
   generateWhatsAppSlipMessage,
@@ -27,6 +28,7 @@ import {
 
 import { analyzeStoreReorderActivity } from "../../lib/utils/b2bStoreActivity.ts";
 import { computeCityLayout } from "../../components/baker/city/cityLayoutEngine.ts";
+import { buildB2BPrintSlipHtml } from "../../lib/utils/b2bPrintSlip.ts";
 
 describe("B2B Supply & Wholesale Suite", () => {
   describe("Dispatch Normalization & Return Detection", () => {
@@ -110,6 +112,76 @@ describe("B2B Supply & Wholesale Suite", () => {
       assert.equal(normalized.status, "paid");
       assert.match(normalized.invoiceNumber, /^SLIP-/);
     });
+
+    it("normalizes mixed delivery + return slips on the same bill accurately", () => {
+      const mixed = {
+        id: "disp-mix-1",
+        invoiceNumber: "SLIP-9901",
+        customerName: "Chai Point OMR",
+        items: [
+          { name: "Brownie", qty: 20, rate: 40, amount: 800, isReturn: false },
+          { name: "Brownie", qty: 3, rate: 40, amount: -120, isReturn: true },
+        ],
+      };
+
+      const summary = summarizeB2BSlip(mixed);
+      assert.equal(summary.isMixed, true);
+      assert.equal(summary.deliveredQty, 20);
+      assert.equal(summary.returnedQty, 3);
+      assert.equal(summary.grossDelivered, 800);
+      assert.equal(summary.returnDeduction, 120);
+      assert.equal(summary.netTotal, 680);
+
+      const normalized = normalizeDispatch(mixed);
+      assert.equal(normalized.isReturn, false);
+      assert.equal(normalized.isMixed, true);
+      assert.equal(normalized.totalAmount, 680);
+      assert.equal(normalized.balanceDue, 680);
+      assert.equal(normalized.status, "unpaid");
+      assert.equal(normalized.title, "DELIVERY & RETURN SLIP");
+    });
+
+    it("marks 1-for-1 replacement slips (₹0 net) as settled/paid", () => {
+      const replacement = {
+        id: "disp-rep-1",
+        invoiceNumber: "SLIP-9902",
+        customerName: "Chai Point OMR",
+        items: [
+          { name: "Brownie", qty: 5, rate: 40, amount: 200, isReturn: false },
+          { name: "Brownie", qty: 5, rate: 40, amount: -200, isReturn: true },
+        ],
+      };
+
+      const normalized = normalizeDispatch(replacement);
+      assert.equal(normalized.isMixed, true);
+      assert.equal(normalized.isReturn, false);
+      assert.equal(normalized.totalAmount, 0);
+      assert.equal(normalized.balanceDue, 0);
+      assert.equal(normalized.status, "paid");
+      assert.equal(normalized.title, "DELIVERY & REPLACEMENT SLIP");
+    });
+
+    it("treats net-negative mixed slips as client ledger credits while preserving delivered items", () => {
+      const netCredit = {
+        id: "disp-cred-1",
+        invoiceNumber: "SLIP-9903",
+        customerName: "Chai Point OMR",
+        items: [
+          { name: "Brownie", qty: 2, rate: 40, amount: 80, isReturn: false },
+          { name: "Brownie", qty: 5, rate: 40, amount: -200, isReturn: true },
+        ],
+      };
+
+      const normalized = normalizeDispatch(netCredit);
+      assert.equal(normalized.isMixed, true);
+      assert.equal(normalized.isReturn, true);
+      assert.equal(normalized.grossDelivered, 80);
+      assert.equal(normalized.returnDeduction, 200);
+      assert.equal(normalized.totalAmount, -120);
+      assert.equal(normalized.balanceDue, -120);
+      assert.equal(normalized.status, "unpaid");
+      assert.equal(normalized.title, "DELIVERY & RETURN CREDIT SLIP");
+    });
   });
 
   describe("WhatsApp Dispatch Slip & Communication Formatter", () => {
@@ -117,7 +189,7 @@ describe("B2B Supply & Wholesale Suite", () => {
       assert.equal(formatContactNumber("9876543210"), "+91 98765 43210");
       assert.equal(formatContactNumber("919876543210"), "+91 98765 43210");
       assert.equal(formatContactNumber("+91 98765 43210"), "+91 98765 43210");
-      assert.equal(formatContactNumber(""), "+91 98765 43210");
+      assert.equal(formatContactNumber(""), "");
     });
 
     it("formats slip display dates into readable standard format", () => {
@@ -181,6 +253,56 @@ describe("B2B Supply & Wholesale Suite", () => {
       assert.match(message, /RETURN & CREDIT SLIP/);
       assert.match(message, /Total Deducted Amount: -₹800/);
       assert.match(message, /Items successfully received & credited/);
+    });
+
+    it("generates a unified WhatsApp message showing both dispatched and returned items with net payable", () => {
+      const mixedParams = {
+        slip: {
+          invoiceNumber: "SLIP-9910",
+          date: "2026-12-26",
+          customerName: "Chai Point OMR",
+          customerPhone: "9876543210",
+          totalAmount: 680,
+          status: "unpaid",
+          items: [
+            { name: "Brownie", qty: 20, rate: 40, amount: 800, isReturn: false },
+            { name: "Brownie", qty: 3, rate: 40, amount: -120, isReturn: true },
+          ],
+        },
+        business: { name: "Royal Baker", upi_id: "royalbaker@okaxis" },
+      };
+
+      const { message } = generateWhatsAppSlipMessage(mixedParams);
+      assert.match(message, /DELIVERY & RETURN SLIP/);
+      assert.match(message, /Dispatched Items/);
+      assert.match(message, /Returned \/ Expired \(Deducted\)/);
+      assert.match(message, /20 × Brownie @ ₹40 = ₹800/);
+      assert.match(message, /3 × Brownie @ ₹40 = -₹120/);
+      assert.match(message, /Gross Delivered:\* ₹800/);
+      assert.match(message, /Less Returns:\* -₹120/);
+      assert.match(message, /Net Payable: ₹680/);
+    });
+
+    it("formats partially paid partner store dispatches accurately on WhatsApp", () => {
+      const partialParams = {
+        slip: {
+          invoiceNumber: "SLIP-9920",
+          date: "2026-12-26",
+          customerName: "BFT Navalur",
+          customerPhone: "9876543210",
+          totalAmount: 500,
+          paidAmount: 200,
+          balanceDue: 300,
+          status: "unpaid",
+          items: [{ name: "Brownie", qty: 10, rate: 50, amount: 500, isReturn: false }],
+        },
+        business: { name: "Royal Baker", upi_id: "royalbaker@okaxis" },
+      };
+
+      const { message } = generateWhatsAppSlipMessage(partialParams);
+      assert.match(message, /Total Amount: ₹500/);
+      assert.match(message, /Paid on Delivery:\* ₹200/);
+      assert.match(message, /Balance Due:\* ₹300/);
     });
   });
 
@@ -356,6 +478,42 @@ describe("B2B Supply & Wholesale Suite", () => {
         { x: layoutAfter.addPlotPlacement.x, z: layoutAfter.addPlotPlacement.z },
         nextPlotCoords
       );
+    });
+    it("renders thermal (58mm/80mm) and sheet (A5/A4) print HTML with matching @page sizes and zero dummy data", () => {
+      const sampleSlip = {
+        invoiceNumber: "SLIP-723298",
+        date: "Dec 26, 2026",
+        customerName: "bft navalur",
+        totalAmount: 160,
+        paidAmount: 60,
+        balanceDue: 100,
+        items: [{ name: "Brownie", qty: 4, rate: 40, amount: 160, isReturn: false }],
+      };
+
+      const html57 = buildB2BPrintSlipHtml({ slip: sampleSlip, paperSize: "57x50mm", businessName: "Test Cafe" });
+      assert.match(html57, /size:\s*57mm auto/);
+      assert.match(html57, /BFT Navalur/);
+      assert.match(html57, /Paid on Delivery/);
+      assert.match(html57, /Balance Due/);
+      assert.doesNotMatch(html57, /royalbaker|Protechsoft|98765 43210|Rajiv Gandhi/i);
+
+      const html57Mini = buildB2BPrintSlipHtml({ slip: sampleSlip, paperSize: "57x30mm", businessName: "Test Cafe" });
+      assert.match(html57Mini, /size:\s*57mm auto/);
+
+      const html80 = buildB2BPrintSlipHtml({ slip: sampleSlip, paperSize: "80x80mm", businessName: "Test Cafe" });
+      assert.match(html80, /size:\s*80mm auto/);
+
+      const html80Compact = buildB2BPrintSlipHtml({ slip: sampleSlip, paperSize: "80x50mm", businessName: "Test Cafe" });
+      assert.match(html80Compact, /size:\s*80mm auto/);
+
+      const htmlA5 = buildB2BPrintSlipHtml({ slip: sampleSlip, paperSize: "A5", businessName: "Test Cafe" });
+      assert.match(htmlA5, /size:\s*A5 portrait/);
+      assert.match(htmlA5, /AUTHORISED SIGNATORY/);
+
+      const htmlA4 = buildB2BPrintSlipHtml({ slip: sampleSlip, paperSize: "A4", businessName: "Test Cafe" });
+      assert.match(htmlA4, /size:\s*A4 portrait/);
+      assert.match(htmlA4, /Total \(in words\)/);
+      assert.doesNotMatch(htmlA4, /royalbaker|Protechsoft|98765 43210|Rajiv Gandhi/i);
     });
   });
 });

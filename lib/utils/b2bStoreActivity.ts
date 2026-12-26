@@ -1,4 +1,5 @@
 import { getSlipDate } from "./bakerUtils.ts";
+import { summarizeB2BSlip } from "./b2bSlipWhatsapp.ts";
 
 export interface StoreActivityAnalysis {
   storeId: string;
@@ -93,17 +94,13 @@ export function analyzeStoreReorderActivity(
   for (const [, store] of storeMap.entries()) {
     const storeKey = store.name.toLowerCase();
 
-    // Filter only delivery slips for this store (exclude returns)
+    // Filter slips containing actual deliveries (including mixed delivery + return slips; exclude pure returns)
     const storeSlips = invoices.filter((inv) => {
       const invCustomer = (inv.customerName || inv.client_name || "").toLowerCase().trim();
       const matchesStore = invCustomer === storeKey || (inv.clientId && inv.clientId === store.id) || (inv.client_id && inv.client_id === store.id);
-      const isRet = Boolean(
-        inv.isReturn ||
-        (inv.invoiceNumber || "").startsWith("RET-") ||
-        (inv.title || "").includes("RETURN") ||
-        (inv.totalAmount || 0) < 0
-      );
-      return matchesStore && !isRet;
+      if (!matchesStore) return false;
+      const summary = summarizeB2BSlip(inv);
+      return summary.hasDeliveries;
     });
 
     // Sort chronologically ascending
@@ -159,9 +156,8 @@ export function analyzeStoreReorderActivity(
 
     for (const slip of storeSlips) {
       const slipMs = getSlipDate(slip).getTime();
-      const itemsCount = Array.isArray(slip.items)
-        ? slip.items.reduce((sum: number, it: any) => sum + (Number(it.qty) || 0), 0)
-        : 1;
+      const summary = summarizeB2BSlip(slip);
+      const itemsCount = summary.deliveredQty > 0 ? summary.deliveredQty : 1;
 
       if (slipMs >= thirtyDaysAgoMs) {
         recentOrdersCount++;

@@ -40,13 +40,16 @@ export async function GET(req: Request) {
       .order("name", { ascending: true });
 
     if (!tableError && tableData && tableData.length > 0) {
-      const merged = await mergeAdminProductCosts(supa, isAdmin, tableData);
-      const normalized = merged.map(normalizeB2BProduct);
-      return NextResponse.json({
-        ok: true,
-        products: isAdmin ? normalized : redactProducts(normalized),
-        source: "table",
-      });
+      const b2bOnly = tableData.filter((p: any) => !p.channel || p.channel === "b2b");
+      if (b2bOnly.length > 0) {
+        const merged = await mergeAdminProductCosts(supa, isAdmin, b2bOnly);
+        const normalized = merged.map(normalizeB2BProduct);
+        return NextResponse.json({
+          ok: true,
+          products: isAdmin ? normalized : redactProducts(normalized),
+          source: "table",
+        });
+      }
     }
 
     // 2. Dual-engine fallback (also used when relational table is empty)

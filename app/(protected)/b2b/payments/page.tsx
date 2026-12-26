@@ -15,6 +15,9 @@ import {
   X, Building2, History, Receipt, RotateCcw
 } from "lucide-react";
 import { formatCafeName } from "@/lib/utils/bakerUtils";
+import { summarizeB2BSlip } from "@/lib/utils/b2bSlipWhatsapp";
+import { resolveStoreWhatsAppConfig } from "@/lib/whatsapp/whatsappConfig";
+import { openWhatsAppDeepLink } from "@/lib/whatsapp/deepLink";
 import { fetchB2BClients, B2B_CUSTOMERS_UPDATED_EVENT } from "@/lib/services/b2bClients";
 import { SelectDropdown, SelectOption } from "@/components/ui/SelectDropdown";
 import { useB2BWorkspace, useRecordPaymentMutation } from "@/lib/hooks/useB2BData";
@@ -61,6 +64,16 @@ export default function BakerPaymentsPage() {
   const [paymentMode, setPaymentMode] = useState("UPI (GPay / PhonePe)");
   const [notes, setNotes] = useState("");
 
+  const normalizePaymentRow = (p: any): BakerPaymentRecord => ({
+    id: String(p.id || `pay-${Date.now()}`),
+    storeName: String(p.storeName || p.client_name || "Partner Store"),
+    amount: Number(p.amount || 0),
+    paymentMode: String(p.paymentMode || p.payment_method || "UPI"),
+    date: String(p.date || ""),
+    invoiceNumber: p.invoiceNumber || p.reference_no || undefined,
+    notes: p.notes || "",
+  });
+
   // Load Invoices & Stores
   useEffect(() => {
     try {
@@ -76,14 +89,15 @@ export default function BakerPaymentsPage() {
 
       const storedPayments = localStorage.getItem(`bftone_baker_payments_${bizId}`);
       if (storedPayments) {
-        setPaymentsHistory(JSON.parse(storedPayments));
+        const parsed = JSON.parse(storedPayments);
+        if (Array.isArray(parsed)) setPaymentsHistory(parsed.map(normalizePaymentRow));
       }
     } catch {}
 
     // Synchronize cloud data from TanStack Query
     if (cloudWorkspace) {
       if (Array.isArray(cloudWorkspace.payments) && cloudWorkspace.payments.length > 0) {
-        setPaymentsHistory(cloudWorkspace.payments);
+        setPaymentsHistory(cloudWorkspace.payments.map(normalizePaymentRow));
       }
       if (Array.isArray(cloudWorkspace.invoices) && cloudWorkspace.invoices.length > 0) {
         setInvoices(cloudWorkspace.invoices);
@@ -118,7 +132,7 @@ export default function BakerPaymentsPage() {
   useEffect(() => {
     if (cloudWorkspace) {
       if (Array.isArray(cloudWorkspace.payments) && cloudWorkspace.payments.length > 0) {
-        setPaymentsHistory(cloudWorkspace.payments);
+        setPaymentsHistory(cloudWorkspace.payments.map(normalizePaymentRow));
       }
       if (Array.isArray(cloudWorkspace.invoices) && cloudWorkspace.invoices.length > 0) {
         setInvoices(cloudWorkspace.invoices);
@@ -206,16 +220,13 @@ export default function BakerPaymentsPage() {
       let deliveryDues = 0;
       let returnCredits = 0;
       storeInvs.forEach((inv) => {
-        const isRet = Boolean(
-          inv.isReturn ||
-          inv.is_return ||
-          (inv.invoiceNumber || inv.slip_number || "").startsWith("RET-") ||
-          (inv.title || "").includes("RETURN") ||
-          (inv.totalAmount ?? inv.total_amount ?? 0) < 0
-        );
-        const total = Math.abs(Number(inv.totalAmount ?? inv.total_amount ?? 0));
-        const paid = Math.abs(Number(inv.paidAmount ?? inv.paid_amount ?? 0));
         const s = String(inv.status || "").toLowerCase();
+        if (s === "paid") return;
+        const summary = summarizeB2BSlip(inv);
+        const rawTotal = Number(inv.totalAmount ?? inv.total_amount ?? summary.netTotal ?? 0);
+        const isRet = summary.isPureReturn || rawTotal < 0;
+        const total = Math.abs(rawTotal);
+        const paid = Math.abs(Number(inv.paidAmount ?? inv.paid_amount ?? 0));
 
         if (isRet) {
           returnCredits += Math.max(0, total - paid);
@@ -230,10 +241,11 @@ export default function BakerPaymentsPage() {
       const paidAmount = Math.max(0, totalBilled - unpaidDues);
       const unpaidCount = storeInvs.filter((inv) => {
         const s = String(inv.status || "").toLowerCase();
+        if (s === "paid") return false;
         const due = Number(inv.balanceDue ?? inv.balance_due ?? (Number(inv.totalAmount || inv.total_amount || 0) - Number(inv.paidAmount || inv.paid_amount || 0)));
         return (s === "unpaid" || s === "pending") || due > 0;
       }).length;
-      const paidCount = storeInvs.filter((inv) => inv.status === "paid" && (inv.balanceDue === undefined || inv.balanceDue <= 0)).length;
+      const paidCount = storeInvs.filter((inv) => String(inv.status || "").toLowerCase() === "paid").length;
 
       map[storeName] = {
         totalBilled,
@@ -297,10 +309,15 @@ export default function BakerPaymentsPage() {
     if (selectedInvoiceId) {
       nextInvoices = invoices.map((inv) => {
         if (inv.id === selectedInvoiceId) {
-          if (business?.id) {
-            // Reconciled via recordPaymentMutation on b2b_dispatches
-          }
-          return { ...inv, status: "paid" };
+          const absTotal = Math.abs(Number(inv.totalAmount ?? inv.total_amount ?? amt));
+          return {
+            ...inv,
+            status: "paid",
+            paidAmount: absTotal,
+            paid_amount: absTotal,
+            balanceDue: 0,
+            balance_due: 0,
+          };
         }
         return inv;
       });
@@ -397,16 +414,12 @@ export default function BakerPaymentsPage() {
       upiLine +
       `_Please let us know once paid. Thank you!_`;
 
-    const phoneClean = (inv.customerPhone || "").replace(/[^0-9]/g, "");
-    const waUrl = phoneClean
-      ? `https://api.whatsapp.com/send?phone=${phoneClean.startsWith("91") ? phoneClean : `91${phoneClean}`}&text=${encodeURIComponent(message)}`
-      : `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
-
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(message).catch(() => {});
-    }
-
-    window.open(waUrl, "_blank");
+    const waConfig = resolveStoreWhatsAppConfig(business);
+    void openWhatsAppDeepLink({
+      phone: inv.customerPhone || "",
+      message,
+      defaultCountryCode: waConfig.default_country_code,
+    });
     toast({ title: "Reminder Opened on WhatsApp! 📱", description: `Sent to ${inv.customerName}` });
   };
 
@@ -441,16 +454,12 @@ export default function BakerPaymentsPage() {
       `\n_Please confirm once transferred. Thank you!_`;
 
     const phone = storeStats[storeName]?.phone || storeInvs[0]?.customerPhone || "";
-    const phoneClean = phone.replace(/[^0-9]/g, "");
-    const waUrl = phoneClean
-      ? `https://api.whatsapp.com/send?phone=${phoneClean.startsWith("91") ? phoneClean : `91${phoneClean}`}&text=${encodeURIComponent(message)}`
-      : `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
-
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(message).catch(() => {});
-    }
-
-    window.open(waUrl, "_blank");
+    const waConfig = resolveStoreWhatsAppConfig(business);
+    void openWhatsAppDeepLink({
+      phone,
+      message,
+      defaultCountryCode: waConfig.default_country_code,
+    });
     toast({
       title: "Consolidated Reminder Opened! 📱",
       description: `Summary of ${storeInvs.length} slips sent to ${storeName}`,
@@ -471,16 +480,13 @@ export default function BakerPaymentsPage() {
   const totalPendingAmount = Math.max(
     0,
     scopedInvoices.reduce((acc, i) => {
-      const isRet = Boolean(
-        i.isReturn ||
-        i.is_return ||
-        (i.invoiceNumber || i.slip_number || "").startsWith("RET-") ||
-        (i.title || "").includes("RETURN") ||
-        (i.totalAmount ?? i.total_amount ?? 0) < 0
-      );
-      const total = Math.abs(Number(i.totalAmount ?? i.total_amount ?? 0));
-      const paid = Math.abs(Number(i.paidAmount ?? i.paid_amount ?? 0));
       const s = String(i.status || "").toLowerCase();
+      if (s === "paid") return acc;
+      const summary = summarizeB2BSlip(i);
+      const rawTotal = Number(i.totalAmount ?? i.total_amount ?? summary.netTotal ?? 0);
+      const isRet = summary.isPureReturn || rawTotal < 0;
+      const total = Math.abs(rawTotal);
+      const paid = Math.abs(Number(i.paidAmount ?? i.paid_amount ?? 0));
       if (isRet) {
         return acc - Math.max(0, total - paid);
       }
@@ -1076,11 +1082,15 @@ export default function BakerPaymentsPage() {
                             )}>
                               {inv.invoiceNumber}
                             </span>
-                            {isRet && (
+                            {isRet ? (
                               <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-200">
                                 Return Credit
                               </span>
-                            )}
+                            ) : summarizeB2BSlip(inv).isMixed ? (
+                              <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200">
+                                ↺ Incl. Return
+                              </span>
+                            ) : null}
                             <span className="text-slate-300">•</span>
                             <span className="text-[#64748B] font-medium">{inv.date}</span>
                           </div>
@@ -1208,11 +1218,15 @@ export default function BakerPaymentsPage() {
                             <span className={isRet ? "text-amber-800" : "text-blue-600"}>
                               {inv.invoiceNumber}
                             </span>
-                            {isRet && (
+                            {isRet ? (
                               <span className="ml-1.5 px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-200">
                                 Return
                               </span>
-                            )}
+                            ) : summarizeB2BSlip(inv).isMixed ? (
+                              <span className="ml-1.5 px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200">
+                                ↺ Incl. Return
+                              </span>
+                            ) : null}
                           </td>
                           <td className="py-3.5 px-4 whitespace-nowrap">
                             <button

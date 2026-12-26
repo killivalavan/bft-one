@@ -7,6 +7,7 @@ import { useB2BWorkspace, B2BWorkspaceData } from "@/lib/hooks/useB2BData";
 import { fetchB2BClients, B2B_CUSTOMERS_UPDATED_EVENT } from "@/lib/services/b2bClients";
 import { analyzeStoreReorderActivity } from "@/lib/utils/b2bStoreActivity";
 import { formatCafeName, capitalizeWords, sanitizeBakerStores } from "@/lib/utils/bakerUtils";
+import { summarizeB2BSlip } from "@/lib/utils/b2bSlipWhatsapp";
 
 export type CityReportingPeriod = "this_month" | "last_30_days" | "last_7_days" | "all_time";
 
@@ -384,18 +385,23 @@ export function useCityDashboardData(
       }
       st.slipsCount += 1;
 
-      (inv.items || []).forEach((it: any) => {
+      const slipSummary = summarizeB2BSlip(inv);
+      slipSummary.allItems.forEach((it) => {
         const pName = capitalizeWords(it.name || "Bakery Item");
         const qty = Number(it.qty) || 0;
-        const lineAmt = Number(it.amount) || qty * (Number(it.rate) || 0);
+        const lineAmt = Number(it.amount) || (it.isReturn ? -(qty * (Number(it.rate) || 0)) : qty * (Number(it.rate) || 0));
 
-        st.units += qty;
-        st.productCounts[pName] = (st.productCounts[pName] || 0) + qty;
+        if (!it.isReturn) {
+          st.units += qty;
+          st.productCounts[pName] = (st.productCounts[pName] || 0) + qty;
+        }
 
         if (!prodAgg[pName]) {
           prodAgg[pName] = { name: pName, units: 0, revenue: 0 };
         }
-        prodAgg[pName].units += qty;
+        if (!it.isReturn) {
+          prodAgg[pName].units += qty;
+        }
         prodAgg[pName].revenue += lineAmt;
       });
     });
@@ -479,10 +485,7 @@ export function useCityDashboardData(
     const storesWithDuesCount = storeNodes.filter((s) => s.unpaidDues > 0).length;
 
     const totalPiecesDispatched = periodInvoices.reduce((acc, inv) => {
-      return (
-        acc +
-        (inv.items || []).reduce((sum: number, it: any) => sum + (Number(it.qty) || 0), 0)
-      );
+      return acc + summarizeB2BSlip(inv).deliveredQty;
     }, 0);
 
     // Warehouse Stats

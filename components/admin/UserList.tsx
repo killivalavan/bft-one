@@ -5,6 +5,7 @@ import { supabaseClient } from "@/lib/supabaseClient";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import Link from "next/link";
+import { UpgradePlanModal } from "@/components/subscription/UpgradePlanModal";
 import {
   UserPlus, UserX, Shield, Briefcase, Key, Clock, CreditCard, Phone, Heart, Save,
   Calendar, Search, ChevronDown, ChevronUp, FileText, Check, CheckCircle, X, ShieldAlert, Mail,
@@ -86,7 +87,12 @@ export function generateNextEmployeeId(usersList: Profile[], currentId?: string 
 
 interface UserListProps {
   users: Profile[];
-  onAddUser: (email: string, pass: string, isAdmin?: boolean, sendInvite?: boolean) => Promise<void>;
+  onAddUser: (
+    email: string,
+    pass: string,
+    isAdmin?: boolean,
+    sendInvite?: boolean
+  ) => Promise<void | { ok?: boolean; seatLimitReached?: boolean; error?: string }>;
   onRemoveUser: (id: string) => Promise<void>;
   onToggleSuspendUser: (id: string, currentlySuspended: boolean) => Promise<void>;
   onUpdatePass: (email: string, pass: string) => Promise<void>;
@@ -1717,6 +1723,9 @@ export function UserList({
   const [sendInvite, setSendInvite] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const [upgradeReason, setUpgradeReason] = useState<string | null>(null);
+  const isFreePlanLocked = (business?.plan_type || "").toLowerCase() === "free";
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState("");
@@ -1850,7 +1859,7 @@ export function UserList({
       if (!isValidEmployeeLoginId(resolvedIdentifier)) {
         toast({
           title: "Invalid Employee Login ID",
-          description: `Please enter a valid ID suffix (e.g. ${employeePrefix}10121997 or ${employeePrefix}sathish).`,
+          description: `Please enter a valid ID suffix (e.g. ${employeePrefix}10121997 or ${employeePrefix}staff1).`,
           variant: "warning",
         });
         return;
@@ -1868,7 +1877,16 @@ export function UserList({
 
     setIsSubmitting(true);
     try {
-      await onAddUser(resolvedIdentifier, password, isAdminRole, sendInvite);
+      const result = await onAddUser(resolvedIdentifier, password, isAdminRole, sendInvite);
+      if (result && "seatLimitReached" in result && result.seatLimitReached) {
+        setUpgradeReason(result.error || null);
+        setShowAddForm(false);
+        setShowUpgradeModal(true);
+        return;
+      }
+      if (result && "ok" in result && result.ok === false) {
+        return;
+      }
       setEmail("");
       setDobInput("");
       setPassword("");
@@ -1902,7 +1920,14 @@ export function UserList({
           </div>
 
           <Button
-            onClick={() => setShowAddForm(!showAddForm)}
+            onClick={() => {
+              if (isFreePlanLocked) {
+                setUpgradeReason(null);
+                setShowUpgradeModal(true);
+                return;
+              }
+              setShowAddForm(!showAddForm);
+            }}
             className={cn(
               "shrink-0 font-semibold gap-2 transition-all h-9.5 text-xs sm:text-sm",
               showAddForm
@@ -1998,7 +2023,7 @@ export function UserList({
                       </span>
                       <Input
                         type="text"
-                        placeholder="10121997 or sathish"
+                        placeholder="10121997 or staff1"
                         value={email}
                         onChange={(e) => setEmail(e.target.value.replace(/\s+/g, ""))}
                         className="bg-white h-10 text-sm border-zinc-200 focus:border-blue-500 rounded-l-none font-mono"
@@ -2200,6 +2225,21 @@ export function UserList({
           ))}
         </div>
       )}
+
+      {/* Upgrade Dialog for Free Plan / Seat Limit Reached */}
+      <UpgradePlanModal
+        open={showUpgradeModal}
+        onClose={() => setShowUpgradeModal(false)}
+        title="Upgrade to Add Team Members"
+        description={
+          upgradeReason || (
+            <>
+              Your <strong className="text-slate-700">Free</strong> plan includes 1 Store Admin login only.
+            </>
+          )
+        }
+        highlight="team"
+      />
     </div>
   );
 }

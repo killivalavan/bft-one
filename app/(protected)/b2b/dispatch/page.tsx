@@ -8,14 +8,21 @@ import { useIsStoreAdmin } from "@/lib/hooks/useIsStoreAdmin";
 import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/utils/cn";
 import { supabaseClient } from "@/lib/supabaseClient";
-import { format } from "date-fns";
+import { format, parseISO } from "date-fns";
 import {
-  Send, Plus, Minus, Download, Store, Package, Sparkles, CheckCircle2,
-  Calendar, RefreshCw, AlertCircle, ArrowRight, Phone, MapPin, Search,
-  FileText, History, Check, Eye, Trash2, CreditCard, RotateCcw, X,
-  LayoutGrid, List, ChevronDown, UserRound
+  Send, Plus, Minus, Download, Store, Package, CheckCircle2,
+  ArrowRight, Search, FileText, History, Eye, RotateCcw, X,
+  LayoutGrid, List, ChevronDown, UserRound, Printer
 } from "lucide-react";
 import { generateBillPdf, BillPdfData } from "@/lib/utils/billPdf";
+import {
+  printB2BSlip,
+  PRINT_PAPER_SIZES,
+  loadSavedPrintPaperSize,
+  savePrintPaperSize,
+  type PrintPaperSize,
+  type PrintPaperGroup,
+} from "@/lib/utils/b2bPrintSlip";
 import { putItem, STORES, LocalInvoice } from "@/lib/offline/db";
 import {
   type BakerProduct,
@@ -27,8 +34,11 @@ import {
   sanitizeBakerStores,
 } from "@/lib/utils/bakerUtils";
 import { fetchB2BClients, saveB2BClient, B2B_CUSTOMERS_UPDATED_EVENT } from "@/lib/services/b2bClients";
-import { generateWhatsAppSlipMessage } from "@/lib/utils/b2bSlipWhatsapp";
-import { useB2BWorkspace, useCreateDispatchMutation } from "@/lib/hooks/useB2BData";
+import { generateWhatsAppSlipMessage, summarizeB2BSlip } from "@/lib/utils/b2bSlipWhatsapp";
+import { resolveStoreWhatsAppConfig } from "@/lib/whatsapp/whatsappConfig";
+import { openWhatsAppDeepLink } from "@/lib/whatsapp/deepLink";
+import { WhatsAppSlipModal } from "@/components/baker/WhatsAppSlipModal";
+import { useB2BWorkspace, useCreateDispatchMutation, useRecordPaymentMutation } from "@/lib/hooks/useB2BData";
 import { useChannelInventory } from "@/lib/hooks/useChannelInventory";
 import {
   formatProductStockBadge,
@@ -36,6 +46,11 @@ import {
   type ProductInventoryMetrics,
 } from "@/lib/services/channelInventoryEngine";
 import { useSearchParams } from "next/navigation";
+import {
+  LiveDispatchSlipRail,
+  type DispatchSettlementMode,
+  type DispatchPaymentMethod,
+} from "@/components/baker/LiveDispatchSlipRail";
 
 interface BakerStore {
   id: string;
@@ -64,23 +79,22 @@ export default function BakerDispatchPage() {
   const tabParam = searchParams?.get("tab");
   const bizId = business?.id || "default";
 
-  // Authoritative cloud workspace data & mutation hook via TanStack Query
+  // Authoritative cloud workspace data & mutation hooks via TanStack Query
   const { data: cloudWorkspace } = useB2BWorkspace(bizId);
   const createDispatchMutation = useCreateDispatchMutation(bizId);
+  const recordPaymentMutation = useRecordPaymentMutation(bizId);
   const { isAdmin } = useIsStoreAdmin();
   const { data: b2bInv } = useChannelInventory(bizId, "b2b");
   const isInventoryOn = Boolean(
     b2bInv?.enabled ?? (isModuleEnabled ? isModuleEnabled("b2b_inventory_enabled") : false)
   );
 
-  // Tab State: "entry" (Delivery) | "return" (Return Intake) | "history" (Saved Slips)
-  const [activeTab, setActiveTab] = useState<"entry" | "return" | "history">(() => {
+  // Tab State: "entry" (Unified Delivery & Return Slip) | "history" (Saved Slips)
+  const [activeTab, setActiveTab] = useState<"entry" | "history">(() => {
     if (tabParam === "history") return "history";
-    if (tabParam === "return") return "return";
     return "entry";
   });
 
-  const isReturnMode = activeTab === "return";
   const [isMounted, setIsMounted] = useState(false);
 
   useEffect(() => {
@@ -90,9 +104,7 @@ export default function BakerDispatchPage() {
   useEffect(() => {
     if (tabParam === "history") {
       setActiveTab("history");
-    } else if (tabParam === "return") {
-      setActiveTab("return");
-    } else if (tabParam === "entry") {
+    } else if (tabParam === "entry" || tabParam === "return") {
       setActiveTab("entry");
     }
   }, [tabParam]);
@@ -101,14 +113,24 @@ export default function BakerDispatchPage() {
   const [stores, setStores] = useState<BakerStore[]>([]);
   const [selectedStoreId, setSelectedStoreId] = useState<string>("");
   const [storeSearch, setStoreSearch] = useState("");
-  // Step 1 view mode: compact dropdown picker (default) or cards grid
-  const [storeViewMode, setStoreViewMode] = useState<"grid" | "list">("list");
   const [isStorePickerOpen, setIsStorePickerOpen] = useState(false);
   const storePickerRef = useRef<HTMLDivElement | null>(null);
   const [walkinName, setWalkinName] = useState("");
   const [walkinPhone, setWalkinPhone] = useState("");
-  const [walkinPaid, setWalkinPaid] = useState(true);
   const isWalkinSelected = selectedStoreId === WALKIN_STORE_ID;
+
+  // Slip Date & Unified Settlement State (Partner Stores & Walk-in)
+  const [slipDateIso, setSlipDateIso] = useState<string>(() => format(new Date(), "yyyy-MM-dd"));
+  const [settlementMode, setSettlementMode] = useState<DispatchSettlementMode>("credit");
+  const [partialPaidInput, setPartialPaidInput] = useState<string>("");
+  const [paymentMethod, setPaymentMethod] = useState<DispatchPaymentMethod>("UPI");
+  const draftHydratedBizRef = useRef<string | null>(null);
+
+  const selectRecipientStore = (nextStoreId: string) => {
+    setSelectedStoreId(nextStoreId);
+    setSettlementMode(nextStoreId === WALKIN_STORE_ID ? "paid" : "credit");
+    setPartialPaidInput("");
+  };
 
   // Add Store Modal State
   const [isAddStoreOpen, setIsAddStoreOpen] = useState(false);
@@ -119,23 +141,61 @@ export default function BakerDispatchPage() {
   // Products
   const [products, setProducts] = useState<BakerProduct[]>([]);
   const [productSearch, setProductSearch] = useState("");
+  const [productFilter, setProductFilter] = useState<"all" | "selected" | "returns">("all");
+  const [productViewMode, setProductViewMode] = useState<"grid" | "list">("grid");
+  const productSearchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    try {
+      const savedMode = localStorage.getItem("bftone_b2b_product_view_mode");
+      if (savedMode === "grid" || savedMode === "list") {
+        setProductViewMode(savedMode);
+      }
+    } catch {}
+  }, []);
+
+  const handleSelectProductViewMode = (mode: "grid" | "list") => {
+    setProductViewMode(mode);
+    try {
+      localStorage.setItem("bftone_b2b_product_view_mode", mode);
+    } catch {}
+  };
   const [deliveryQuantities, setDeliveryQuantities] = useState<Record<string, number>>({});
   const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>({});
-  const quantities = isReturnMode ? returnQuantities : deliveryQuantities;
-  const setQuantities = (updater: Record<string, number> | ((prev: Record<string, number>) => Record<string, number>)) => {
-    if (isReturnMode) {
-      setReturnQuantities(updater);
-    } else {
-      setDeliveryQuantities(updater);
-    }
-  };
+  const [expandedReturnIds, setExpandedReturnIds] = useState<Record<string, boolean>>({});
   const [isSaving, setIsSaving] = useState(false);
+  const [savingIntent, setSavingIntent] = useState<"record" | "whatsapp" | "pdf" | null>(null);
+  const [waModalState, setWaModalState] = useState<{
+    open: boolean;
+    title: string;
+    recipientName: string;
+    phone: string;
+    message: string;
+    reasonHint?: string;
+  }>({
+    open: false,
+    title: "Send Slip on WhatsApp",
+    recipientName: "",
+    phone: "",
+    message: "",
+  });
+  const [lastExpressSlip, setLastExpressSlip] = useState<any | null>(null);
 
   // Invoices / Saved Delivery Slips
   const [savedInvoices, setSavedInvoices] = useState<any[]>([]);
   const [historySearch, setHistorySearch] = useState("");
   const [createdSlipModal, setCreatedSlipModal] = useState<any | null>(null);
   const [viewingSlipDetails, setViewingSlipDetails] = useState<any | null>(null);
+  const [printPaperSize, setPrintPaperSize] = useState<PrintPaperSize>("A4");
+
+  useEffect(() => {
+    setPrintPaperSize(loadSavedPrintPaperSize());
+  }, []);
+
+  const handleSelectPaperSize = (size: PrintPaperSize) => {
+    setPrintPaperSize(size);
+    savePrintPaperSize(size);
+  };
 
   // Load Products, Stores & Past Invoices
   useEffect(() => {
@@ -170,6 +230,15 @@ export default function BakerDispatchPage() {
       }
     } catch { }
 
+    // Fetch authoritative partner stores from /api/b2b/clients (with localStorage auto-sync)
+    if (bizId && bizId !== "default") {
+      fetchB2BClients(bizId).then((serverClients) => {
+        if (Array.isArray(serverClients) && serverClients.length > 0) {
+          setStores(serverClients);
+        }
+      });
+    }
+
     // Synchronize cloud data from TanStack Query
     if (cloudWorkspace) {
       if (Array.isArray(cloudWorkspace.invoices) && cloudWorkspace.invoices.length > 0) {
@@ -178,7 +247,7 @@ export default function BakerDispatchPage() {
       if (Array.isArray(cloudWorkspace.products)) {
         setProducts(cloudWorkspace.products.map(normalizeBakerProduct).filter((p: any) => p.is_active));
       }
-      if (Array.isArray(cloudWorkspace.stores)) {
+      if (Array.isArray(cloudWorkspace.stores) && cloudWorkspace.stores.length > 0) {
         const sanitizedCloudStores = sanitizeBakerStores(cloudWorkspace.stores);
         setStores((prev) => {
           const prevKey = prev.map((s) => `${s.id}:${s.name}`).join("|");
@@ -209,7 +278,7 @@ export default function BakerDispatchPage() {
       if (Array.isArray(cloudWorkspace.products)) {
         setProducts(cloudWorkspace.products.map(normalizeBakerProduct).filter((p: any) => p.is_active));
       }
-      if (Array.isArray(cloudWorkspace.stores)) {
+      if (Array.isArray(cloudWorkspace.stores) && cloudWorkspace.stores.length > 0) {
         const sanitizedCloudStores = sanitizeBakerStores(cloudWorkspace.stores);
         setStores((prev) => {
           const prevKey = prev.map((s) => `${s.id}:${s.name}`).join("|");
@@ -219,6 +288,72 @@ export default function BakerDispatchPage() {
       }
     }
   }, [cloudWorkspace]);
+
+  // Hydrate in-progress draft from sessionStorage (preserves work across /b2b/products visits & refresh)
+  useEffect(() => {
+    if (typeof window === "undefined" || !bizId) return;
+    if (draftHydratedBizRef.current === bizId) return;
+    draftHydratedBizRef.current = bizId;
+    try {
+      const raw = sessionStorage.getItem(`bftone_b2b_dispatch_draft_${bizId}`);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (typeof saved.selectedStoreId === "string") setSelectedStoreId(saved.selectedStoreId);
+      if (typeof saved.walkinName === "string") setWalkinName(saved.walkinName);
+      if (typeof saved.walkinPhone === "string") setWalkinPhone(saved.walkinPhone);
+      if (typeof saved.slipDateIso === "string" && /^\d{4}-\d{2}-\d{2}$/.test(saved.slipDateIso)) {
+        setSlipDateIso(saved.slipDateIso);
+      }
+      if (saved.settlementMode === "credit" || saved.settlementMode === "paid" || saved.settlementMode === "partial") {
+        setSettlementMode(saved.settlementMode);
+      }
+      if (typeof saved.partialPaidInput === "string") setPartialPaidInput(saved.partialPaidInput);
+      if (saved.paymentMethod === "UPI" || saved.paymentMethod === "Cash") {
+        setPaymentMethod(saved.paymentMethod);
+      }
+      if (saved.deliveryQuantities && typeof saved.deliveryQuantities === "object") {
+        setDeliveryQuantities(saved.deliveryQuantities);
+      }
+      if (saved.returnQuantities && typeof saved.returnQuantities === "object") {
+        setReturnQuantities(saved.returnQuantities);
+        const expanded: Record<string, boolean> = {};
+        Object.entries(saved.returnQuantities).forEach(([k, v]) => {
+          if (Number(v) > 0) expanded[k] = true;
+        });
+        setExpandedReturnIds(expanded);
+      }
+    } catch { }
+  }, [bizId]);
+
+  // Auto-save draft changes to sessionStorage
+  useEffect(() => {
+    if (typeof window === "undefined" || !bizId || draftHydratedBizRef.current !== bizId) return;
+    try {
+      const payload = {
+        selectedStoreId,
+        walkinName,
+        walkinPhone,
+        slipDateIso,
+        settlementMode,
+        partialPaidInput,
+        paymentMethod,
+        deliveryQuantities,
+        returnQuantities,
+      };
+      sessionStorage.setItem(`bftone_b2b_dispatch_draft_${bizId}`, JSON.stringify(payload));
+    } catch { }
+  }, [
+    bizId,
+    selectedStoreId,
+    walkinName,
+    walkinPhone,
+    slipDateIso,
+    settlementMode,
+    partialPaidInput,
+    paymentMethod,
+    deliveryQuantities,
+    returnQuantities,
+  ]);
 
   // Prevent background body scroll when any modal is active
   useEffect(() => {
@@ -277,17 +412,14 @@ export default function BakerDispatchPage() {
       if (!sName) return;
       if (!map[sName]) map[sName] = { dues: 0, credits: 0 };
 
-      const isRet = Boolean(
-        inv.isReturn ||
-        inv.is_return ||
-        (inv.invoiceNumber || inv.slip_number || "").startsWith("RET-") ||
-        (inv.title || "").includes("RETURN") ||
-        (inv.totalAmount ?? inv.total_amount ?? 0) < 0
-      );
-
-      const total = Math.abs(Number(inv.totalAmount ?? inv.total_amount ?? 0));
-      const paid = Math.abs(Number(inv.paidAmount ?? inv.paid_amount ?? 0));
       const s = String(inv.status || "").toLowerCase();
+      if (s === "paid") return;
+      const summary = summarizeB2BSlip(inv);
+      const rawTotal = Number(inv.totalAmount ?? inv.total_amount ?? summary.netTotal ?? 0);
+      const isRet = summary.isPureReturn || rawTotal < 0;
+
+      const total = Math.abs(rawTotal);
+      const paid = Math.abs(Number(inv.paidAmount ?? inv.paid_amount ?? 0));
 
       if (isRet) {
         map[sName].credits += Math.max(0, total - paid);
@@ -325,48 +457,185 @@ export default function BakerDispatchPage() {
     return [...list].sort((a, b) => (a.name || "").localeCompare(b.name || ""));
   }, [stores, storeSearch]);
 
+  const selectedProductCount = useMemo(
+    () => products.filter((p) => (deliveryQuantities[p.id] || 0) > 0 || (returnQuantities[p.id] || 0) > 0).length,
+    [products, deliveryQuantities, returnQuantities]
+  );
+
+  const returnProductCount = useMemo(
+    () => products.filter((p) => (returnQuantities[p.id] || 0) > 0 || Boolean(expandedReturnIds[p.id])).length,
+    [products, returnQuantities, expandedReturnIds]
+  );
+
   const filteredProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter((p) => p.name.toLowerCase().includes(q));
-  }, [products, productSearch]);
+    return products.filter((p) => {
+      if (q && !p.name.toLowerCase().includes(q)) return false;
+      if (productFilter === "selected") {
+        return (deliveryQuantities[p.id] || 0) > 0 || (returnQuantities[p.id] || 0) > 0;
+      }
+      if (productFilter === "returns") {
+        return (returnQuantities[p.id] || 0) > 0 || Boolean(expandedReturnIds[p.id]);
+      }
+      return true;
+    });
+  }, [products, productSearch, productFilter, deliveryQuantities, returnQuantities, expandedReturnIds]);
 
-  // Stepper handlers
-  const handleQtyChange = (productId: string, delta: number) => {
-    if (!selectedStore) {
+  const selectedStorePendingDue = useMemo(() => {
+    if (!selectedStore || isWalkinSelected) return 0;
+    return storeBalances[selectedStore.name.toLowerCase().trim()] || 0;
+  }, [selectedStore, isWalkinSelected, storeBalances]);
+
+  // Most recent delivery slip for the selected partner store (powers 1-click Repeat Last Slip)
+  const lastStoreSlipMatch = useMemo(() => {
+    if (!selectedStore || isWalkinSelected) return null;
+    const targetId = selectedStore.id;
+    const targetName = selectedStore.name.toLowerCase().trim();
+    for (const inv of savedInvoices) {
+      const invClientId = inv.clientId || inv.client_id;
+      const invName = String(inv.customerName || inv.client_name || "").toLowerCase().trim();
+      if (invClientId !== targetId && invName !== targetName) continue;
+      const summary = summarizeB2BSlip(inv);
+      if (summary.deliveredItems.length > 0) {
+        return { slip: inv, summary };
+      }
+    }
+    return null;
+  }, [selectedStore, isWalkinSelected, savedInvoices]);
+
+  const lastStoreSlipSummary = useMemo(() => {
+    if (!lastStoreSlipMatch) return null;
+    return {
+      deliveredCount: lastStoreSlipMatch.summary.deliveredItems.length,
+      deliveredQty: lastStoreSlipMatch.summary.deliveredQty,
+      grossTotal: lastStoreSlipMatch.summary.grossDelivered,
+      date: lastStoreSlipMatch.slip.date || "",
+    };
+  }, [lastStoreSlipMatch]);
+
+  const handleRepeatLastSlip = () => {
+    if (!lastStoreSlipMatch || !selectedStore) return;
+    const nextDelivery: Record<string, number> = {};
+    let matchedItems = 0;
+
+    for (const it of lastStoreSlipMatch.summary.deliveredItems) {
+      const rawIt = it as any;
+      const byId = rawIt.productId ? products.find((p) => p.id === rawIt.productId) : undefined;
+      const byName =
+        byId ||
+        products.find((p) => p.name.toLowerCase().trim() === String(it.name || "").toLowerCase().trim());
+      if (byName && it.qty > 0) {
+        nextDelivery[byName.id] = (nextDelivery[byName.id] || 0) + it.qty;
+        matchedItems += 1;
+      }
+    }
+
+    if (matchedItems === 0) {
       toast({
-        title: "Select Store First 🏬",
-        description: isReturnMode
-          ? "Please select the returning store / café in Step 1 before adding returned items."
-          : "Please select a delivery store / café in Step 1 before adding product quantities.",
+        title: "No Matching Products Found",
+        description: "Items from the previous slip are no longer in your active catalog.",
         variant: "error",
       });
-      const step1El = document.getElementById("dispatch-step-1");
-      if (step1El) step1El.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
-    setQuantities((prev) => {
+
+    setDeliveryQuantities(nextDelivery);
+    setReturnQuantities({});
+    setExpandedReturnIds({});
+    setProductFilter("all");
+    toast({
+      title: "Loaded Last Order",
+      description: `Pre-filled ${lastStoreSlipMatch.summary.deliveredQty} pcs for ${formatCafeName(selectedStore.name)}.`,
+      variant: "success",
+    });
+  };
+
+  const handleOpenStorePicker = () => {
+    setIsStorePickerOpen(true);
+    setStoreSearch("");
+    const step1El = document.getElementById("dispatch-step-1");
+    if (step1El) {
+      step1El.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  };
+
+  // Stepper handlers (order-independent: users can tap items before or after picking a store)
+  const handleDeliveryQtyChange = (productId: string, delta: number) => {
+    setDeliveryQuantities((prev) => {
       const current = prev[productId] || 0;
       const next = Math.max(0, current + delta);
+      if (next === 0) {
+        const copy = { ...prev };
+        delete copy[productId];
+        return copy;
+      }
       return { ...prev, [productId]: next };
     });
   };
 
-  const handleSetExactQty = (productId: string, val: string) => {
-    if (!selectedStore) {
-      toast({
-        title: "Select Store First 🏬",
-        description: isReturnMode
-          ? "Please select the returning store / café in Step 1 before adding returned items."
-          : "Please select a delivery store / café in Step 1 before adding product quantities.",
-        variant: "error",
-      });
-      const step1El = document.getElementById("dispatch-step-1");
-      if (step1El) step1El.scrollIntoView({ behavior: "smooth", block: "start" });
-      return;
+  const handleSetExactDeliveryQty = (productId: string, val: string) => {
+    const num = Math.max(0, parseInt(val) || 0);
+    setDeliveryQuantities((prev) => {
+      if (num === 0) {
+        const copy = { ...prev };
+        delete copy[productId];
+        return copy;
+      }
+      return { ...prev, [productId]: num };
+    });
+  };
+
+  const handleClearDeliveryItem = (productId: string) => {
+    setDeliveryQuantities((prev) => {
+      const copy = { ...prev };
+      delete copy[productId];
+      return copy;
+    });
+  };
+
+  const handleReturnQtyChange = (productId: string, delta: number) => {
+    setExpandedReturnIds((prev) => ({ ...prev, [productId]: true }));
+    setReturnQuantities((prev) => {
+      const current = prev[productId] || 0;
+      const next = Math.max(0, current + delta);
+      if (next === 0) {
+        const copy = { ...prev };
+        delete copy[productId];
+        return copy;
+      }
+      return { ...prev, [productId]: next };
+    });
+  };
+
+  const handleSetExactReturnQty = (productId: string, val: string) => {
+    const num = Math.max(0, parseInt(val) || 0);
+    setExpandedReturnIds((prev) => ({ ...prev, [productId]: true }));
+    setReturnQuantities((prev) => {
+      if (num === 0) {
+        const copy = { ...prev };
+        delete copy[productId];
+        return copy;
+      }
+      return { ...prev, [productId]: num };
+    });
+  };
+
+  const handleClearReturnItem = (productId: string) => {
+    setReturnQuantities((prev) => {
+      const copy = { ...prev };
+      delete copy[productId];
+      return copy;
+    });
+    setExpandedReturnIds((prev) => ({ ...prev, [productId]: false }));
+  };
+
+  const handleToggleReturnRow = (productId: string) => {
+    const isCurrentlyOpen = Boolean(expandedReturnIds[productId] || (returnQuantities[productId] || 0) > 0);
+    if (isCurrentlyOpen) {
+      handleClearReturnItem(productId);
+    } else {
+      setExpandedReturnIds((prev) => ({ ...prev, [productId]: true }));
     }
-    const num = parseInt(val) || 0;
-    setQuantities((prev) => ({ ...prev, [productId]: Math.max(0, num) }));
   };
 
   const productMetricsMap = useMemo(() => {
@@ -388,49 +657,83 @@ export default function BakerDispatchPage() {
     return map;
   }, [isInventoryOn, b2bInv?.materials, b2bInv?.recipes, products]);
 
-  // Calculations
-  const lineItems = useMemo(() => {
-    return products
-      .map((p) => {
-        const qty = quantities[p.id] || 0;
-        const rawPrice = Number(p.selling_price !== undefined && p.selling_price !== null ? p.selling_price : (p.rate ?? p.price ?? 0));
-        const validPrice = Number.isFinite(rawPrice) ? Math.max(0, rawPrice) : 0;
-        const invMetrics = productMetricsMap.get(p.id);
-        const hasLiveInvCost = Boolean(invMetrics && invMetrics.source !== "manual");
-        const rawCost = hasLiveInvCost
-          ? invMetrics!.effectiveCost
-          : Number(p.making_cost !== undefined && p.making_cost !== null ? p.making_cost : (validPrice > 0 ? Math.round(validPrice * 0.42) : 0));
-        const validCost = Number.isFinite(rawCost) ? Math.max(0, rawCost) : 0;
-        const rawProfit = hasLiveInvCost
-          ? validPrice - validCost
-          : Number(p.unit_profit !== undefined && p.unit_profit !== null ? p.unit_profit : (validPrice - validCost));
-        const validProfit = Number.isFinite(rawProfit) ? rawProfit : validPrice - validCost;
+  // Calculations (Delivered + Returned unified on same bill)
+  const { deliveredLineItems, returnedLineItems } = useMemo(() => {
+    const delivered: Array<{ product: BakerProduct; qty: number; total: number; profit: number; isReturn: false }> = [];
+    const returned: Array<{ product: BakerProduct; qty: number; total: number; profit: number; isReturn: true }> = [];
 
-        const total = qty * validPrice;
-        const profit = qty * validProfit;
-        return {
-          product: {
-            ...p,
-            selling_price: validPrice,
-            rate: validPrice,
-            making_cost: validCost,
-            unit_profit: validProfit,
-            name: capitalizeWords(p.name)
-          },
-          qty,
+    for (const p of products) {
+      const dQty = deliveryQuantities[p.id] || 0;
+      const rQty = returnQuantities[p.id] || 0;
+      if (dQty <= 0 && rQty <= 0) continue;
+
+      const rawPrice = Number(p.selling_price !== undefined && p.selling_price !== null ? p.selling_price : (p.rate ?? p.price ?? 0));
+      const validPrice = Number.isFinite(rawPrice) ? Math.max(0, rawPrice) : 0;
+      const invMetrics = productMetricsMap.get(p.id);
+      const hasLiveInvCost = Boolean(invMetrics && invMetrics.source !== "manual");
+      const rawCost = hasLiveInvCost
+        ? invMetrics!.effectiveCost
+        : Number(p.making_cost !== undefined && p.making_cost !== null ? p.making_cost : (validPrice > 0 ? Math.round(validPrice * 0.42) : 0));
+      const validCost = Number.isFinite(rawCost) ? Math.max(0, rawCost) : 0;
+      const rawProfit = hasLiveInvCost
+        ? validPrice - validCost
+        : Number(p.unit_profit !== undefined && p.unit_profit !== null ? p.unit_profit : (validPrice - validCost));
+      const validProfit = Number.isFinite(rawProfit) ? rawProfit : validPrice - validCost;
+
+      const normalizedProd: BakerProduct = {
+        ...p,
+        selling_price: validPrice,
+        rate: validPrice,
+        making_cost: validCost,
+        unit_profit: validProfit,
+        name: capitalizeWords(p.name),
+      };
+
+      if (dQty > 0) {
+        const total = Math.round(dQty * validPrice * 100) / 100;
+        const profit = Math.round(dQty * validProfit * 100) / 100;
+        delivered.push({
+          product: normalizedProd,
+          qty: dQty,
           total: Number.isFinite(total) ? total : 0,
           profit: Number.isFinite(profit) ? profit : 0,
-        };
-      })
-      .filter((it) => it.qty > 0);
-  }, [products, quantities, productMetricsMap]);
+          isReturn: false,
+        });
+      }
 
-  const rawBillTotal = lineItems.reduce((acc, it) => acc + it.total, 0);
-  const billTotalAmount = Number.isFinite(rawBillTotal) ? rawBillTotal : 0;
-  const totalUnitsDelivered = lineItems.reduce((acc, it) => acc + it.qty, 0);
-  const rawEstimatedProfit = lineItems.reduce((acc, it) => acc + it.profit, 0);
-  const estimatedProfit = Number.isFinite(rawEstimatedProfit) ? rawEstimatedProfit : 0;
-  const overallMargin = billTotalAmount > 0 ? ((estimatedProfit / billTotalAmount) * 100).toFixed(1) : "0";
+      if (rQty > 0) {
+        const total = Math.round(rQty * validPrice * 100) / 100;
+        returned.push({
+          product: normalizedProd,
+          qty: rQty,
+          total: Number.isFinite(total) ? total : 0,
+          profit: -total,
+          isReturn: true,
+        });
+      }
+    }
+
+    return { deliveredLineItems: delivered, returnedLineItems: returned };
+  }, [products, deliveryQuantities, returnQuantities, productMetricsMap]);
+
+  const hasDeliveredItems = deliveredLineItems.length > 0;
+  const hasReturnedItems = returnedLineItems.length > 0;
+  const hasAnyItems = hasDeliveredItems || hasReturnedItems;
+  const isMixedDraft = hasDeliveredItems && hasReturnedItems;
+  const isPureReturnDraft = !hasDeliveredItems && hasReturnedItems;
+
+  const grossDeliveredTotal = Math.round(deliveredLineItems.reduce((acc, it) => acc + it.total, 0) * 100) / 100;
+  const returnDeductionTotal = Math.round(returnedLineItems.reduce((acc, it) => acc + it.total, 0) * 100) / 100;
+  const netBillTotal = Math.round((grossDeliveredTotal - returnDeductionTotal) * 100) / 100;
+  const isZeroReplacementDraft = isMixedDraft && netBillTotal === 0;
+  const isNetCreditDraft = netBillTotal < 0;
+
+  const totalUnitsDelivered = deliveredLineItems.reduce((acc, it) => acc + it.qty, 0);
+  const totalUnitsReturned = returnedLineItems.reduce((acc, it) => acc + it.qty, 0);
+
+  const deliveredProfitTotal = deliveredLineItems.reduce((acc, it) => acc + it.profit, 0);
+  const estimatedProfit = Math.round((deliveredProfitTotal - returnDeductionTotal) * 100) / 100;
+  const overallMargin = netBillTotal > 0 ? ((estimatedProfit / netBillTotal) * 100).toFixed(1) : "0";
 
   // Phone input handler enforcing max 10 digits for India (+91)
   const handleStorePhoneChange = (val: string) => {
@@ -438,7 +741,7 @@ export default function BakerDispatchPage() {
   };
 
   // Quick Store Add
-  const handleSaveNewStore = (e: React.FormEvent) => {
+  const handleSaveNewStore = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newStoreName.trim()) return;
 
@@ -447,6 +750,23 @@ export default function BakerDispatchPage() {
         title: "Invalid Phone Number",
         description: "Indian phone number must be exactly 10 digits.",
         variant: "error",
+      });
+      return;
+    }
+
+    const normalizedNewName = newStoreName.trim().replace(/\s+/g, " ").toLowerCase();
+    const existingDup = stores.find(
+      (s) => (s.name || "").trim().replace(/\s+/g, " ").toLowerCase() === normalizedNewName
+    );
+    if (existingDup) {
+      setSelectedStoreId(existingDup.id);
+      setIsAddStoreOpen(false);
+      setNewStoreName("");
+      setNewStorePhone("");
+      setNewStoreAddress("");
+      toast({
+        title: "Store Already Exists",
+        description: `Selected existing store "${formatCafeName(existingDup.name)}". Edit it from Client Ledgers if you need to update its phone.`,
       });
       return;
     }
@@ -460,35 +780,37 @@ export default function BakerDispatchPage() {
       address: newStoreAddress.trim(),
     };
 
-    const updated = [newSt, ...stores];
+    const updated = [newSt, ...stores.filter((s) => s.id !== newSt.id)];
     setStores(updated);
     setSelectedStoreId(newSt.id);
-    saveB2BClient(bizId, {
-      id: newSt.id,
-      name: newSt.name,
-      phone: newSt.phone,
-      address: newSt.address,
-    });
-
     setIsAddStoreOpen(false);
     setNewStoreName("");
     setNewStorePhone("");
     setNewStoreAddress("");
     toast({ title: "Café Added! 🏬", description: `${newSt.name} added to your store list.` });
+
+    const persisted = await saveB2BClient(bizId, {
+      id: newSt.id,
+      name: newSt.name,
+      phone: newSt.phone,
+      address: newSt.address,
+    });
+    if (persisted?.id && persisted.id !== newSt.id) {
+      setStores((prev) => prev.map((s) => (s.id === newSt.id ? { ...s, id: persisted.id } : s)));
+      setSelectedStoreId((curr) => (curr === newSt.id ? persisted.id : curr));
+    }
   };
 
-  // Create & Save Delivery Slip / Return Slip
-  const createDeliverySlip = async (): Promise<any | null> => {
+  // Create & Save Unified Delivery / Return Slip
+  const createDeliverySlip = async (options?: { openModal?: boolean }): Promise<any | null> => {
+    const openModal = options?.openModal !== false;
     if (!selectedStore) {
       toast({
-        title: "No Store Selected",
-        description: isReturnMode
-          ? "Please select the returning café / store in Step 1 first."
-          : "Please select a delivery store / café in Step 1 first.",
+        title: "Select a Store First",
+        description: "Pick a partner café or tap Walk-in before submitting the slip.",
         variant: "error",
       });
-      const step1El = document.getElementById("dispatch-step-1");
-      if (step1El) step1El.scrollIntoView({ behavior: "smooth", block: "start" });
+      handleOpenStorePicker();
       return null;
     }
 
@@ -501,56 +823,144 @@ export default function BakerDispatchPage() {
       return null;
     }
 
-    if (lineItems.length === 0) {
+    if (!hasAnyItems) {
       toast({
         title: "No Items Selected",
-        description: isReturnMode
-          ? "Please select quantity for at least one returned item."
-          : "Please increment quantity for at least one bakery item.",
+        description: "Please add at least one delivered or returned item in Step 2.",
         variant: "error",
       });
       return null;
     }
 
+    const slipDateObj = (() => {
+      try {
+        const parsed = parseISO(slipDateIso);
+        return isNaN(parsed.getTime()) ? new Date() : parsed;
+      } catch {
+        return new Date();
+      }
+    })();
+    const dateStr = format(slipDateObj, "MMM dd, yyyy");
+    const isoDateStr = format(slipDateObj, "yyyy-MM-dd");
+
+    const slipTotal = netBillTotal;
+    const slipSubtotal = netBillTotal;
+    const slipIsReturn = isPureReturnDraft || slipTotal < 0;
+
+    if (slipTotal > 0 && settlementMode === "partial") {
+      const rawPartial = Number(partialPaidInput);
+      if (!Number.isFinite(rawPartial) || rawPartial <= 0) {
+        toast({
+          title: "Enter Partial Amount",
+          description: "Enter the rupee amount paid now, or switch to Credit Due / Paid Now.",
+          variant: "error",
+        });
+        return null;
+      }
+    }
+
     setIsSaving(true);
-    const invNumber = isReturnMode
+    const invNumber = isPureReturnDraft
       ? `RET-${Date.now().toString().slice(-6)}`
       : `SLIP-${Date.now().toString().slice(-6)}`;
-    const dateStr = format(new Date(), "MMM dd, yyyy");
 
-    const slipTotal = isReturnMode ? -billTotalAmount : billTotalAmount;
-    const slipSubtotal = isReturnMode ? -billTotalAmount : billTotalAmount;
-    const isPaidWalkin = isWalkinSelected && !isReturnMode && walkinPaid;
-    const slipPaidAmount = isPaidWalkin ? billTotalAmount : 0;
-    const slipBalanceDue = isReturnMode ? slipTotal : isPaidWalkin ? 0 : slipTotal;
-    const slipStatus: "paid" | "unpaid" = isPaidWalkin ? "paid" : "unpaid";
-    const slipPaymentMode = isReturnMode ? "Account Credit" : isPaidWalkin ? "Cash / UPI" : "UPI";
+    let slipPaidAmount = 0;
+    let slipBalanceDue = 0;
+    let slipStatus: "paid" | "unpaid" = "unpaid";
+    let slipPaymentMode = "UPI";
+
+    if (slipTotal > 0) {
+      if (settlementMode === "paid") {
+        slipPaidAmount = slipTotal;
+        slipBalanceDue = 0;
+        slipStatus = "paid";
+        slipPaymentMode = paymentMethod;
+      } else if (settlementMode === "partial") {
+        const rawPartial = Math.round(Math.max(0, Number(partialPaidInput) || 0) * 100) / 100;
+        slipPaidAmount = Math.min(rawPartial, slipTotal);
+        slipBalanceDue = Math.round(Math.max(0, slipTotal - slipPaidAmount) * 100) / 100;
+        slipStatus = slipBalanceDue <= 0 ? "paid" : "unpaid";
+        slipPaymentMode = slipBalanceDue <= 0 ? paymentMethod : `${paymentMethod} (Partial)`;
+      } else {
+        slipPaidAmount = 0;
+        slipBalanceDue = slipTotal;
+        slipStatus = "unpaid";
+        slipPaymentMode = "Credit (Ledger)";
+      }
+    } else if (slipTotal === 0) {
+      slipPaidAmount = 0;
+      slipBalanceDue = 0;
+      slipStatus = "paid";
+      slipPaymentMode = "1-for-1 Replacement";
+    } else {
+      const absCredit = Math.abs(slipTotal);
+      const isRefundedWalkin = isWalkinSelected && settlementMode === "paid";
+      slipPaidAmount = isRefundedWalkin ? absCredit : 0;
+      slipBalanceDue = isRefundedWalkin ? 0 : -absCredit;
+      slipStatus = isRefundedWalkin ? "paid" : "unpaid";
+      slipPaymentMode = isRefundedWalkin ? `${paymentMethod} Refund` : "Account Credit";
+    }
+
+    const slipTitle = isMixedDraft
+      ? isZeroReplacementDraft
+        ? "DELIVERY & REPLACEMENT SLIP"
+        : isNetCreditDraft
+          ? "DELIVERY & RETURN CREDIT SLIP"
+          : "DELIVERY & RETURN SLIP"
+      : isPureReturnDraft
+        ? "RETURN & CREDIT SLIP"
+        : "DELIVERY SLIP";
+
+    const combinedItems = [
+      ...deliveredLineItems.map((it, idx) => {
+        const itemRate = Number(it.product.selling_price ?? it.product.rate ?? 0);
+        const validItemRate = Number.isFinite(itemRate) ? itemRate : 0;
+        const validItemTotal = Number.isFinite(it.total) ? it.total : 0;
+        return {
+          id: `del-${idx}`,
+          productId: it.product.id,
+          name: capitalizeWords(it.product.name),
+          qty: it.qty,
+          unit: it.product.unit || "Unit",
+          rate: validItemRate,
+          amount: validItemTotal,
+          isReturn: false,
+        };
+      }),
+      ...returnedLineItems.map((it, idx) => {
+        const itemRate = Number(it.product.selling_price ?? it.product.rate ?? 0);
+        const validItemRate = Number.isFinite(itemRate) ? itemRate : 0;
+        const validItemTotal = Number.isFinite(it.total) ? it.total : 0;
+        return {
+          id: `ret-${idx}`,
+          productId: it.product.id,
+          name: capitalizeWords(it.product.name),
+          qty: it.qty,
+          unit: it.product.unit || "Unit",
+          rate: validItemRate,
+          amount: -validItemTotal,
+          isReturn: true,
+        };
+      }),
+    ];
 
     const newInvoice = {
       id: `inv-${Date.now()}`,
       invoiceNumber: invNumber,
-      title: isReturnMode ? "RETURN & CREDIT SLIP" : "DELIVERY SLIP",
-      isReturn: isReturnMode,
+      title: slipTitle,
+      isReturn: slipIsReturn,
+      isMixed: isMixedDraft,
+      hasReturns: hasReturnedItems,
+      hasDeliveries: hasDeliveredItems,
+      grossDelivered: grossDeliveredTotal,
+      returnDeduction: returnDeductionTotal,
       date: dateStr,
       dueDate: dateStr,
       clientId: isWalkinSelected ? "walkin" : selectedStore.id,
       customerName: selectedStore.name,
       customerPhone: selectedStore.phone || "",
       customerAddress: selectedStore.address || "",
-      items: lineItems.map((it, idx) => {
-        const itemRate = Number(it.product.selling_price ?? it.product.rate ?? 0);
-        const validItemRate = Number.isFinite(itemRate) ? itemRate : 0;
-        const validItemTotal = Number.isFinite(it.total) ? it.total : 0;
-        return {
-          id: `row-${idx}`,
-          name: capitalizeWords(it.product.name),
-          qty: it.qty,
-          unit: it.product.unit || "Unit",
-          rate: validItemRate,
-          amount: isReturnMode ? -validItemTotal : validItemTotal,
-          isReturn: isReturnMode,
-        };
-      }),
+      items: combinedItems,
       subtotal: Number.isFinite(slipSubtotal) ? slipSubtotal : 0,
       totalAmount: Number.isFinite(slipTotal) ? slipTotal : 0,
       balanceDue: Number.isFinite(slipBalanceDue) ? slipBalanceDue : 0,
@@ -568,10 +978,39 @@ export default function BakerDispatchPage() {
       localStorage.setItem(`bftone_invoices_${bizId}`, JSON.stringify(updatedList));
     } catch { }
 
-    // Asynchronously persist to Supabase via TanStack mutation
-    createDispatchMutation.mutateAsync(newInvoice).catch((e) => {
+    // Persist to Supabase via TanStack mutation before finishing so refresh never loses the slip
+    try {
+      await createDispatchMutation.mutateAsync(newInvoice);
+      // Also record an immediate payment receipt in Payment Tracking when a partner store pays full/partial on delivery
+      if (slipPaidAmount > 0 && !isWalkinSelected && slipTotal > 0) {
+        const payRec = {
+          id: `pay-${Date.now()}`,
+          storeName: selectedStore.name,
+          amount: slipPaidAmount,
+          paymentMode: paymentMethod === "UPI" ? "UPI (GPay / PhonePe)" : "Cash",
+          date: dateStr,
+          invoiceNumber: invNumber,
+          notes:
+            slipBalanceDue > 0
+              ? `Partial payment on dispatch slip ${invNumber} (Balance ₹${slipBalanceDue.toLocaleString("en-IN")})`
+              : `Paid on delivery for slip ${invNumber}`,
+        };
+        try {
+          const prevRaw = localStorage.getItem(`bftone_baker_payments_${bizId}`);
+          const prevList = prevRaw ? JSON.parse(prevRaw) : [];
+          const nextPays = [payRec, ...(Array.isArray(prevList) ? prevList : [])];
+          localStorage.setItem(`bftone_baker_payments_${bizId}`, JSON.stringify(nextPays));
+        } catch { }
+        recordPaymentMutation.mutate({ payment: payRec, updatedInvoices: updatedList });
+      }
+    } catch (e: any) {
       console.warn("Cloud dispatch persistence note:", e);
-    });
+      toast({
+        title: "Saved Locally (Cloud Sync Pending)",
+        description: e?.message || "Could not reach server; slip is stored locally.",
+        variant: "error",
+      });
+    }
 
     // Save to IDB
     putItem<LocalInvoice>(STORES.invoices, {
@@ -579,8 +1018,8 @@ export default function BakerDispatchPage() {
       business_id: bizId,
       invoice_number: newInvoice.invoiceNumber,
       title: newInvoice.title,
-      invoice_date: new Date().toISOString().split("T")[0],
-      due_date: new Date().toISOString().split("T")[0],
+      invoice_date: isoDateStr,
+      due_date: isoDateStr,
       customer_name: newInvoice.customerName,
       customer_phone: newInvoice.customerPhone,
       items: newInvoice.items,
@@ -613,75 +1052,181 @@ export default function BakerDispatchPage() {
     }
 
     setIsSaving(false);
-    setCreatedSlipModal(newInvoice);
+    if (openModal) {
+      setCreatedSlipModal(newInvoice);
+      setLastExpressSlip(null);
+    } else {
+      setLastExpressSlip(newInvoice);
+    }
     return newInvoice;
   };
 
   const resetSlipDraft = () => {
-    setQuantities({});
+    setDeliveryQuantities({});
+    setReturnQuantities({});
+    setExpandedReturnIds({});
+    setProductFilter("all");
+    setPartialPaidInput("");
+    setSettlementMode(isWalkinSelected ? "paid" : "credit");
     if (isWalkinSelected) {
       setWalkinName("");
       setWalkinPhone("");
     }
+    try {
+      sessionStorage.removeItem(`bftone_b2b_dispatch_draft_${bizId}`);
+    } catch { }
   };
 
-  // WhatsApp Action
-  const handleSendWhatsApp = async (customSlip?: any) => {
-    const slip = customSlip || (await createDeliverySlip());
-    if (!slip) return;
+  // WhatsApp Action (popup-blocker safe + per-store preview/missing-phone fallback)
+  const handleSendWhatsApp = async (customSlip?: any, options?: { openModal?: boolean }) => {
+    const waConfig = resolveStoreWhatsAppConfig(business);
+    const candidatePhone = customSlip
+      ? (customSlip.customerPhone || selectedStore?.phone || "")
+      : (selectedStore?.phone || "");
+    const hasCandidatePhone = Boolean(String(candidatePhone).replace(/[^0-9]/g, ""));
+    const shouldInstantOpen = waConfig.launch_mode === "instant" && hasCandidatePhone;
 
-    const isRet = slip.isReturn || slip.totalAmount < 0 || (slip.title || "").includes("RETURN");
-    const items = slip.items || lineItems.map((it) => ({
+    // Open blank window synchronously inside user click before async DB save so mobile/desktop browsers never block it.
+    let preOpenedWindow: Window | null = null;
+    if (shouldInstantOpen && typeof window !== "undefined") {
+      preOpenedWindow = window.open("about:blank", "_blank", "noopener,noreferrer");
+    }
+
+    const slip = customSlip || (await createDeliverySlip({ openModal: options?.openModal ?? true }));
+    if (!slip) {
+      if (preOpenedWindow && !preOpenedWindow.closed) {
+        try { preOpenedWindow.close(); } catch {}
+      }
+      return;
+    }
+
+    const summary = summarizeB2BSlip(slip);
+    const items = summary.allItems.map((it) => ({
+      name: capitalizeWords(it.name),
       qty: it.qty,
-      name: it.product.name,
-      rate: it.product.selling_price,
-      amount: it.total,
+      rate: it.rate,
+      amount: it.amount,
+      isReturn: it.isReturn,
     }));
 
-    const { message, waUrl } = generateWhatsAppSlipMessage({
+    const recipientPhone = slip.customerPhone || selectedStore?.phone || "";
+    const { message } = generateWhatsAppSlipMessage({
       slip: {
         invoiceNumber: slip.invoiceNumber,
         date: slip.date,
         customerName: slip.customerName,
-        customerPhone: slip.customerPhone || selectedStore?.phone || "",
+        customerPhone: recipientPhone,
         totalAmount: slip.totalAmount,
+        paidAmount: slip.paidAmount,
+        balanceDue: slip.balanceDue,
         status: slip.status,
-        items: items.map((it: any) => ({
-          name: capitalizeWords(it.name),
-          qty: it.qty,
-          rate: it.rate,
-          amount: it.amount,
-        })),
+        isReturn: summary.isPureReturn,
+        title: slip.title,
+        items,
       },
       business,
-      isReturn: isRet,
+      isReturn: summary.isPureReturn,
     });
 
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(message).catch(() => { });
+    const hasPhone = Boolean(String(recipientPhone).replace(/[^0-9]/g, ""));
+    if (!hasPhone || waConfig.launch_mode === "preview") {
+      if (preOpenedWindow && !preOpenedWindow.closed) {
+        try { preOpenedWindow.close(); } catch {}
+      }
+      setWaModalState({
+        open: true,
+        title: summary.isMixed
+          ? "Preview Delivery & Return Slip"
+          : summary.isPureReturn
+            ? "Preview Return Slip"
+            : "Preview Delivery Slip",
+        recipientName: formatCafeName(slip.customerName),
+        phone: recipientPhone,
+        message,
+        reasonHint: !hasPhone
+          ? "No WhatsApp number is saved for this partner store. Enter a number below before opening WhatsApp."
+          : undefined,
+      });
+      if (!customSlip) resetSlipDraft();
+      return;
     }
 
-    window.open(waUrl, "_blank");
+    const result = await openWhatsAppDeepLink({
+      phone: recipientPhone,
+      message,
+      defaultCountryCode: waConfig.default_country_code,
+      preOpenedWindow,
+    });
+
+    if (!result.opened) {
+      setWaModalState({
+        open: true,
+        title: "Open WhatsApp Slip",
+        recipientName: formatCafeName(slip.customerName),
+        phone: recipientPhone,
+        message,
+        reasonHint: "Your browser blocked the WhatsApp popup. Tap 'Open WhatsApp' below (message is already copied).",
+      });
+      if (!customSlip) resetSlipDraft();
+      return;
+    }
+
     toast({
-      title: isRet ? "Return Slip Shared on WhatsApp! 📱" : "WhatsApp Delivery Slip Generated! 📱",
-      description: `Opened chat for ${formatCafeName(slip.customerName)}`
+      title: summary.isMixed
+        ? "Delivery & Return Slip Shared on WhatsApp! 📱"
+        : summary.isPureReturn
+          ? "Return Slip Shared on WhatsApp! 📱"
+          : "WhatsApp Delivery Slip Generated! 📱",
+      description: `Opened chat for ${formatCafeName(slip.customerName)}`,
     });
     if (!customSlip) resetSlipDraft();
   };
 
   // Download PDF Action
-  const handleDownloadPdf = async (customSlip?: any) => {
-    const slip = customSlip || (await createDeliverySlip());
+  const handleDownloadPdf = async (customSlip?: any, options?: { openModal?: boolean }) => {
+    const slip = customSlip || (await createDeliverySlip({ openModal: options?.openModal ?? true }));
     if (!slip) return;
 
-    const isRet = slip.isReturn || slip.totalAmount < 0 || (slip.title || "").includes("RETURN");
+    const summary = summarizeB2BSlip(slip);
+    const isPureRet = summary.isPureReturn;
+    const isMixed = summary.isMixed;
+
+    const paidAmt = Math.max(0, Number(slip.paidAmount ?? slip.paid_amount ?? 0));
+    const balDue = Math.max(0, Number(slip.balanceDue ?? slip.balance_due ?? 0));
+    const isPartiallyPaid = !isPureRet && summary.netTotal > 0 && paidAmt > 0 && balDue > 0;
+    const pdfAdjustments: Array<{ label: string; amount: number; type: "deduction" | "addition" }> = [];
+    if (isMixed && summary.returnDeduction > 0) {
+      pdfAdjustments.push({ label: "Less: Returned / Expired", amount: summary.returnDeduction, type: "deduction" });
+    }
+    if (isPartiallyPaid) {
+      pdfAdjustments.push({ label: "Less: Paid on Delivery", amount: paidAmt, type: "deduction" });
+    }
+
+    const isRootDefaultBiz = business?.id === "a0000000-0000-0000-0000-000000000001";
+    const LEGACY_DUMMY_PHONE = "+91 98765 43210";
+    const LEGACY_DUMMY_ADDRESS =
+      "255, Rajiv Gandhi Salai (OMR), Navalur, Chennai, Tamil Nadu, India - 600130";
+    const cleanBusinessPhone =
+      business?.phone && (isRootDefaultBiz || business.phone.trim() !== LEGACY_DUMMY_PHONE)
+        ? business.phone.trim()
+        : undefined;
+    const cleanBusinessAddress =
+      business?.address && (isRootDefaultBiz || business.address.trim() !== LEGACY_DUMMY_ADDRESS)
+        ? business.address.trim()
+        : undefined;
 
     const pdfData: BillPdfData = {
       orderId: slip.invoiceNumber,
-      invoiceTitle: isRet ? "RETURN & CREDIT SLIP" : (slip.title || "DELIVERY SLIP"),
-      businessName: business?.name || "Dispatch Central",
-      businessPhone: business?.phone || "+91 98765 43210",
-      businessAddress: business?.address || undefined,
+      invoiceTitle: isMixed
+        ? summary.isZeroReplacement
+          ? "DELIVERY & REPLACEMENT SLIP"
+          : "DELIVERY & RETURN SLIP"
+        : isPureRet
+          ? "RETURN & CREDIT SLIP"
+          : (slip.title || "DELIVERY SLIP"),
+      businessName: business?.name || "",
+      businessPhone: cleanBusinessPhone,
+      businessAddress: cleanBusinessAddress,
       businessGstin: business?.gstin || undefined,
       logoUrl: business?.logo_url || undefined,
       signatureUrl: business?.signature_url || undefined,
@@ -689,36 +1234,162 @@ export default function BakerDispatchPage() {
       customerPhone: slip.customerPhone,
       customerAddress: slip.customerAddress,
       date: slip.date,
-      items: (slip.items || []).map((it: any) => ({
-        ...it,
-        amount: Math.abs(it.amount || it.qty * it.rate),
+      items: summary.allItems.map((it) => ({
+        name: capitalizeWords(it.name),
+        qty: it.qty,
+        unit: it.unit,
+        rate: it.rate,
+        amount: isMixed ? it.amount : Math.abs(it.amount),
+        isReturn: it.isReturn,
       })),
-      subtotal: Math.abs(slip.subtotal || slip.totalAmount),
-      totalAmount: Math.abs(slip.totalAmount),
-      paymentMode: isRet ? "Adjusted / Deducted from Balance" : (slip.status === "paid" ? "Settled (Paid)" : "Pending Settlement (UPI)"),
+      subtotal: isMixed ? summary.grossDelivered : Math.abs(slip.subtotal ?? slip.totalAmount ?? summary.netTotal),
+      customAdjustments: pdfAdjustments.length > 0 ? pdfAdjustments : undefined,
+      totalAmount: isPartiallyPaid
+        ? balDue
+        : isMixed
+          ? summary.netTotal
+          : (isPureRet ? -Math.abs(slip.totalAmount || summary.returnDeduction) : Math.abs(slip.totalAmount || summary.grossDelivered)),
+      paymentMode: isPureRet
+        ? "Adjusted / Deducted from Balance"
+        : summary.isZeroReplacement
+          ? "Settled (1-for-1 Replacement)"
+          : summary.netTotal < 0
+            ? "Net Credit Adjusted to Ledger"
+            : isPartiallyPaid
+              ? `Partial Paid ₹${paidAmt.toLocaleString("en-IN")} (${slip.paymentMode || "UPI"}) • Balance Due ₹${balDue.toLocaleString("en-IN")}`
+              : slip.status === "paid"
+                ? `Settled (Paid · ${slip.paymentMode || "UPI"})`
+                : "Pending Settlement (Credit Ledger)",
     };
 
     generateBillPdf(pdfData);
     toast({
-      title: isRet ? "Return Credit Slip Downloaded! 📥" : "PDF Slip Downloaded! 📥",
-      description: `Saved slip ${slip.invoiceNumber}`
+      title: isMixed
+        ? "Combined Slip PDF Downloaded! 📥"
+        : isPureRet
+          ? "Return Credit Slip Downloaded! 📥"
+          : "PDF Slip Downloaded! 📥",
+      description: `Saved slip ${slip.invoiceNumber}`,
     });
     if (!customSlip) resetSlipDraft();
   };
 
-  // Submit & Record Delivery Slip / Return Slip (Opens Decision Modal)
-  const handleRecordAndDispatch = async () => {
-    const slip = await createDeliverySlip();
+  // Print Slip using selected paper size (58mm / 80mm / A5 / A4, remembered per device)
+  const handlePrintSlip = (slip: any, sizeOverride?: PrintPaperSize) => {
     if (!slip) return;
-    toast({
-      title: isReturnMode ? "Return Slip Recorded! 🔄" : "Delivery Slip Recorded! 📦",
-      description: isReturnMode
-        ? `Return Slip ${slip.invoiceNumber} recorded. Amount deducted from ${slip.customerName}.`
-        : `Slip ${slip.invoiceNumber} recorded for ${slip.customerName}.`,
-      variant: "success",
+    const size = sizeOverride || printPaperSize;
+    const isRootDefaultBiz = business?.id === "a0000000-0000-0000-0000-000000000001";
+    const LEGACY_DUMMY_PHONE = "+91 98765 43210";
+    const LEGACY_DUMMY_ADDRESS =
+      "255, Rajiv Gandhi Salai (OMR), Navalur, Chennai, Tamil Nadu, India - 600130";
+    const cleanBusinessPhone =
+      business?.phone && (isRootDefaultBiz || business.phone.trim() !== LEGACY_DUMMY_PHONE)
+        ? business.phone.trim()
+        : undefined;
+    const cleanBusinessAddress =
+      business?.address && (isRootDefaultBiz || business.address.trim() !== LEGACY_DUMMY_ADDRESS)
+        ? business.address.trim()
+        : undefined;
+    let upiId: string | undefined = (business as any)?.upi_id || undefined;
+    if (!upiId && typeof window !== "undefined" && business?.id) {
+      try {
+        const extra = JSON.parse(localStorage.getItem(`bftone_tenant_extra_${business.id}`) || "{}");
+        if (extra?.upi_id) upiId = String(extra.upi_id).trim();
+      } catch {}
+    }
+
+    printB2BSlip({
+      slip,
+      paperSize: size,
+      businessName: business?.name || "",
+      businessPhone: cleanBusinessPhone,
+      businessAddress: cleanBusinessAddress,
+      businessGstin: business?.gstin || undefined,
+      upiId,
+      logoUrl: business?.logo_url || undefined,
+      signatureUrl: business?.signature_url || undefined,
     });
-    resetSlipDraft();
   };
+
+  // Submit & Record Unified Slip (Opens Decision Modal)
+  const handleRecordAndDispatch = async () => {
+    setSavingIntent("record");
+    try {
+      const slip = await createDeliverySlip({ openModal: true });
+      if (!slip) return;
+      const summary = summarizeB2BSlip(slip);
+      toast({
+        title: summary.isMixed
+          ? "Delivery & Return Slip Recorded! 📦🔄"
+          : summary.isPureReturn
+            ? "Return Slip Recorded! 🔄"
+            : "Delivery Slip Recorded! 📦",
+        description: summary.isMixed
+          ? `Slip ${slip.invoiceNumber} saved for ${slip.customerName} (Net ${summary.netTotal < 0 ? "-" : ""}₹${Math.abs(summary.netTotal).toLocaleString("en-IN")}).`
+          : summary.isPureReturn
+            ? `Return Slip ${slip.invoiceNumber} recorded. Amount deducted from ${slip.customerName}.`
+            : `Slip ${slip.invoiceNumber} recorded for ${slip.customerName}.`,
+        variant: "success",
+      });
+      resetSlipDraft();
+    } finally {
+      setSavingIntent(null);
+    }
+  };
+
+  // Express 1-Click Save & WhatsApp (no redundant modal)
+  const handleExpressWhatsApp = async () => {
+    setSavingIntent("whatsapp");
+    try {
+      await handleSendWhatsApp(undefined, { openModal: false });
+    } finally {
+      setSavingIntent(null);
+    }
+  };
+
+  // Express 1-Click Save & PDF (no redundant modal)
+  const handleExpressPdf = async () => {
+    setSavingIntent("pdf");
+    try {
+      await handleDownloadPdf(undefined, { openModal: false });
+    } finally {
+      setSavingIntent(null);
+    }
+  };
+
+  // Desktop keyboard shortcuts: '/' focuses product search, Ctrl/Cmd+Enter dispatches
+  const recordAndDispatchRef = useRef(handleRecordAndDispatch);
+  recordAndDispatchRef.current = handleRecordAndDispatch;
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (activeTab !== "entry") return;
+      if (createdSlipModal || viewingSlipDetails || isAddStoreOpen) return;
+
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+
+      if (e.key === "/" && !inInput) {
+        e.preventDefault();
+        productSearchInputRef.current?.focus();
+      } else if (
+        (e.ctrlKey || e.metaKey) &&
+        e.key === "Enter" &&
+        selectedStore &&
+        hasAnyItems &&
+        !isSaving
+      ) {
+        e.preventDefault();
+        void recordAndDispatchRef.current();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activeTab, createdSlipModal, viewingSlipDetails, isAddStoreOpen, selectedStore, hasAnyItems, isSaving]);
 
   // Filtered History
   const filteredHistory = useMemo(() => {
@@ -732,88 +1403,64 @@ export default function BakerDispatchPage() {
   }, [savedInvoices, historySearch]);
 
   return (
-    <div className="w-full max-w-6xl group-data-[sidebar-collapsed=true]:max-w-none mx-auto space-y-6">
-      {/* Top Header with Tab Switcher - docks cleanly below AppShell mobile header on mobile */}
-      <div className="sticky top-14 md:top-0 z-20 w-full px-1 sm:px-2 md:px-0 bg-[#F8FAFC] pt-1.5 sm:pt-2 md:pt-3 pb-2.5 sm:pb-3 transition-all">
-        <div className="w-full px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3 sm:gap-4 bg-white rounded-3xl border border-[#E2E8F0] shadow-xs">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <div className={cn(
-              "w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center font-bold text-lg sm:text-xl shadow-2xs shrink-0 transition-all",
-              isReturnMode
-                ? "bg-amber-500/10 border border-amber-500/20 text-amber-700"
-                : "bg-blue-600/10 border border-blue-500/20 text-blue-700"
-            )}>
-              {isReturnMode ? "🔄" : "📦"}
+    <div
+      className={cn(
+        "w-full max-w-7xl 2xl:max-w-[1520px] group-data-[sidebar-collapsed=true]:max-w-none mx-auto space-y-3.5",
+        activeTab === "entry" && "lg:h-[calc(100dvh-2.5rem)] lg:flex lg:flex-col lg:space-y-3"
+      )}
+    >
+      {/* Slim Top Header - sticky on mobile, fixed flex row on desktop entry view */}
+      <div
+        className={cn(
+          "sticky top-14 md:top-0 z-20 w-full px-1 sm:px-2 md:px-0 bg-[#F8FAFC]/95 backdrop-blur-xs pt-1 md:pt-0 pb-1.5 md:pb-0 transition-all shrink-0",
+          activeTab === "entry" && "lg:static"
+        )}
+      >
+        <div className="w-full px-3.5 sm:px-4 py-2 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 bg-white rounded-2xl border border-[#E2E8F0] shadow-xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 bg-slate-100 border border-slate-200/80 text-slate-700">
+              <Package size={16} aria-hidden="true" />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-sm sm:text-xl font-extrabold text-[#0F172A] tracking-tight">
-                  {isReturnMode ? "Item Returns & Credit Slips" : "Delivery Slips & Sales"}
-                </h1>
-                <span className={cn(
-                  "px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 whitespace-nowrap",
-                  isReturnMode
-                    ? "bg-amber-100 text-amber-900 border-amber-200"
-                    : "bg-blue-100 text-blue-800 border-blue-200"
-                )}>
-                  {savedInvoices.length} Slips Recorded
-                </span>
-              </div>
-              <p className="text-[11px] sm:text-xs text-[#64748B] hidden sm:block mt-0.5">
-                {isReturnMode
-                  ? "Select café, tap expired or returned items, and issue return credit slip"
-                  : "Select café, tap item counts, and dispatch or view past slips anytime"}
-              </p>
+            <div className="flex items-center gap-2 flex-wrap min-w-0">
+              <h1 className="text-sm sm:text-base font-extrabold text-[#0F172A] tracking-tight leading-tight">
+                Delivery Slips &amp; Sales
+              </h1>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 whitespace-nowrap bg-slate-50 text-slate-600 border-slate-200 tabular-nums">
+                {savedInvoices.length} Recorded
+              </span>
             </div>
           </div>
 
-          {/* Tab Navigation Pill: Delivery | Returns | Saved Slips */}
-          <div className="grid grid-cols-3 sm:flex sm:items-center gap-1 p-1 bg-slate-100/90 rounded-xl border border-slate-200 w-full md:w-auto shrink-0 shadow-2xs">
+          {/* Segmented Tab Switcher: Elevated White Pill on Neutral Track */}
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-1 p-1 bg-slate-100/90 rounded-xl border border-slate-200/80 w-full md:w-auto shrink-0">
             <button
               type="button"
               onClick={() => {
                 setActiveTab("entry");
               }}
               className={cn(
-                "px-2 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap min-w-0 leading-tight",
+                "px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap min-w-0 leading-tight",
                 activeTab === "entry"
-                  ? "bg-blue-600 text-white shadow-xs"
+                  ? "bg-white text-[#0F172A] shadow-xs font-extrabold border border-slate-200/60"
                   : "text-slate-600 hover:text-slate-900"
               )}
             >
-              <Send size={12} className="shrink-0 hidden xs:inline sm:inline" />
-              <span className="sm:hidden">Delivery</span>
+              <Send size={12} className={cn("shrink-0", activeTab === "entry" ? "text-[#2563EB]" : "text-slate-400")} aria-hidden="true" />
+              <span className="sm:hidden">New Slip</span>
               <span className="hidden sm:inline">New Delivery Slip</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab("return");
-              }}
-              className={cn(
-                "px-2 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap min-w-0 leading-tight",
-                activeTab === "return"
-                  ? "bg-amber-600 text-white shadow-xs"
-                  : "text-slate-600 hover:text-amber-800 hover:bg-amber-50/50"
-              )}
-            >
-              <RotateCcw size={12} className="shrink-0 hidden xs:inline sm:inline" />
-              <span className="sm:hidden">Returns</span>
-              <span className="hidden sm:inline">Return (Expired)</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab("history")}
               className={cn(
-                "px-1.5 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap min-w-0 leading-tight",
+                "px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap min-w-0 leading-tight",
                 activeTab === "history"
-                  ? "bg-blue-600 text-white shadow-xs"
+                  ? "bg-white text-[#0F172A] shadow-xs font-extrabold border border-slate-200/60"
                   : "text-slate-600 hover:text-slate-900"
               )}
             >
-              <History size={12} className="shrink-0 hidden xs:inline sm:inline" />
+              <History size={12} className={cn("shrink-0", activeTab === "history" ? "text-[#2563EB]" : "text-slate-400")} aria-hidden="true" />
               <span className="sm:hidden">Saved ({savedInvoices.length})</span>
               <span className="hidden sm:inline">Saved Slips ({savedInvoices.length})</span>
             </button>
@@ -821,101 +1468,36 @@ export default function BakerDispatchPage() {
         </div>
       </div>
 
-      <div className="w-full px-1 sm:px-2 md:px-0 pt-1 pb-6 space-y-5 sm:space-y-6">
+      <div
+        className={cn(
+          "w-full px-1 sm:px-2 md:px-0 space-y-4",
+          activeTab === "entry"
+            ? hasAnyItems
+              ? "pb-24 lg:pb-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col"
+              : "pb-6 lg:pb-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col"
+            : "pb-6"
+        )}
+      >
 
         {/* ======================================================== */}
-        {/* TAB 1 & 2: QUICK SALES ENTRY OR RETURN INTAKE ENTRY      */}
+        {/* TAB 1: TWO-SURFACE POS DISPATCH WORKSPACE (lg+)          */}
         {/* ======================================================== */}
-        {activeTab === "entry" || activeTab === "return" ? (
-          <>
-            {/* ==================================================== */}
-            {/* STEP 1: SELECT STORE / CAFÉ                          */}
-            {/* ==================================================== */}
-            <div
-              id="dispatch-step-1"
-              className={cn(
-                "bg-white rounded-3xl border border-[#E2E8F0] shadow-xs scroll-mt-28 relative",
-                isStorePickerOpen && "z-30"
-              )}
-            >
-              {/* Step Header */}
-              <div className="rounded-t-3xl p-3.5 sm:p-5 border-b border-[#F1F5F9] bg-gradient-to-r from-slate-50/60 to-white flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-                  <span className={cn(
-                    "px-2 py-0.5 rounded-lg text-white text-[10px] font-black uppercase tracking-wider shrink-0",
-                    isReturnMode ? "bg-amber-600" : "bg-blue-600"
-                  )}>
-                    Step 01
-                  </span>
-                  <h2 className="text-xs sm:text-base font-extrabold text-[#0F172A] tracking-tight truncate">
-                    {isReturnMode ? (
-                      <>
-                        <span className="hidden sm:inline">Select Café / Store Returning Items</span>
-                        <span className="sm:hidden">Select Returning Café</span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="hidden sm:inline">Select Delivery Store / Café</span>
-                        <span className="sm:hidden">Select Café</span>
-                      </>
-                    )}
-                  </h2>
-                  {selectedStore ? (
-                    <span className="hidden md:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      ✓ {isWalkinSelected ? selectedStore.name : formatCafeName(selectedStore.name)}
-                    </span>
-                  ) : (
-                    <span className="hidden md:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-50 text-amber-700 border border-amber-300 animate-pulse">
-                      Required: Pick a Store
-                    </span>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setIsAddStoreOpen(true)}
-                  className={cn(
-                    "px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-extrabold text-white transition-all flex items-center gap-1 sm:gap-1.5 cursor-pointer shadow-xs active:scale-95 shrink-0 whitespace-nowrap ml-auto",
-                    isReturnMode ? "bg-amber-600 hover:bg-amber-700" : "bg-blue-600 hover:bg-blue-700"
-                  )}
-                >
-                  <Plus size={13} className="shrink-0" />
-                  <span className="hidden sm:inline">Add Client / Store</span>
-                  <span className="sm:hidden">Add Store</span>
-                </button>
-              </div>
-
-              <div className="p-3.5 sm:p-5 space-y-3.5">
-                {/* Search Filter bar / Store Dropdown Picker & Store count */}
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 pb-1">
-                  {storeViewMode === "grid" ? (
-                    /* Search input for Card grid view */
-                    <div className="relative flex-1 min-w-[200px] max-w-full md:max-w-md">
-                      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                      <input
-                        type="text"
-                        placeholder="Search stores or walk-in by name or phone..."
-                        value={storeSearch}
-                        onChange={(e) => setStoreSearch(e.target.value)}
-                        className={cn(
-                          "w-full pl-8 pr-8 py-2 rounded-xl border border-slate-200 text-xs font-medium focus:outline-none bg-slate-50/60 shadow-2xs transition-all",
-                          isReturnMode ? "focus:ring-2 focus:ring-amber-500" : "focus:ring-2 focus:ring-blue-500"
-                        )}
-                      />
-                      {storeSearch && (
-                        <button
-                          type="button"
-                          onClick={() => setStoreSearch("")}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
-                          title="Clear search"
-                        >
-                          <X size={12} />
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    /* Searchable Dropdown Picker accommodated directly in the top row (same spot as card search) */
-                    <div className="relative flex-1 min-w-[200px] max-w-full md:max-w-md" ref={storePickerRef}>
+        {activeTab === "entry" ? (
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_400px] lg:items-stretch lg:flex-1 lg:min-h-0 gap-4 sm:gap-5">
+            {/* LEFT SURFACE: Viewport-Fitted Store Bar + Independently Scrollable Product List */}
+            <div className="min-w-0 bg-white rounded-3xl border border-[#E2E8F0] shadow-xs flex flex-col lg:h-full lg:min-h-0">
+              {/* ==================================================== */}
+              {/* BAND 1: CLEAN STORE SELECTOR & UTILITY BAR           */}
+              {/* ==================================================== */}
+              <div
+                id="dispatch-step-1"
+                className={cn(
+                  "rounded-t-3xl shrink-0 px-3.5 sm:px-4 py-3 border-b border-slate-100 scroll-mt-28 relative space-y-2.5",
+                  isStorePickerOpen && "z-30"
+                )}
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative flex-1 min-w-[210px]" ref={storePickerRef}>
                       <button
                         type="button"
                         id="store-picker-trigger"
@@ -926,24 +1508,36 @@ export default function BakerDispatchPage() {
                           if (!isStorePickerOpen) setStoreSearch("");
                         }}
                         className={cn(
-                          "relative w-full pl-8 py-2 rounded-xl border text-xs font-bold bg-white cursor-pointer focus:outline-none focus:ring-2 flex items-center text-left transition-all shadow-2xs",
-                          selectedStore ? "pr-12 text-[#0F172A]" : "pr-8 text-slate-400 font-medium",
-                          isReturnMode
-                            ? "border-amber-200 focus:ring-amber-500"
-                            : "border-slate-200 focus:ring-blue-500"
+                          "relative w-full pl-8 h-9.5 rounded-xl border text-xs font-bold bg-white cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 flex items-center justify-between gap-2 text-left transition-colors",
+                          selectedStore
+                            ? "pr-12 border-slate-300 text-[#0F172A] hover:border-slate-400"
+                            : "pr-8 border-slate-200 text-slate-500 font-semibold hover:border-slate-300"
                         )}
                       >
                         {isWalkinSelected ? (
-                          <UserRound size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-indigo-500 pointer-events-none shrink-0" />
+                          <UserRound size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-indigo-600 pointer-events-none shrink-0" />
                         ) : (
-                          <Store size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none shrink-0" />
+                          <Store size={14} className={cn("absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none shrink-0", selectedStore ? "text-slate-700" : "text-slate-400")} />
                         )}
-                        <span className="truncate block w-full">
-                          {selectedStore
-                            ? isWalkinSelected
-                              ? selectedStore.name
-                              : formatCafeName(selectedStore.name)
-                            : "Search & select a store or walk-in…"}
+                        <span className="truncate flex items-center gap-2 min-w-0">
+                          <span className="truncate">
+                            {selectedStore
+                              ? isWalkinSelected
+                                ? selectedStore.name
+                                : formatCafeName(selectedStore.name)
+                              : "Select delivery store / café or walk-in…"}
+                          </span>
+                          {selectedStore && !isWalkinSelected && (
+                            selectedStorePendingDue > 0 ? (
+                              <span className="hidden sm:inline-flex px-1.5 py-0.2 rounded-md text-[10px] font-bold bg-rose-50 text-rose-700 whitespace-nowrap shrink-0 tabular-nums">
+                                ₹{selectedStorePendingDue.toLocaleString("en-IN")} due
+                              </span>
+                            ) : (
+                              <span className="hidden sm:inline-flex px-1.5 py-0.2 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-700 whitespace-nowrap shrink-0">
+                                ✓ Clear
+                              </span>
+                            )
+                          )}
                         </span>
                         {selectedStore && (
                           <span
@@ -951,17 +1545,17 @@ export default function BakerDispatchPage() {
                             tabIndex={0}
                             onClick={(e) => {
                               e.stopPropagation();
-                              setSelectedStoreId("");
+                              selectRecipientStore("");
                               setIsStorePickerOpen(false);
                             }}
                             title="Deselect store"
-                            className="absolute right-7 top-1/2 -translate-y-1/2 p-0.5 hover:bg-slate-100 rounded-md text-slate-400 hover:text-slate-600 transition-colors cursor-pointer shrink-0 z-10"
+                            className="absolute right-7 top-1/2 -translate-y-1/2 p-0.5 hover:bg-slate-100 rounded-md text-slate-400 hover:text-slate-700 transition-colors cursor-pointer shrink-0 z-10"
                           >
                             <X size={12} />
                           </span>
                         )}
                         <ChevronDown
-                          size={15}
+                          size={14}
                           className={cn(
                             "absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none transition-transform shrink-0",
                             isStorePickerOpen && "rotate-180"
@@ -979,10 +1573,7 @@ export default function BakerDispatchPage() {
                               placeholder="Search store or walk-in…"
                               value={storeSearch}
                               onChange={(e) => setStoreSearch(e.target.value)}
-                              className={cn(
-                                "w-full pl-7 pr-7 py-1.5 rounded-lg border border-slate-200 bg-slate-50/70 text-xs font-semibold focus:outline-none focus:ring-2",
-                                isReturnMode ? "focus:ring-amber-500" : "focus:ring-blue-500"
-                              )}
+                              className="w-full pl-7 pr-7 py-1.5 rounded-lg border border-slate-200 bg-slate-50/70 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
                             />
                             {storeSearch && (
                               <button
@@ -1002,15 +1593,13 @@ export default function BakerDispatchPage() {
                                 role="option"
                                 aria-selected={isWalkinSelected}
                                 onClick={() => {
-                                  setSelectedStoreId(WALKIN_STORE_ID);
+                                  selectRecipientStore(WALKIN_STORE_ID);
                                   setIsStorePickerOpen(false);
                                 }}
                                 className={cn(
                                   "w-full px-3 sm:px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors border-b border-slate-100 cursor-pointer",
                                   isWalkinSelected
-                                    ? isReturnMode
-                                      ? "bg-amber-50/80"
-                                      : "bg-indigo-50/70"
+                                    ? "bg-indigo-50/70"
                                     : "bg-slate-50/60 hover:bg-indigo-50/40"
                                 )}
                               >
@@ -1018,9 +1607,7 @@ export default function BakerDispatchPage() {
                                   <span className={cn(
                                     "w-7 h-7 rounded-lg flex items-center justify-center shrink-0",
                                     isWalkinSelected
-                                      ? isReturnMode
-                                        ? "bg-amber-600 text-white"
-                                        : "bg-indigo-600 text-white"
+                                      ? "bg-indigo-600 text-white"
                                       : "bg-indigo-50 text-indigo-600 border border-indigo-200/80"
                                   )}>
                                     <UserRound size={13} />
@@ -1034,7 +1621,7 @@ export default function BakerDispatchPage() {
                                     </span>
                                   </span>
                                 </span>
-                                <span className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-indigo-50 text-indigo-700 border border-indigo-200 whitespace-nowrap">
+                                <span className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 whitespace-nowrap">
                                   Quick Supply
                                 </span>
                               </button>
@@ -1056,16 +1643,12 @@ export default function BakerDispatchPage() {
                                   role="option"
                                   aria-selected={isSelected}
                                   onClick={() => {
-                                    setSelectedStoreId(st.id);
+                                    selectRecipientStore(st.id);
                                     setIsStorePickerOpen(false);
                                   }}
                                   className={cn(
                                     "w-full px-3 sm:px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors border-b border-slate-50 last:border-0 cursor-pointer",
-                                    isSelected
-                                      ? isReturnMode
-                                        ? "bg-amber-50/70"
-                                        : "bg-blue-50/70"
-                                      : "hover:bg-slate-50"
+                                    isSelected ? "bg-blue-50/70" : "hover:bg-slate-50"
                                   )}
                                 >
                                   <span className="min-w-0">
@@ -1077,12 +1660,12 @@ export default function BakerDispatchPage() {
                                     </span>
                                   </span>
                                   {dueAmt > 0 ? (
-                                    <span className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
+                                    <span className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap tabular-nums">
                                       ₹{dueAmt.toLocaleString("en-IN")} Due
                                     </span>
                                   ) : (
-                                    <span className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
-                                      ✓ All Clear
+                                    <span className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                                      ✓ Clear
                                     </span>
                                   )}
                                 </button>
@@ -1099,680 +1682,207 @@ export default function BakerDispatchPage() {
                           </div>
                         </div>
                       )}
-                    </div>
-                  )}
-
-                  <div className="flex items-center gap-2 sm:gap-3 justify-between md:justify-end flex-wrap w-full md:w-auto md:ml-auto">
-                    <div className="flex items-center gap-2 text-[10px] sm:text-[11px] font-bold text-[#64748B] whitespace-nowrap">
-                      <span>Showing <strong className="text-[#0F172A]">{filteredStores.length}</strong> of {stores.length} partner stores</span>
-                    </div>
-
-                    {/* View switcher: dropdown picker (default) or card grid - always pinned right */}
-                    <div className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-slate-100 border border-slate-200 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setStoreViewMode("list")}
-                        aria-pressed={storeViewMode === "list"}
-                        title="Dropdown view"
-                        className={cn(
-                          "px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] font-extrabold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap",
-                          storeViewMode === "list"
-                            ? isReturnMode
-                              ? "bg-amber-600 text-white shadow-xs"
-                              : "bg-blue-600 text-white shadow-xs"
-                            : "text-slate-600 hover:text-slate-900"
-                        )}
-                      >
-                        <List size={13} className="shrink-0" />
-                        <span>Dropdown</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setStoreViewMode("grid");
-                          setIsStorePickerOpen(false);
-                        }}
-                        aria-pressed={storeViewMode === "grid"}
-                        title="Card view"
-                        className={cn(
-                          "px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] font-extrabold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap",
-                          storeViewMode === "grid"
-                            ? isReturnMode
-                              ? "bg-amber-600 text-white shadow-xs"
-                              : "bg-blue-600 text-white shadow-xs"
-                            : "text-slate-600 hover:text-slate-900"
-                        )}
-                      >
-                        <LayoutGrid size={13} className="shrink-0" />
-                        <span>Cards</span>
-                      </button>
-                    </div>
                   </div>
-                </div>
 
-                {/* Store Grid Container */}
-                <div className={cn(
-                  "pr-1.5 scrollbar-thin scrollbar-thumb-slate-200 hover:scrollbar-thumb-slate-300",
-                  filteredStores.length > 6 && "max-h-[420px] sm:max-h-[460px] overflow-y-auto",
-                  storeViewMode === "list" && "hidden"
-                )}>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 260px), 1fr))" }}>
-                    {showWalkinOption && (
-                      <div
-                        onClick={() => setSelectedStoreId(WALKIN_STORE_ID)}
-                        className={cn(
-                          "relative p-4 rounded-2xl border transition-all cursor-pointer text-left flex flex-col justify-between gap-3 group select-none",
-                          isWalkinSelected
-                            ? isReturnMode
-                              ? "bg-amber-50/40 border-amber-600 ring-2 ring-amber-600/30 shadow-xs"
-                              : "bg-indigo-50/50 border-indigo-600 ring-2 ring-indigo-600/25 shadow-xs"
-                            : "bg-slate-50/50 border-dashed border-slate-300 hover:border-indigo-400 hover:bg-indigo-50/20"
-                        )}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div className={cn(
-                              "w-9 h-9 rounded-xl flex items-center justify-center font-bold shrink-0 transition-all shadow-2xs",
-                              isWalkinSelected
-                                ? isReturnMode
-                                  ? "bg-amber-600 text-white"
-                                  : "bg-indigo-600 text-white"
-                                : "bg-indigo-50 text-indigo-600 border border-indigo-200/70"
-                            )}>
-                              <UserRound size={16} />
-                            </div>
-                            <div className="min-w-0">
-                              <h3 className="font-extrabold text-sm text-[#0F172A] tracking-tight font-sans truncate">
-                                Walk-in / Random Supply
-                              </h3>
-                              <p className="text-[11px] text-[#64748B] truncate mt-0.5">
-                                One-time or cash supply
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className={cn(
-                            "w-5 h-5 rounded-full flex items-center justify-center shrink-0 text-[10px] font-black transition-all",
-                            isWalkinSelected
-                              ? isReturnMode
-                                ? "bg-amber-600 text-white"
-                                : "bg-indigo-600 text-white"
-                              : "border border-slate-300 text-transparent group-hover:border-slate-400"
-                          )}>
-                            ✓
-                          </div>
-                        </div>
-
-                        <div className="pt-2 border-t border-slate-200/70 flex items-center justify-between text-[11px]">
-                          <span className="text-[#64748B] font-semibold">No store profile needed</span>
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-indigo-50 text-indigo-700 border border-indigo-200 whitespace-nowrap">
-                            Quick Supply
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    {filteredStores.map((st) => {
-                      const isSelected = selectedStoreId === st.id;
-                      const dueAmt = storeBalances[st.name.toLowerCase().trim()] || 0;
-
-                      return (
-                        <div
-                          key={st.id}
-                          onClick={() => setSelectedStoreId(st.id)}
-                          className={cn(
-                            "relative p-4 rounded-2xl border transition-all cursor-pointer text-left flex flex-col justify-between gap-3 group select-none",
-                            isSelected
-                              ? isReturnMode
-                                ? "bg-amber-50/40 border-amber-600 ring-2 ring-amber-600/30 shadow-xs"
-                                : "bg-blue-50/40 border-blue-600 ring-2 ring-blue-600/30 shadow-xs"
-                              : "bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/40"
-                          )}
-                        >
-                          {/* Store Top Identity */}
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <div className={cn(
-                                "w-9 h-9 rounded-xl flex items-center justify-center font-bold shrink-0 transition-all shadow-2xs",
-                                isSelected
-                                  ? isReturnMode
-                                    ? "bg-amber-600 text-white"
-                                    : "bg-blue-600 text-white"
-                                  : "bg-slate-100 text-slate-700 group-hover:bg-slate-200"
-                              )}>
-                                <Store size={16} />
-                              </div>
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <h3 className="font-extrabold text-sm text-[#0F172A] tracking-tight font-sans whitespace-nowrap truncate" title={formatCafeName(st.name)}>
-                                    {formatCafeName(st.name)}
-                                  </h3>
-                                  {st.business_id && (
-                                    <span className="px-1.5 py-0.2 rounded-md text-[8.5px] font-black uppercase tracking-wider bg-blue-100 text-blue-900 border border-blue-200">
-                                      ⚡ CounterCub
-                                    </span>
-                                  )}
-                                </div>
-                                {st.address && (
-                                  <p className="text-[11px] text-[#64748B] flex items-center gap-1 truncate mt-0.5 whitespace-nowrap">
-                                    <MapPin size={10} className="shrink-0 text-slate-400" />
-                                    <span>{st.address}</span>
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* Selected Check Pill */}
-                            <div className={cn(
-                              "w-5 h-5 rounded-full flex items-center justify-center shrink-0 text-[10px] font-black transition-all",
-                              isSelected
-                                ? isReturnMode
-                                  ? "bg-amber-600 text-white"
-                                  : "bg-blue-600 text-white"
-                                : "border border-slate-300 text-transparent group-hover:border-slate-400"
-                            )}>
-                              ✓
-                            </div>
-                          </div>
-
-                          {/* Store Balance & Phone Footer */}
-                          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                            {st.phone ? (
-                              <span className="text-[#64748B] font-mono flex items-center gap-1 whitespace-nowrap font-semibold">
-                                <Phone size={10} className={isReturnMode ? "text-amber-500" : "text-blue-500"} />
-                                <span>{st.phone}</span>
-                              </span>
-                            ) : (
-                              <span className="text-slate-400 italic">No phone</span>
-                            )}
-
-                            {dueAmt > 0 ? (
-                              <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
-                                ₹{dueAmt.toLocaleString("en-IN")} Due
-                              </span>
-                            ) : (
-                              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
-                                ✓ All Clear
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-
-                    {!showWalkinOption && filteredStores.length === 0 && (
-                      <div className="col-span-full py-10 text-center text-xs text-slate-400 font-semibold">
-                        No partner stores match &ldquo;{storeSearch}&rdquo;. Tap &ldquo;Add Client / Store&rdquo; above.
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Selected Store Active Spotlight Banner OR Prompt */}
-                {selectedStore ? (
-                  isWalkinSelected ? (
-                    <div className={cn(
-                      "p-3.5 sm:p-4 rounded-2xl space-y-3 shadow-2xs transition-all",
-                      isReturnMode
-                        ? "bg-amber-50/80 border border-amber-200/90"
-                        : "bg-indigo-50/70 border border-indigo-200/90"
-                    )}>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className={cn(
-                            "w-9 h-9 rounded-xl flex items-center justify-center font-bold shrink-0 shadow-2xs text-white",
-                            isReturnMode ? "bg-amber-600" : "bg-indigo-600"
-                          )}>
-                            {isReturnMode ? <RotateCcw size={16} /> : <UserRound size={16} />}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className={cn(
-                                "text-[10px] font-black uppercase tracking-wider",
-                                isReturnMode ? "text-amber-800" : "text-indigo-700"
-                              )}>
-                                Walk-in / Random Supply
-                              </span>
-                              <span className="inline-flex items-center text-[9px] font-bold px-1.5 py-0.2 rounded-md bg-white/90 text-slate-600 border border-slate-200">
-                                One-time Supply
-                              </span>
-                            </div>
-                            <p className="text-sm font-extrabold text-[#0F172A] tracking-tight truncate">
-                              {selectedStore.name}
-                            </p>
-                          </div>
-                        </div>
-
-                        {!isReturnMode && (
-                          <div className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-white border border-slate-200 shadow-2xs">
-                            <button
-                              type="button"
-                              onClick={() => setWalkinPaid(true)}
-                              aria-pressed={walkinPaid}
-                              className={cn(
-                                "px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer",
-                                walkinPaid
-                                  ? "bg-emerald-600 text-white shadow-xs"
-                                  : "text-slate-600 hover:text-slate-900"
-                              )}
-                            >
-                              Paid Now
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setWalkinPaid(false)}
-                              aria-pressed={!walkinPaid}
-                              className={cn(
-                                "px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer",
-                                !walkinPaid
-                                  ? "bg-rose-600 text-white shadow-xs"
-                                  : "text-slate-600 hover:text-slate-900"
-                              )}
-                            >
-                              Pending Due
-                            </button>
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <input
-                          type="text"
-                          placeholder="Buyer name / note (optional)"
-                          value={walkinName}
-                          onChange={(e) => setWalkinName(e.target.value)}
-                          className="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                        />
-                        <div className="flex items-center rounded-xl border border-slate-200 bg-white overflow-hidden focus-within:ring-2 focus-within:ring-indigo-500">
-                          <span className="px-2.5 py-1.5 bg-slate-50 border-r border-slate-200 text-[11px] font-bold text-slate-600 shrink-0">
-                            +91
-                          </span>
-                          <input
-                            type="tel"
-                            maxLength={10}
-                            inputMode="numeric"
-                            placeholder="WhatsApp phone (optional)"
-                            value={walkinPhone}
-                            onChange={(e) => setWalkinPhone(sanitizeIndiaPhone(e.target.value))}
-                            className="w-full px-2.5 py-1.5 text-xs font-semibold text-[#0F172A] placeholder:text-slate-400 focus:outline-none"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className={cn(
-                      "p-3.5 sm:p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs transition-all",
-                      isReturnMode
-                        ? "bg-amber-50/80 border border-amber-200/90"
-                        : "bg-blue-50/80 border border-blue-200/90"
-                    )}>
-                      <div className="flex items-start gap-3 min-w-0 flex-1">
-                        <div className={cn(
-                          "w-9 h-9 rounded-xl flex items-center justify-center font-bold shrink-0 shadow-2xs text-white mt-0.5",
-                          isReturnMode ? "bg-amber-600" : "bg-blue-600"
-                        )}>
-                          {isReturnMode ? <RotateCcw size={16} /> : <Store size={16} />}
-                        </div>
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className={cn(
-                              "text-[10px] font-black uppercase tracking-wider",
-                              isReturnMode ? "text-amber-800" : "text-blue-700"
-                            )}>
-                              {isReturnMode ? "Returning Store" : "Active Recipient"}
-                            </span>
-                            <span className={cn(
-                              "w-1.5 h-1.5 rounded-full animate-pulse",
-                              isReturnMode ? "bg-amber-500" : "bg-emerald-500"
-                            )} />
-                            {isReturnMode && (
-                              <span className="hidden sm:inline text-[10px] text-amber-700/80 font-medium">
-                                (Balance credited)
-                              </span>
-                            )}
-                            {selectedStore.business_id ? (
-                              <span className="inline-flex items-center gap-1 text-[9px] font-black px-1.5 py-0.2 rounded-md bg-blue-100 text-blue-800 border border-blue-200">
-                                ⚡ CounterCub App
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 text-[9px] font-semibold px-1.5 py-0.2 rounded-md bg-white/90 text-slate-600 border border-slate-200">
-                                External Client
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <span className="text-sm font-extrabold text-[#0F172A] tracking-tight font-sans break-words">
-                              {formatCafeName(selectedStore.name)}
-                            </span>
-                            {selectedStore.phone && (
-                              <span className={cn(
-                                "font-semibold font-mono text-[11px] whitespace-nowrap inline-flex items-center gap-1 bg-white/90 px-2 py-0.5 rounded-md border shadow-2xs",
-                                isReturnMode ? "text-amber-900 border-amber-200/80" : "text-[#475569] border-blue-200/80"
-                              )}>
-                                <Phone size={10} className={isReturnMode ? "text-amber-500 shrink-0" : "text-blue-500 shrink-0"} />
-                                {selectedStore.phone}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className={cn(
-                        "flex items-center gap-2 shrink-0 sm:self-center self-stretch pt-2 sm:pt-0 border-t sm:border-t-0",
-                        isReturnMode ? "border-amber-200/60" : "border-blue-200/60"
-                      )}>
-                        <Link
-                          href="/b2b/customers"
-                          className={cn(
-                            "w-full sm:w-auto justify-center px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white transition-all flex items-center gap-1 shadow-2xs cursor-pointer border",
-                            isReturnMode
-                              ? "hover:bg-amber-100 text-amber-800 border-amber-200"
-                              : "hover:bg-blue-100 text-blue-700 border-blue-200"
-                          )}
-                        >
-                          <span>View Client Ledger →</span>
-                        </Link>
-                      </div>
-                    </div>
-                  )
-                ) : (
-                  <div className={cn(
-                    "p-3 sm:p-3.5 rounded-2xl flex flex-wrap items-center justify-between gap-2.5 border shadow-2xs",
-                    isReturnMode ? "bg-amber-50/80 border-amber-200/90" : "bg-blue-50/80 border-blue-200/90"
-                  )}>
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      <div className={cn(
-                        "w-8 h-8 rounded-xl text-white flex items-center justify-center font-bold shrink-0 shadow-2xs",
-                        isReturnMode ? "bg-amber-500" : "bg-blue-600"
-                      )}>
-                        <Store size={16} />
-                      </div>
-                      <p className={cn(
-                        "text-xs font-extrabold tracking-tight truncate",
-                        isReturnMode ? "text-amber-900" : "text-blue-900"
-                      )}>
-                        {isReturnMode ? "No Returning Café Selected Yet" : "No Delivery Store Selected Yet"}
-                      </p>
-                    </div>
+                  {/* Restrained Neutral Utility Actions */}
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => {
-                        setSelectedStoreId(WALKIN_STORE_ID);
+                        selectRecipientStore(isWalkinSelected ? "" : WALKIN_STORE_ID);
                         setIsStorePickerOpen(false);
                       }}
+                      aria-pressed={isWalkinSelected}
                       className={cn(
-                        "px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold bg-white border shadow-2xs flex items-center gap-1 cursor-pointer transition-colors shrink-0",
-                        isReturnMode
-                          ? "text-amber-800 border-amber-200 hover:bg-amber-100"
-                          : "text-indigo-700 border-indigo-200 hover:bg-indigo-50"
+                        "h-9.5 px-3 rounded-xl text-xs font-bold border transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap",
+                        isWalkinSelected
+                          ? "bg-indigo-50 text-indigo-700 border-indigo-300"
+                          : "bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200"
                       )}
+                      title="Toggle Walk-in / Cash Supply"
                     >
-                      <UserRound size={12} />
-                      <span>Use Walk-in</span>
+                      <UserRound size={13} aria-hidden="true" />
+                      <span>Walk-in</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsAddStoreOpen(true)}
+                      className="h-9.5 px-3 rounded-xl text-xs font-bold text-slate-800 bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 transition-colors flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      <Plus size={13.5} className="shrink-0 text-slate-600" aria-hidden="true" />
+                      <span className="hidden sm:inline">New Store</span>
+                      <span className="sm:hidden">Add</span>
                     </button>
                   </div>
-                )}
-              </div>
-            </div>
+                </div>
 
-            {/* ==================================================== */}
-            {/* STEP 2: TAP ITEM QUANTITIES                          */}
-            {/* ==================================================== */}
-            <div className="bg-white p-3.5 sm:p-5 rounded-3xl border border-[#E2E8F0] shadow-xs space-y-3">
-              {/* Step 2 Header */}
-              <div className="border-b border-[#F1F5F9] pb-3 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-                    <span className={cn(
-                      "px-2 sm:px-2.5 py-0.5 rounded-lg text-white text-[10px] font-black uppercase tracking-wider shrink-0 whitespace-nowrap",
-                      isReturnMode ? "bg-amber-600" : "bg-blue-600"
-                    )}>
-                      Step 02
-                    </span>
-                    <h2 className="text-xs sm:text-base font-extrabold text-[#0F172A] tracking-tight truncate">
-                      {isReturnMode ? (
-                        <>
-                          <span className="hidden sm:inline">Tap Returned / Expired Quantities</span>
-                          <span className="sm:hidden">Return Items</span>
-                        </>
-                      ) : (
-                        <>
-                          <span className="hidden sm:inline">Tap Item Quantities</span>
-                          <span className="sm:hidden">Item Quantities</span>
-                        </>
-                      )}
-                    </h2>
-                  </div>
-
-                  {/* Piece counter badge & reset */}
-                  <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 whitespace-nowrap pl-2">
-                    {totalUnitsDelivered > 0 ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setQuantities({})}
-                          className="text-[11px] font-bold text-slate-400 hover:text-rose-600 px-1.5 py-0.5 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
-                          title="Clear all product quantities"
-                        >
-                          Reset
-                        </button>
-                        <span className={cn(
-                          "px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-black whitespace-nowrap border tabular-nums",
-                          isReturnMode
-                            ? "bg-amber-50 text-amber-800 border-amber-200"
-                            : "bg-blue-50 text-blue-700 border-blue-200"
-                        )}>
-                          {totalUnitsDelivered} {isReturnMode ? "ret" : "pcs"} · ₹{billTotalAmount.toLocaleString("en-IN")}
+                {/* Compact Inline Walk-in Buyer Inputs (only shown when Walk-in is selected) */}
+                {isWalkinSelected && (
+                  <div className="p-2.5 rounded-2xl bg-indigo-50/50 border border-indigo-200/80">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        placeholder="Walk-in buyer name / note (optional)"
+                        value={walkinName}
+                        onChange={(e) => setWalkinName(e.target.value)}
+                        className="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                      <div className="flex items-center rounded-xl border border-slate-200 bg-white overflow-hidden focus-within:ring-2 focus-within:ring-indigo-500">
+                        <span className="px-2.5 py-1.5 bg-slate-50 border-r border-slate-200 text-[11px] font-bold text-slate-600 shrink-0">
+                          +91
                         </span>
-                      </>
-                    ) : (
-                      <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-[#64748B] whitespace-nowrap">
-                        <strong className="text-[#0F172A] font-extrabold">0</strong> {isReturnMode ? "returned pieces" : "pieces"} selected
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {products.length > 6 && (
-                  <div className="relative max-w-sm">
-                    <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                    <input
-                      type="text"
-                      placeholder="Filter products by name..."
-                      value={productSearch}
-                      onChange={(e) => setProductSearch(e.target.value)}
-                      className={cn(
-                        "w-full pl-8 pr-7 py-1.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-semibold text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2",
-                        isReturnMode ? "focus:ring-amber-500" : "focus:ring-blue-500"
-                      )}
-                    />
-                    {productSearch && (
-                      <button
-                        type="button"
-                        onClick={() => setProductSearch("")}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
-                        title="Clear filter"
-                      >
-                        <X size={12} />
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {!selectedStore && (
-                <div className="bg-slate-50 border border-slate-200/80 rounded-2xl px-3 py-2 flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-slate-600 truncate">
-                    Pick a store in Step 1 to add quantities
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedStoreId(WALKIN_STORE_ID);
-                      setIsStorePickerOpen(false);
-                    }}
-                    className={cn(
-                      "px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-white border shadow-2xs shrink-0 cursor-pointer transition-colors",
-                      isReturnMode
-                        ? "text-amber-800 border-amber-200 hover:bg-amber-50"
-                        : "text-indigo-700 border-indigo-200 hover:bg-indigo-50"
-                    )}
-                  >
-                    Use Walk-in
-                  </button>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-2 sm:gap-2.5">
-                {filteredProducts.map((p) => {
-                  const qty = quantities[p.id] || 0;
-                  const capName = capitalizeWords(p.name);
-                  const rawPrice = Number(p.selling_price !== undefined && p.selling_price !== null ? p.selling_price : (p.rate ?? p.price ?? 0));
-                  const safePrice = Number.isFinite(rawPrice) ? Math.max(0, rawPrice) : 0;
-                  const invMetrics = productMetricsMap.get(p.id);
-                  const hasLiveInvCost = Boolean(invMetrics && invMetrics.source !== "manual");
-                  const rawCost = hasLiveInvCost
-                    ? invMetrics!.effectiveCost
-                    : Number(p.making_cost !== undefined && p.making_cost !== null ? p.making_cost : (safePrice > 0 ? Math.round(safePrice * 0.42) : 0));
-                  const safeCost = Number.isFinite(rawCost) ? Math.max(0, rawCost) : 0;
-                  const rawProfit = hasLiveInvCost
-                    ? safePrice - safeCost
-                    : Number(p.unit_profit !== undefined && p.unit_profit !== null ? p.unit_profit : (safePrice - safeCost));
-                  const safeProfit = Number.isFinite(rawProfit) ? rawProfit : safePrice - safeCost;
-                  const rawItemTotal = qty * safePrice;
-                  const safeItemTotal = Number.isFinite(rawItemTotal) ? rawItemTotal : 0;
-
-                  return (
-                    <div
-                      key={p.id}
-                      className={cn(
-                        "px-3 py-2.5 sm:p-3.5 rounded-2xl border transition-all flex items-center justify-between gap-2.5 min-w-0 select-none",
-                        qty > 0
-                          ? isReturnMode
-                            ? "bg-amber-50/60 border-amber-400 shadow-xs"
-                            : "bg-blue-50/60 border-blue-400 shadow-xs"
-                          : "bg-white border-slate-200/90 hover:border-slate-300"
-                      )}
-                    >
-                      {/* Product Identity + Price + Margin */}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <h3 className="text-[13px] sm:text-sm font-extrabold text-[#0F172A] tracking-tight truncate font-sans" title={capName}>
-                            {capName}
-                          </h3>
-                          {qty > 0 && (
-                            <span className={cn(
-                              "text-[11px] font-black shrink-0 tabular-nums",
-                              isReturnMode ? "text-amber-700" : "text-blue-700"
-                            )}>
-                              {isReturnMode ? "-" : ""}₹{safeItemTotal.toLocaleString("en-IN")}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="mt-0.5 flex items-center gap-1.5 flex-wrap text-[11px]">
-                          <span className="font-bold text-slate-800">₹{safePrice}</span>
-                          <span className="text-slate-400 font-medium">/{p.unit || "pc"}</span>
-                          {!isReturnMode ? (
-                            isAdmin ? (
-                              safeProfit >= 0 ? (
-                                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.2 rounded-md shrink-0">
-                                  +₹{safeProfit}
-                                </span>
-                              ) : (
-                                <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200/80 px-1.5 py-0.2 rounded-md shrink-0">
-                                  -₹{Math.abs(safeProfit)}
-                                </span>
-                              )
-                            ) : null
-                          ) : (
-                            <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200/80 px-1.5 py-0.2 rounded-md shrink-0">
-                              Return
-                            </span>
-                          )}
-                          {isInventoryOn && invMetrics && (invMetrics.stockStatus === "low" || invMetrics.stockStatus === "out") && (
-                            <span className={cn(
-                              "text-[9.5px] font-black px-1.5 py-0.2 rounded-md border shrink-0",
-                              invMetrics.stockStatus === "out"
-                                ? "bg-rose-50 text-rose-700 border-rose-200"
-                                : "bg-amber-50 text-amber-700 border-amber-200"
-                            )}>
-                              {formatProductStockBadge(invMetrics, { compact: true })}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Unified Stepper Pill + Compact +5 Chip */}
-                      <div className="shrink-0 flex items-center gap-1.5">
-                        <div
-                          className={cn(
-                            "inline-flex items-center rounded-xl border p-0.5",
-                            qty > 0
-                              ? isReturnMode
-                                ? "border-amber-300 bg-amber-50/70"
-                                : "border-blue-300 bg-blue-50/70"
-                              : "border-slate-200 bg-slate-50/80"
-                          )}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleQtyChange(p.id, -1)}
-                            disabled={qty === 0}
-                            aria-label="Decrease quantity by 1"
-                            className={cn(
-                              "w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center font-black transition-all active:scale-95",
-                              qty === 0
-                                ? "text-slate-300 cursor-not-allowed"
-                                : "bg-white text-slate-700 shadow-2xs hover:bg-slate-100 cursor-pointer"
-                            )}
-                          >
-                            <Minus size={13} />
-                          </button>
-                          <input
-                            type="number"
-                            min="0"
-                            inputMode="numeric"
-                            value={qty || ""}
-                            placeholder="0"
-                            onChange={(e) => handleSetExactQty(p.id, e.target.value)}
-                            className="w-9 sm:w-10 h-7 sm:h-8 bg-transparent text-center text-xs sm:text-sm font-black tabular-nums text-[#0F172A] placeholder:text-slate-400 focus:outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleQtyChange(p.id, 1)}
-                            aria-label="Increase quantity by 1"
-                            className={cn(
-                              "w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-white flex items-center justify-center font-black cursor-pointer transition-all active:scale-95 shadow-2xs",
-                              isReturnMode
-                                ? "bg-amber-600 hover:bg-amber-700"
-                                : "bg-[#2563EB] hover:bg-blue-700"
-                            )}
-                          >
-                            <Plus size={13} />
-                          </button>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleQtyChange(p.id, 5)}
-                          className={cn(
-                            "h-8 sm:h-9 px-2 rounded-xl border text-[11px] font-extrabold transition-all cursor-pointer active:scale-95 flex items-center justify-center",
-                            isReturnMode
-                              ? "bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200"
-                              : "bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200"
-                          )}
-                          title="Add 5 pieces"
-                        >
-                          +5
-                        </button>
+                        <input
+                          type="tel"
+                          maxLength={10}
+                          inputMode="numeric"
+                          placeholder="WhatsApp phone (optional)"
+                          value={walkinPhone}
+                          onChange={(e) => setWalkinPhone(sanitizeIndiaPhone(e.target.value))}
+                          className="w-full px-2.5 py-1.5 text-xs font-semibold text-[#0F172A] placeholder:text-slate-400 focus:outline-none"
+                        />
                       </div>
                     </div>
-                  );
-                })}
+                  </div>
+                )}
+              </div>
 
+              {/* ==================================================== */}
+              {/* BAND 2: SEARCH & FILTER SUB-BAR                      */}
+              {/* ==================================================== */}
+              <div className="shrink-0 px-3.5 sm:px-4 py-2.5 border-b border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="relative flex-1 min-w-[180px] sm:max-w-xs">
+                  <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                  <input
+                    ref={productSearchInputRef}
+                    type="text"
+                    placeholder="Search products…"
+                    value={productSearch}
+                    onChange={(e) => setProductSearch(e.target.value)}
+                    className="w-full pl-8 pr-10 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors"
+                  />
+                  {productSearch ? (
+                    <button
+                      type="button"
+                      onClick={() => setProductSearch("")}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
+                      title="Clear search"
+                    >
+                      <X size={12} />
+                    </button>
+                  ) : (
+                    <kbd className="hidden sm:inline-flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-400 pointer-events-none">
+                      /
+                    </kbd>
+                  )}
+                </div>
+
+                {/* Quick Filter Pills + Contextual Actions */}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <div className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-slate-100 border border-slate-200/90">
+                    <button
+                      type="button"
+                      onClick={() => setProductFilter("all")}
+                      className={cn(
+                        "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap",
+                        productFilter === "all"
+                          ? "bg-white text-[#0F172A] shadow-2xs font-extrabold"
+                          : "text-slate-600 hover:text-slate-900"
+                      )}
+                    >
+                      All ({products.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setProductFilter("selected")}
+                      className={cn(
+                        "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap",
+                        productFilter === "selected"
+                          ? "bg-white text-[#2563EB] shadow-2xs font-extrabold"
+                          : "text-slate-600 hover:text-slate-900"
+                      )}
+                    >
+                      In Slip ({selectedProductCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setProductFilter("returns")}
+                      className={cn(
+                        "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap",
+                        productFilter === "returns"
+                          ? "bg-white text-amber-700 shadow-2xs font-extrabold"
+                          : "text-slate-600 hover:text-slate-900"
+                      )}
+                    >
+                      Returns ({returnProductCount})
+                    </button>
+                  </div>
+
+                  {hasAnyItems && selectedStore && !isWalkinSelected && lastStoreSlipSummary && (
+                    <button
+                      type="button"
+                      onClick={handleRepeatLastSlip}
+                      className="text-[11px] font-bold text-slate-500 hover:text-[#2563EB] px-2 py-1 rounded-lg hover:bg-blue-50 transition-colors cursor-pointer inline-flex items-center gap-1"
+                      title="Replace draft with this store's last delivered order"
+                    >
+                      <History size={11.5} aria-hidden="true" />
+                      <span>Repeat Last</span>
+                    </button>
+                  )}
+
+                  {hasAnyItems && (
+                    <button
+                      type="button"
+                      onClick={resetSlipDraft}
+                      className="text-[11px] font-bold text-slate-500 hover:text-rose-600 px-2 py-1 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
+                      title="Clear all quantities"
+                    >
+                      Reset
+                    </button>
+                  )}
+
+                  {/* Product Layout Switcher: Card Grid | Compact List */}
+                  <div className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-slate-100 border border-slate-200/90 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectProductViewMode("grid")}
+                      aria-pressed={productViewMode === "grid"}
+                      title="Card grid view"
+                      aria-label="Product card grid view"
+                      className={cn(
+                        "w-7 h-7 rounded-lg transition-all flex items-center justify-center cursor-pointer",
+                        productViewMode === "grid"
+                          ? "bg-white text-[#0F172A] shadow-2xs"
+                          : "text-slate-500 hover:text-slate-800"
+                      )}
+                    >
+                      <LayoutGrid size={13.5} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectProductViewMode("list")}
+                      aria-pressed={productViewMode === "list"}
+                      title="Compact list view (fast keyboard entry)"
+                      aria-label="Product compact list view"
+                      className={cn(
+                        "w-7 h-7 rounded-lg transition-all flex items-center justify-center cursor-pointer",
+                        productViewMode === "list"
+                          ? "bg-white text-[#0F172A] shadow-2xs"
+                          : "text-slate-500 hover:text-slate-800"
+                      )}
+                    >
+                      <List size={13.5} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* ==================================================== */}
+              {/* BAND 3: SCROLLABLE PRODUCT CATALOG (GRID / LIST)     */}
+              {/* ==================================================== */}
+              <div className="rounded-b-3xl p-3.5 sm:p-4 flex-1 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain scrollbar-thin scrollbar-thumb-slate-200 hover:scrollbar-thumb-slate-300">
                 {products.length === 0 ? (
-                  <div className="col-span-full py-8 px-4 rounded-2xl bg-[#F8FAFC] border border-dashed border-[#CBD5E1] flex flex-col items-center justify-center text-center gap-2.5">
+                  <div className="py-8 px-4 rounded-2xl bg-[#F8FAFC] border border-dashed border-[#CBD5E1] flex flex-col items-center justify-center text-center gap-2.5">
                     <div className="w-11 h-11 rounded-2xl bg-white border border-[#E2E8F0] text-[#2563EB] flex items-center justify-center shadow-2xs">
                       <Package size={20} aria-hidden="true" />
                     </div>
@@ -1794,174 +1904,646 @@ export default function BakerDispatchPage() {
                     </Link>
                   </div>
                 ) : filteredProducts.length === 0 ? (
-                  <div className="col-span-full py-6 text-center text-xs font-semibold text-slate-400">
-                    No products match &ldquo;{productSearch}&rdquo;.
+                  <div className="py-8 text-center space-y-2">
+                    <p className="text-xs font-semibold text-slate-400">
+                      {productSearch
+                        ? `No products match "${productSearch}".`
+                        : productFilter === "selected"
+                          ? "No items added to this slip yet."
+                          : "No returned items marked yet."}
+                    </p>
+                    {(productSearch || productFilter !== "all") && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProductSearch("");
+                          setProductFilter("all");
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-extrabold cursor-pointer transition-colors"
+                      >
+                        Show All Products
+                      </button>
+                    )}
                   </div>
-                ) : null}
-              </div>
-            </div>
+                ) : productViewMode === "list" ? (
+                  /* COMPACT LIST VIEW: Single-column aligned rows for rapid Tab/keyboard entry & readability */
+                  <div className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden divide-y divide-slate-100">
+                    {filteredProducts.map((p) => {
+                      const delQty = deliveryQuantities[p.id] || 0;
+                      const retQty = returnQuantities[p.id] || 0;
+                      const isReturnOpen = Boolean(expandedReturnIds[p.id] || retQty > 0);
+                      const capName = capitalizeWords(p.name);
+                      const rawPrice = Number(p.selling_price !== undefined && p.selling_price !== null ? p.selling_price : (p.rate ?? p.price ?? 0));
+                      const safePrice = Number.isFinite(rawPrice) ? Math.max(0, rawPrice) : 0;
+                      const invMetrics = productMetricsMap.get(p.id);
+                      const hasLiveInvCost = Boolean(invMetrics && invMetrics.source !== "manual");
+                      const rawCost = hasLiveInvCost
+                        ? invMetrics!.effectiveCost
+                        : Number(p.making_cost !== undefined && p.making_cost !== null ? p.making_cost : (safePrice > 0 ? Math.round(safePrice * 0.42) : 0));
+                      const safeCost = Number.isFinite(rawCost) ? Math.max(0, rawCost) : 0;
+                      const rawProfit = hasLiveInvCost
+                        ? safePrice - safeCost
+                        : Number(p.unit_profit !== undefined && p.unit_profit !== null ? p.unit_profit : (safePrice - safeCost));
+                      const safeProfit = Number.isFinite(rawProfit) ? rawProfit : safePrice - safeCost;
+                      const delItemTotal = Number.isFinite(delQty * safePrice) ? delQty * safePrice : 0;
+                      const retItemTotal = Number.isFinite(retQty * safePrice) ? retQty * safePrice : 0;
 
-            {/* ==================================================== */}
-            {/* STEP 3: TOTAL & DISPATCH / RETURN ACTIONS            */}
-            {/* ==================================================== */}
-            <div className="bg-white p-4 sm:p-5 rounded-3xl border border-[#E2E8F0] shadow-xs space-y-4">
-              {/* Step 3 Header */}
-              <div className="border-b border-[#F1F5F9] pb-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-                    <span className={cn(
-                      "px-2 sm:px-2.5 py-0.5 rounded-lg text-white text-[10px] font-black uppercase tracking-wider shrink-0 whitespace-nowrap",
-                      isReturnMode ? "bg-amber-600" : "bg-blue-600"
-                    )}>
-                      Step 03
-                    </span>
-                    <h2 className="text-xs sm:text-base font-extrabold text-[#0F172A] tracking-tight truncate">
-                      {isReturnMode ? (
-                        <>
-                          <span className="hidden sm:inline">Review Return Value & Deduct</span>
-                          <span className="sm:hidden">Review Return</span>
-                        </>
-                      ) : (
-                        <>
-                          <span className="hidden sm:inline">Review Total & Dispatch</span>
-                          <span className="sm:hidden">Review Total</span>
-                        </>
-                      )}
-                    </h2>
-                  </div>
+                      return (
+                        <div
+                          key={`list-${p.id}`}
+                          className={cn(
+                            "px-3 sm:px-3.5 py-2.5 transition-colors flex flex-col gap-2 select-none",
+                            delQty > 0 && retQty > 0
+                              ? "bg-gradient-to-r from-blue-50/40 to-amber-50/30"
+                              : delQty > 0
+                                ? "bg-blue-50/35"
+                                : retQty > 0
+                                  ? "bg-amber-50/35"
+                                  : "hover:bg-slate-50/70"
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-3 min-w-0">
+                            {/* Left: Full Product Name + Rate & Margin */}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <h3 className="text-[13.5px] font-extrabold text-[#0F172A] tracking-tight truncate" title={capName}>
+                                  {capName}
+                                </h3>
+                                {isInventoryOn && invMetrics && (invMetrics.stockStatus === "low" || invMetrics.stockStatus === "out") && (
+                                  <span className={cn(
+                                    "text-[9.5px] font-bold px-1.5 py-0.2 rounded-md border shrink-0",
+                                    invMetrics.stockStatus === "out"
+                                      ? "bg-rose-50 text-rose-700 border-rose-200"
+                                      : "bg-amber-50 text-amber-700 border-amber-200"
+                                  )}>
+                                    {formatProductStockBadge(invMetrics, { compact: true })}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 text-[11px] mt-0.5">
+                                <span className="font-bold text-slate-700 tabular-nums">₹{safePrice}</span>
+                                <span className="text-slate-400 font-medium">/{p.unit || "pc"}</span>
+                                {isAdmin && (
+                                  <span className={cn("text-[10.5px] font-semibold tabular-nums", safeProfit >= 0 ? "text-emerald-600" : "text-rose-600")}>
+                                    · {safeProfit >= 0 ? `+₹${safeProfit}` : `-₹${Math.abs(safeProfit)}`}
+                                  </span>
+                                )}
+                                {delQty > 0 && (
+                                  <span className="sm:hidden text-[11px] font-black text-[#2563EB] tabular-nums ml-1">
+                                    = ₹{delItemTotal.toLocaleString("en-IN")}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
 
-                  {/* Total price - compact on mobile, full breakdown on desktop */}
-                  <div className="text-right shrink-0 whitespace-nowrap pl-2">
-                    <span className="hidden sm:block text-[10px] font-bold text-[#64748B] uppercase tracking-wider whitespace-nowrap">
-                      {isReturnMode ? "Total Return Credit (To Deduct)" : "Gross Billed Total"}
-                    </span>
-                    <span className={cn(
-                      "text-base sm:text-2xl font-black whitespace-nowrap",
-                      isReturnMode ? "text-amber-700" : "text-[#0F172A]"
-                    )}>
-                      {isReturnMode ? `-₹${(Number.isFinite(billTotalAmount) ? billTotalAmount : 0).toLocaleString("en-IN")}` : `₹${(Number.isFinite(billTotalAmount) ? billTotalAmount : 0).toLocaleString("en-IN")}`}
-                    </span>
-                  </div>
-                </div>
-                <p className="text-xs text-[#64748B] mt-1 hidden sm:block">
-                  {isReturnMode
-                    ? "Preview returned items, total deducted credit, and issue return slip"
-                    : isAdmin
-                      ? "Preview line items, margins, and download or WhatsApp slip"
-                      : "Preview line items and download or WhatsApp slip"}
-                </p>
-              </div>
+                            {/* Right: Aligned Subtotal + Return Trigger + Stepper + +5 */}
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span
+                                className={cn(
+                                  "hidden sm:inline-block w-16 text-right text-xs font-black tabular-nums",
+                                  delQty > 0 ? "text-[#2563EB]" : "text-transparent"
+                                )}
+                              >
+                                {delQty > 0 ? `₹${delItemTotal.toLocaleString("en-IN")}` : "₹0"}
+                              </span>
 
-              {/* Line Items Preview */}
-              {lineItems.length > 0 ? (
-                <div className="space-y-3">
-                  <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200/80 overflow-hidden">
-                    {lineItems.map((it) => (
-                      <div key={it.product.id} className="p-3 bg-slate-50/50 flex items-center justify-between text-xs">
-                        <div>
-                          <span className="font-extrabold text-[#0F172A]">{it.qty}x {capitalizeWords(it.product.name)}</span>
-                          <span className="text-slate-400 ml-2">(@ ₹{Number(it.product.selling_price ?? it.product.rate ?? 0)})</span>
+                              {!isReturnOpen ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleReturnRow(p.id)}
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-amber-700 hover:bg-amber-50 px-2 py-1 rounded-lg transition-colors cursor-pointer shrink-0"
+                                  title={`Add returned / expired ${capName} on this bill`}
+                                >
+                                  <RotateCcw size={11} className="shrink-0" aria-hidden="true" />
+                                  <span className="hidden sm:inline">Return</span>
+                                </button>
+                              ) : (
+                                <span className="text-[10.5px] font-bold text-amber-700 px-1.5 shrink-0">
+                                  {retQty > 0 ? `↺ ${retQty}` : "Return"}
+                                </span>
+                              )}
+
+                              <div
+                                className={cn(
+                                  "inline-flex items-center rounded-xl border p-0.5 transition-colors",
+                                  delQty > 0
+                                    ? "border-blue-300 bg-blue-50/70"
+                                    : "border-slate-200 bg-slate-50/80"
+                                )}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeliveryQtyChange(p.id, -1)}
+                                  disabled={delQty === 0}
+                                  aria-label={`Decrease ${capName} delivered quantity`}
+                                  className={cn(
+                                    "w-7 h-7 rounded-lg flex items-center justify-center font-black transition-all active:scale-95",
+                                    delQty === 0
+                                      ? "text-slate-300 cursor-not-allowed"
+                                      : "bg-white text-slate-700 shadow-2xs hover:bg-slate-100 cursor-pointer"
+                                  )}
+                                >
+                                  <Minus size={12.5} aria-hidden="true" />
+                                </button>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  inputMode="numeric"
+                                  value={delQty || ""}
+                                  placeholder="0"
+                                  onChange={(e) => handleSetExactDeliveryQty(p.id, e.target.value)}
+                                  aria-label={`${capName} delivered quantity`}
+                                  className="w-9 h-7 bg-transparent text-center text-[13px] font-black tabular-nums text-[#0F172A] placeholder:text-slate-400 focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeliveryQtyChange(p.id, 1)}
+                                  aria-label={`Increase ${capName} delivered quantity`}
+                                  className={cn(
+                                    "w-7 h-7 rounded-lg flex items-center justify-center font-black cursor-pointer transition-all active:scale-95",
+                                    delQty > 0
+                                      ? "bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-2xs"
+                                      : "bg-white hover:bg-[#2563EB] text-slate-700 hover:text-white border border-slate-200/80 hover:border-[#2563EB]"
+                                  )}
+                                >
+                                  <Plus size={12.5} aria-hidden="true" />
+                                </button>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => handleDeliveryQtyChange(p.id, 5)}
+                                className={cn(
+                                  "h-8 px-2 rounded-xl border text-[11px] font-bold transition-colors cursor-pointer active:scale-95 flex items-center justify-center",
+                                  delQty > 0
+                                    ? "bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200"
+                                    : "bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-blue-700 border-slate-200 hover:border-blue-200"
+                                )}
+                                title="Add 5 delivered pieces"
+                              >
+                                +5
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Expandable Inline Return Row */}
+                          {isReturnOpen && (
+                            <div className="pt-2 border-t border-amber-200/80 flex items-center justify-between gap-2 animate-in fade-in slide-in-from-top-1 duration-150">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-100/90 text-amber-900 border border-amber-300/80 text-[10px] font-black uppercase tracking-wider shrink-0">
+                                  <RotateCcw size={10} className="shrink-0" />
+                                  <span>Returned</span>
+                                </span>
+                                {retQty > 0 ? (
+                                  <span className="text-[11px] font-black text-amber-800 tabular-nums truncate">
+                                    -₹{retItemTotal.toLocaleString("en-IN")}
+                                  </span>
+                                ) : (
+                                  <span className="text-[10.5px] font-semibold text-amber-700/80 truncate">
+                                    Expired / credit
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="shrink-0 flex items-center gap-1.5">
+                                <div className="inline-flex items-center rounded-xl border border-amber-300 bg-amber-50/90 p-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleReturnQtyChange(p.id, -1)}
+                                    disabled={retQty === 0}
+                                    aria-label={`Decrease ${capName} returned quantity`}
+                                    className={cn(
+                                      "w-6 h-6 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center font-black transition-all active:scale-95",
+                                      retQty === 0
+                                        ? "text-amber-300 cursor-not-allowed"
+                                        : "bg-white text-amber-800 shadow-2xs hover:bg-amber-100 cursor-pointer"
+                                    )}
+                                  >
+                                    <Minus size={12} />
+                                  </button>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    inputMode="numeric"
+                                    value={retQty || ""}
+                                    placeholder="0"
+                                    onChange={(e) => handleSetExactReturnQty(p.id, e.target.value)}
+                                    aria-label={`${capName} returned quantity`}
+                                    className="w-8 sm:w-9 h-6 sm:h-7 bg-transparent text-center text-xs font-black tabular-nums text-amber-900 placeholder:text-amber-400 focus:outline-none"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => handleReturnQtyChange(p.id, 1)}
+                                    aria-label={`Increase ${capName} returned quantity`}
+                                    className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg text-white flex items-center justify-center font-black cursor-pointer transition-all active:scale-95 shadow-2xs bg-amber-600 hover:bg-amber-700"
+                                  >
+                                    <Plus size={12} />
+                                  </button>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleReturnRow(p.id)}
+                                  className="w-7 h-7 rounded-lg text-amber-600 hover:text-amber-900 hover:bg-amber-100 flex items-center justify-center transition-colors cursor-pointer"
+                                  title="Clear and hide return row"
+                                  aria-label="Clear returned quantity"
+                                >
+                                  <X size={13} />
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
-                        <div className="text-right">
-                          <span className={cn(
-                            "font-black",
-                            isReturnMode ? "text-amber-700" : "text-[#0F172A]"
-                          )}>
-                            {isReturnMode ? `-₹${(Number.isFinite(it.total) ? it.total : 0).toLocaleString("en-IN")}` : `₹${(Number.isFinite(it.total) ? it.total : 0).toLocaleString("en-IN")}`}
-                          </span>
-                          {!isReturnMode ? (
-                            isAdmin ? (
-                              <span className="text-[10px] text-emerald-600 font-bold block">(+₹{Number.isFinite(it.profit) ? it.profit : 0} profit)</span>
-                            ) : null
-                          ) : (
-                            <span className="text-[10px] text-amber-700 font-bold block">(returned item)</span>
+                      );
+                    })}
+
+                    {isAdmin && (
+                      <Link
+                        href="/b2b/products"
+                        className="group px-3.5 py-2.5 bg-slate-50/50 hover:bg-slate-50 transition-colors flex items-center justify-between gap-2"
+                      >
+                        <span className="inline-flex items-center gap-2 text-xs font-bold text-slate-600 group-hover:text-[#0F172A]">
+                          <Plus size={14} className="text-slate-500 group-hover:text-[#2563EB]" aria-hidden="true" />
+                          <span>Add Product</span>
+                          <span className="text-[11px] font-medium text-slate-400 hidden sm:inline">· Open Product Catalog</span>
+                        </span>
+                        <ArrowRight size={13.5} className="text-slate-300 group-hover:text-slate-600 group-hover:translate-x-0.5 transition-all" aria-hidden="true" />
+                      </Link>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-2.5 sm:gap-3">
+                {filteredProducts.map((p) => {
+                  const delQty = deliveryQuantities[p.id] || 0;
+                  const retQty = returnQuantities[p.id] || 0;
+                  const isReturnOpen = Boolean(expandedReturnIds[p.id] || retQty > 0);
+                  const capName = capitalizeWords(p.name);
+                  const rawPrice = Number(p.selling_price !== undefined && p.selling_price !== null ? p.selling_price : (p.rate ?? p.price ?? 0));
+                  const safePrice = Number.isFinite(rawPrice) ? Math.max(0, rawPrice) : 0;
+                  const invMetrics = productMetricsMap.get(p.id);
+                  const hasLiveInvCost = Boolean(invMetrics && invMetrics.source !== "manual");
+                  const rawCost = hasLiveInvCost
+                    ? invMetrics!.effectiveCost
+                    : Number(p.making_cost !== undefined && p.making_cost !== null ? p.making_cost : (safePrice > 0 ? Math.round(safePrice * 0.42) : 0));
+                  const safeCost = Number.isFinite(rawCost) ? Math.max(0, rawCost) : 0;
+                  const rawProfit = hasLiveInvCost
+                    ? safePrice - safeCost
+                    : Number(p.unit_profit !== undefined && p.unit_profit !== null ? p.unit_profit : (safePrice - safeCost));
+                  const safeProfit = Number.isFinite(rawProfit) ? rawProfit : safePrice - safeCost;
+                  const delItemTotal = Number.isFinite(delQty * safePrice) ? delQty * safePrice : 0;
+                  const retItemTotal = Number.isFinite(retQty * safePrice) ? retQty * safePrice : 0;
+
+                  return (
+                    <div
+                      key={p.id}
+                      className={cn(
+                        "p-3 sm:p-3.5 rounded-2xl border transition-all flex flex-col justify-between gap-2.5 min-w-0 select-none",
+                        delQty > 0 && retQty > 0
+                          ? "bg-gradient-to-b from-blue-50/35 to-amber-50/30 border-blue-500/80 ring-2 ring-blue-500/10 shadow-2xs"
+                          : delQty > 0
+                            ? "bg-blue-50/30 border-blue-500/80 ring-2 ring-blue-500/10 shadow-2xs"
+                            : retQty > 0
+                              ? "bg-amber-50/35 border-amber-400/90 ring-2 ring-amber-400/10 shadow-2xs"
+                              : "bg-white border-slate-200/90 hover:border-slate-300 hover:shadow-2xs"
+                      )}
+                    >
+                      {/* ROW 1: Full-Width Product Title + Price/Margin + Active Subtotal */}
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-start justify-between gap-2 min-w-0">
+                          <h3 className="text-[13.5px] sm:text-sm font-extrabold text-[#0F172A] tracking-tight truncate font-sans leading-snug" title={capName}>
+                            {capName}
+                          </h3>
+                          {delQty > 0 && (
+                            <span className="text-xs font-black shrink-0 tabular-nums text-[#2563EB] leading-snug">
+                              ₹{delItemTotal.toLocaleString("en-IN")}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                          <span className="font-bold text-slate-700 tabular-nums">₹{safePrice}</span>
+                          <span className="text-slate-400 font-medium">/{p.unit || "pc"}</span>
+                          {isAdmin ? (
+                            <span
+                              className={cn(
+                                "text-[10.5px] font-semibold tabular-nums",
+                                safeProfit >= 0 ? "text-emerald-600" : "text-rose-600"
+                              )}
+                            >
+                              · {safeProfit >= 0 ? `+₹${safeProfit}` : `-₹${Math.abs(safeProfit)}`}
+                            </span>
+                          ) : null}
+                          {isInventoryOn && invMetrics && (invMetrics.stockStatus === "low" || invMetrics.stockStatus === "out") && (
+                            <span className={cn(
+                              "text-[9.5px] font-bold px-1.5 py-0.2 rounded-md border shrink-0",
+                              invMetrics.stockStatus === "out"
+                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                : "bg-amber-50 text-amber-700 border-amber-200"
+                            )}>
+                              {formatProductStockBadge(invMetrics, { compact: true })}
+                            </span>
                           )}
                         </div>
                       </div>
-                    ))}
+
+                      {/* ROW 2: Quiet Return Trigger (left) + Tactile Stepper & +5 (right) */}
+                      <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                        {!isReturnOpen ? (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleReturnRow(p.id)}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-amber-700 hover:bg-amber-50 px-2 py-1 rounded-lg transition-colors cursor-pointer shrink-0"
+                            title={`Add returned / expired ${capName} on this bill`}
+                          >
+                            <RotateCcw size={11} className="shrink-0" aria-hidden="true" />
+                            <span>Return</span>
+                          </button>
+                        ) : (
+                          <span className="text-[10.5px] font-bold text-amber-700 px-1.5">
+                            {retQty > 0 ? `↺ ${retQty} ret` : "Return open"}
+                          </span>
+                        )}
+
+                        <div className="shrink-0 flex items-center gap-1.5">
+                          <div
+                            className={cn(
+                              "inline-flex items-center rounded-xl border p-0.5 transition-colors",
+                              delQty > 0
+                                ? "border-blue-300 bg-blue-50/70"
+                                : "border-slate-200 bg-slate-50/80"
+                            )}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleDeliveryQtyChange(p.id, -1)}
+                              disabled={delQty === 0}
+                              aria-label={`Decrease ${capName} delivered quantity`}
+                              className={cn(
+                                "w-7 h-7 rounded-lg flex items-center justify-center font-black transition-all active:scale-95",
+                                delQty === 0
+                                  ? "text-slate-300 cursor-not-allowed"
+                                  : "bg-white text-slate-700 shadow-2xs hover:bg-slate-100 cursor-pointer"
+                              )}
+                            >
+                              <Minus size={12.5} aria-hidden="true" />
+                            </button>
+                            <input
+                              type="number"
+                              min="0"
+                              inputMode="numeric"
+                              value={delQty || ""}
+                              placeholder="0"
+                              onChange={(e) => handleSetExactDeliveryQty(p.id, e.target.value)}
+                              className="w-8 sm:w-9 h-7 bg-transparent text-center text-xs sm:text-[13px] font-black tabular-nums text-[#0F172A] placeholder:text-slate-400 focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleDeliveryQtyChange(p.id, 1)}
+                              aria-label={`Increase ${capName} delivered quantity`}
+                              className={cn(
+                                "w-7 h-7 rounded-lg flex items-center justify-center font-black cursor-pointer transition-all active:scale-95",
+                                delQty > 0
+                                  ? "bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-2xs"
+                                  : "bg-white hover:bg-[#2563EB] text-slate-700 hover:text-white border border-slate-200/80 hover:border-[#2563EB]"
+                              )}
+                            >
+                              <Plus size={12.5} aria-hidden="true" />
+                            </button>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDeliveryQtyChange(p.id, 5)}
+                            className={cn(
+                              "h-8 px-2 rounded-xl border text-[11px] font-bold transition-colors cursor-pointer active:scale-95 flex items-center justify-center",
+                              delQty > 0
+                                ? "bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200"
+                                : "bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-blue-700 border-slate-200 hover:border-blue-200"
+                            )}
+                            title="Add 5 delivered pieces"
+                          >
+                            +5
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Inline Returned / Expired Sub-Row (expands on demand or when returnQty > 0) */}
+                      {isReturnOpen && (
+                        <div className="pt-2 border-t border-amber-200/80 flex items-center justify-between gap-2 animate-in fade-in slide-in-from-top-1 duration-150">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-100/90 text-amber-900 border border-amber-300/80 text-[10px] font-black uppercase tracking-wider shrink-0">
+                              <RotateCcw size={10} className="shrink-0" />
+                              <span>Returned</span>
+                            </span>
+                            {retQty > 0 ? (
+                              <span className="text-[11px] font-black text-amber-800 tabular-nums truncate">
+                                -₹{retItemTotal.toLocaleString("en-IN")}
+                              </span>
+                            ) : (
+                              <span className="text-[10.5px] font-semibold text-amber-700/80 truncate">
+                                Expired / credit
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="shrink-0 flex items-center gap-1.5">
+                            <div className="inline-flex items-center rounded-xl border border-amber-300 bg-amber-50/90 p-0.5">
+                              <button
+                                type="button"
+                                onClick={() => handleReturnQtyChange(p.id, -1)}
+                                disabled={retQty === 0}
+                                aria-label="Decrease returned quantity by 1"
+                                className={cn(
+                                  "w-6 h-6 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center font-black transition-all active:scale-95",
+                                  retQty === 0
+                                    ? "text-amber-300 cursor-not-allowed"
+                                    : "bg-white text-amber-800 shadow-2xs hover:bg-amber-100 cursor-pointer"
+                                )}
+                              >
+                                <Minus size={12} />
+                              </button>
+                              <input
+                                type="number"
+                                min="0"
+                                inputMode="numeric"
+                                value={retQty || ""}
+                                placeholder="0"
+                                onChange={(e) => handleSetExactReturnQty(p.id, e.target.value)}
+                                className="w-8 sm:w-9 h-6 sm:h-7 bg-transparent text-center text-xs font-black tabular-nums text-amber-900 placeholder:text-amber-400 focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleReturnQtyChange(p.id, 1)}
+                                aria-label="Increase returned quantity by 1"
+                                className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg text-white flex items-center justify-center font-black cursor-pointer transition-all active:scale-95 shadow-2xs bg-amber-600 hover:bg-amber-700"
+                              >
+                                <Plus size={12} />
+                              </button>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => handleToggleReturnRow(p.id)}
+                              className="w-7 h-7 rounded-lg text-amber-600 hover:text-amber-900 hover:bg-amber-100 flex items-center justify-center transition-colors cursor-pointer"
+                              title="Clear and hide return row"
+                              aria-label="Clear returned quantity"
+                            >
+                              <X size={13} />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {products.length > 0 && isAdmin && (
+                  <Link
+                    href="/b2b/products"
+                    className="group p-3.5 rounded-2xl border border-dashed border-slate-200 hover:border-slate-300 bg-slate-50/40 hover:bg-slate-50 transition-all flex items-center justify-between gap-2.5 min-h-[104px]"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-white border border-slate-200 group-hover:border-slate-300 text-slate-600 group-hover:text-[#0F172A] flex items-center justify-center shrink-0 transition-colors">
+                        <Plus size={15} aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-bold text-slate-700 group-hover:text-[#0F172A] tracking-tight truncate transition-colors">
+                          Add Product
+                        </p>
+                        <p className="text-[11px] text-slate-400 truncate">
+                          Open Product Catalog
+                        </p>
+                      </div>
+                    </div>
+                    <ArrowRight size={14} className="text-slate-300 group-hover:text-slate-600 group-hover:translate-x-0.5 shrink-0 transition-all" aria-hidden="true" />
+                  </Link>
+                )}
                   </div>
-
-                  {/* Summary Banner: Return Deduction or Profit */}
-                  {isReturnMode ? (
-                    <div className="p-3.5 rounded-2xl bg-amber-50/90 border border-amber-200/90 flex items-center justify-between gap-3 shadow-2xs">
-                      <div className="min-w-0">
-                        <span className="text-[10px] sm:text-[11px] font-extrabold text-amber-800 uppercase tracking-wider block">
-                          Client Outstanding Balance Deduction
-                        </span>
-                        <span className="text-base sm:text-lg font-black text-amber-700">
-                          -₹{(Number.isFinite(billTotalAmount) ? billTotalAmount : 0).toLocaleString("en-IN")}
-                        </span>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <span className="text-xs font-black text-amber-800 px-3 py-1 rounded-full bg-amber-100 border border-amber-300/80 whitespace-nowrap inline-flex items-center shadow-2xs">
-                          Credit Return
-                        </span>
-                      </div>
-                    </div>
-                  ) : isAdmin ? (
-                    <div className="p-3.5 rounded-2xl bg-emerald-50/90 border border-emerald-200/90 flex items-center justify-between gap-3 shadow-2xs">
-                      <div className="min-w-0">
-                        <span className="text-[10px] sm:text-[11px] font-extrabold text-emerald-800 uppercase tracking-wider block">
-                          Estimated Net Profit
-                        </span>
-                        <span className="text-base sm:text-lg font-black text-emerald-700">
-                          ₹{(Number.isFinite(estimatedProfit) ? estimatedProfit : 0).toLocaleString("en-IN")}
-                        </span>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <span className="text-xs font-black text-emerald-800 px-3 py-1 rounded-full bg-emerald-100 border border-emerald-300/80 whitespace-nowrap inline-flex items-center shadow-2xs">
-                          {Number.isFinite(Number(overallMargin)) ? overallMargin : "0"}% Margin
-                        </span>
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              ) : (
-                <div className="py-8 text-center text-slate-400 text-xs font-semibold">
-                  {isReturnMode
-                    ? "Tap + on products in Step 2 to add items taken back as returns."
-                    : "Tap + on products in Step 2 to generate the delivery slip preview."}
-                </div>
-              )}
-
-              {/* Single Clear Action Button */}
-              <div className="pt-2">
-                <button
-                  type="button"
-                  disabled={!selectedStore || lineItems.length === 0 || isSaving}
-                  onClick={handleRecordAndDispatch}
-                  className={cn(
-                    "w-full py-3 sm:py-3.5 px-3 sm:px-6 rounded-2xl text-xs sm:text-sm font-extrabold disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center gap-2 sm:gap-2.5 transition-all active:scale-[0.99] cursor-pointer whitespace-nowrap shadow-md",
-                    isReturnMode
-                      ? "bg-amber-600 hover:bg-amber-700 shadow-amber-500/20"
-                      : "bg-[#2563EB] hover:bg-blue-700 shadow-blue-500/20"
-                  )}
-                >
-                  {isReturnMode ? <RotateCcw size={16} className="shrink-0" /> : <CheckCircle2 size={16} className="shrink-0" />}
-                  <span className="whitespace-nowrap">
-                    {!selectedStore
-                      ? isReturnMode
-                        ? "Select a Returning Café in Step 1 to Submit"
-                        : "Select a Delivery Store in Step 1 to Submit"
-                      : lineItems.length === 0
-                        ? isReturnMode
-                          ? "Add Returned Items in Step 2 to Submit"
-                          : "Add Products in Step 2 to Submit"
-                        : isSaving
-                          ? isReturnMode ? "Recording Return Slip..." : "Recording Delivery Slip..."
-                          : isReturnMode
-                            ? `Submit & Record Return Slip (-₹${(Number.isFinite(billTotalAmount) ? billTotalAmount : 0).toLocaleString("en-IN")})`
-                            : `Submit & Record Delivery Slip (₹${(Number.isFinite(billTotalAmount) ? billTotalAmount : 0).toLocaleString("en-IN")})`}
-                  </span>
-                </button>
-                <p className="text-center text-[11px] text-[#64748B] mt-2 font-medium">
-                  {isReturnMode
-                    ? "Submitting records the return, automatically reduces this client's pending balance, and lets you WhatsApp or print the return receipt."
-                    : "Submitting saves the delivery slip and opens options to share via WhatsApp or download the PDF."}
-                </p>
+                )}
               </div>
             </div>
-          </>
+
+            {/* RIGHT COLUMN: VIEWPORT-FITTED LIVE DISPATCH SLIP RAIL (lg+) / INLINE SUMMARY (< lg) */}
+            <div className="min-w-0 lg:h-full lg:min-h-0">
+              <LiveDispatchSlipRail
+                selectedStore={selectedStore}
+                isWalkinSelected={isWalkinSelected}
+                storePendingDue={selectedStorePendingDue}
+                onOpenStorePicker={handleOpenStorePicker}
+                onSelectWalkin={() => {
+                  selectRecipientStore(WALKIN_STORE_ID);
+                  setIsStorePickerOpen(false);
+                }}
+                slipDateIso={slipDateIso}
+                onChangeSlipDateIso={setSlipDateIso}
+                settlementMode={settlementMode}
+                onChangeSettlementMode={setSettlementMode}
+                partialPaidInput={partialPaidInput}
+                onChangePartialPaidInput={setPartialPaidInput}
+                paymentMethod={paymentMethod}
+                onChangePaymentMethod={setPaymentMethod}
+                lastExpressSlip={lastExpressSlip}
+                onDismissLastExpressSlip={() => setLastExpressSlip(null)}
+                onResendWhatsApp={(slip) => void handleSendWhatsApp(slip)}
+                onRedownloadPdf={(slip) => void handleDownloadPdf(slip)}
+                onReprintSlip={(slip) => handlePrintSlip(slip)}
+                lastStoreSlipSummary={lastStoreSlipSummary}
+                onRepeatLastSlip={handleRepeatLastSlip}
+                deliveredLineItems={deliveredLineItems}
+                returnedLineItems={returnedLineItems}
+                grossDeliveredTotal={grossDeliveredTotal}
+                returnDeductionTotal={returnDeductionTotal}
+                netBillTotal={netBillTotal}
+                totalUnitsDelivered={totalUnitsDelivered}
+                totalUnitsReturned={totalUnitsReturned}
+                estimatedProfit={estimatedProfit}
+                overallMargin={overallMargin}
+                isAdmin={isAdmin}
+                isSaving={isSaving}
+                savingIntent={savingIntent}
+                onChangeDeliveryQty={handleDeliveryQtyChange}
+                onClearDeliveryItem={handleClearDeliveryItem}
+                onChangeReturnQty={handleReturnQtyChange}
+                onClearReturnItem={handleClearReturnItem}
+                onResetDraft={resetSlipDraft}
+                onRecordAndDispatch={() => void handleRecordAndDispatch()}
+                onExpressWhatsApp={() => void handleExpressWhatsApp()}
+                onExpressPdf={() => void handleExpressPdf()}
+              />
+            </div>
+
+            {/* MOBILE FLOATING QUICK-DISPATCH BAR (< lg) */}
+            {hasAnyItems && !createdSlipModal && !viewingSlipDetails && !isAddStoreOpen && (
+              <div className="lg:hidden fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] inset-x-3 z-30 animate-in fade-in slide-in-from-bottom-2 duration-150">
+                <div className="bg-[#0F172A] text-white rounded-2xl px-3.5 py-2.5 shadow-xl border border-slate-700/80 flex items-center justify-between gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const reviewEl = document.getElementById("dispatch-review-section");
+                      if (reviewEl) reviewEl.scrollIntoView({ behavior: "smooth", block: "start" });
+                    }}
+                    className="min-w-0 text-left cursor-pointer"
+                  >
+                    <p className="text-[10.5px] font-bold text-slate-300 leading-tight truncate tabular-nums">
+                      {totalUnitsDelivered > 0 ? `${totalUnitsDelivered} del` : ""}
+                      {totalUnitsDelivered > 0 && totalUnitsReturned > 0 ? " · " : ""}
+                      {totalUnitsReturned > 0 ? `↺ ${totalUnitsReturned} ret` : ""}
+                      {selectedStore ? ` · ${isWalkinSelected ? "Walk-in" : formatCafeName(selectedStore.name)}` : " · Pick Store"}
+                    </p>
+                    <p className="text-sm font-black tracking-tight tabular-nums leading-snug">
+                      {netBillTotal < 0
+                        ? `-₹${Math.abs(netBillTotal).toLocaleString("en-IN")}`
+                        : `₹${netBillTotal.toLocaleString("en-IN")}`}
+                    </p>
+                  </button>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const reviewEl = document.getElementById("dispatch-review-section");
+                        if (reviewEl) reviewEl.scrollIntoView({ behavior: "smooth", block: "start" });
+                      }}
+                      className="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold transition cursor-pointer"
+                    >
+                      Review
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => {
+                        if (!selectedStore) {
+                          handleOpenStorePicker();
+                          return;
+                        }
+                        void handleRecordAndDispatch();
+                      }}
+                      className={cn(
+                        "px-3.5 py-2 rounded-xl text-[11.5px] font-extrabold text-white flex items-center gap-1.5 transition active:scale-95 cursor-pointer shadow-xs disabled:opacity-50",
+                        !selectedStore
+                          ? "bg-amber-500 hover:bg-amber-600"
+                          : isNetCreditDraft
+                            ? "bg-amber-600 hover:bg-amber-700"
+                            : "bg-[#2563EB] hover:bg-blue-700"
+                      )}
+                    >
+                      {!selectedStore ? (
+                        <>
+                          <Store size={13} aria-hidden="true" />
+                          <span>Pick Store</span>
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 size={13} aria-hidden="true" />
+                          <span>{isSaving ? "Saving..." : "Dispatch"}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
         ) : (
           /* ======================================================== */
           /* TAB 2: SAVED DELIVERY SLIPS HISTORY (WHERE USER CAN SEE) */
@@ -1988,9 +2570,10 @@ export default function BakerDispatchPage() {
             {/* MOBILE VIEW: Vertical Card Feed */}
             <div className="md:hidden space-y-3">
               {filteredHistory.map((slip) => {
-                const totalPieces = (slip.items || []).reduce((acc: number, it: any) => acc + (Number(it.qty) || 0), 0);
+                const summary = summarizeB2BSlip(slip);
                 const formattedCustomer = formatCafeName(slip.customerName);
-                const isRet = slip.isReturn || slip.totalAmount < 0 || (slip.title || "").includes("RETURN");
+                const isRet = summary.isPureReturn || (slip.totalAmount || 0) < 0;
+                const isMixed = summary.isMixed;
 
                 return (
                   <div
@@ -2016,11 +2599,15 @@ export default function BakerDispatchPage() {
                             <span className={cn("font-mono font-bold", isRet ? "text-amber-700" : "text-blue-600")}>
                               {slip.invoiceNumber}
                             </span>
-                            {isRet && (
+                            {isMixed ? (
+                              <span className="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
+                                ↺ Incl. Return
+                              </span>
+                            ) : isRet ? (
                               <span className="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
                                 Return
                               </span>
-                            )}
+                            ) : null}
                             <span className="text-slate-300">•</span>
                             <span className="text-[#64748B] font-medium">{slip.date}</span>
                           </div>
@@ -2029,6 +2616,14 @@ export default function BakerDispatchPage() {
 
                       {/* Top Action Icons */}
                       <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handlePrintSlip(slip)}
+                          className="p-1.5 rounded-lg border border-slate-200/60 text-slate-600 hover:text-[#0F172A] hover:bg-slate-100 transition cursor-pointer"
+                          title="Print Slip"
+                        >
+                          <Printer size={14} />
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleDownloadPdf(slip)}
@@ -2062,36 +2657,49 @@ export default function BakerDispatchPage() {
                     {/* Delivered / Returned Items Summary Bar */}
                     <div className="text-xs bg-slate-50/80 p-2 rounded-xl border border-slate-100 text-[#0F172A] flex items-center justify-between gap-2">
                       <span className="font-medium text-slate-600 text-[11px] truncate">
-                        {(slip.items || []).slice(0, 3).map((it: any) => `${it.qty}x ${capitalizeWords(it.name)}`).join(", ")}
-                        {(slip.items || []).length > 3 ? ` +${(slip.items || []).length - 3} more` : ""}
+                        {summary.allItems.slice(0, 3).map((it) => `${it.isReturn ? "↺ " : ""}${it.qty}x ${capitalizeWords(it.name)}`).join(", ")}
+                        {summary.allItems.length > 3 ? ` +${summary.allItems.length - 3} more` : ""}
                       </span>
-                      <span className={cn(
-                        "px-1.5 py-0.5 rounded-md font-extrabold text-[10px] shrink-0 border",
-                        isRet
-                          ? "bg-amber-50 text-amber-800 border-amber-200/60"
-                          : "bg-blue-50 text-blue-700 border-blue-200/60"
-                      )}>
-                        {totalPieces} {isRet ? "returned pcs" : "pcs"}
-                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {summary.deliveredQty > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-md font-extrabold text-[10px] border bg-blue-50 text-blue-700 border-blue-200/60">
+                            {summary.deliveredQty} pcs
+                          </span>
+                        )}
+                        {summary.returnedQty > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-md font-extrabold text-[10px] border bg-amber-50 text-amber-800 border-amber-200/60">
+                            ↺ {summary.returnedQty} ret
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {/* 3-Stat Financial Grid */}
                     <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200/60 text-center">
                       <div className="min-w-0">
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block truncate">
-                          {isRet ? "Deduction" : "Total Bill"}
+                          {isRet ? "Net Credit" : isMixed ? "Net Bill" : "Total Bill"}
                         </span>
                         <span className={cn(
-                          "text-xs font-black mt-0.5 block truncate",
+                          "text-xs font-black mt-0.5 block truncate tabular-nums",
                           isRet ? "text-amber-700" : "text-[#0F172A]"
                         )}>
-                          {isRet ? `-₹${Math.abs(slip.totalAmount || 0).toLocaleString("en-IN")}` : `₹${(slip.totalAmount || 0).toLocaleString("en-IN")}`}
+                          {(slip.totalAmount || 0) < 0 ? `-₹${Math.abs(slip.totalAmount || 0).toLocaleString("en-IN")}` : `₹${(slip.totalAmount || 0).toLocaleString("en-IN")}`}
                         </span>
                       </div>
                       <div className="min-w-0 border-l border-slate-200">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block truncate">Total Qty</span>
-                        <span className="text-xs font-semibold text-slate-700 mt-0.5 block truncate">
-                          {totalPieces} {isRet ? "returned" : "units"}
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block truncate">
+                          {isMixed ? "Returns" : "Total Qty"}
+                        </span>
+                        <span className={cn(
+                          "text-xs font-semibold mt-0.5 block truncate",
+                          isMixed ? "text-amber-700 font-bold" : "text-slate-700"
+                        )}>
+                          {isMixed
+                            ? `-₹${summary.returnDeduction.toLocaleString("en-IN")}`
+                            : summary.deliveredQty > 0
+                              ? `${summary.deliveredQty} units`
+                              : `${summary.returnedQty} returned`}
                         </span>
                       </div>
                       <div className="min-w-0 border-l border-slate-200">
@@ -2116,7 +2724,7 @@ export default function BakerDispatchPage() {
                         </span>
                       ) : slip.status === "paid" ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          ✓ Settled (Paid)
+                          ✓ {summary.isZeroReplacement ? "Replacement Settled" : "Settled (Paid)"}
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">
@@ -2154,8 +2762,9 @@ export default function BakerDispatchPage() {
                     </thead>
                     <tbody className="divide-y divide-[#F1F5F9] text-xs font-semibold text-[#0F172A]">
                       {filteredHistory.map((slip) => {
-                        const totalPieces = (slip.items || []).reduce((acc: number, it: any) => acc + (Number(it.qty) || 0), 0);
-                        const isRet = slip.isReturn || slip.totalAmount < 0 || (slip.title || "").includes("RETURN");
+                        const summary = summarizeB2BSlip(slip);
+                        const isRet = summary.isPureReturn || (slip.totalAmount || 0) < 0;
+                        const isMixed = summary.isMixed;
 
                         return (
                           <tr key={slip.id} className="hover:bg-slate-50/80 transition-colors">
@@ -2164,11 +2773,15 @@ export default function BakerDispatchPage() {
                                 <span className={isRet ? "text-amber-700" : "text-blue-600"}>
                                   {slip.invoiceNumber}
                                 </span>
-                                {isRet && (
+                                {isMixed ? (
+                                  <span className="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
+                                    ↺ Incl. Return
+                                  </span>
+                                ) : isRet ? (
                                   <span className="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
                                     Return
                                   </span>
-                                )}
+                                ) : null}
                               </div>
                             </td>
                             <td className="py-3.5 px-4 text-slate-600 whitespace-nowrap">
@@ -2185,21 +2798,35 @@ export default function BakerDispatchPage() {
                               </div>
                             </td>
                             <td className="py-3.5 px-4 text-slate-600 whitespace-nowrap">
-                              <span className="font-bold text-[#0F172A]">
-                                {totalPieces} {isRet ? "returned pcs" : "pcs"}
-                              </span>
+                              {summary.deliveredQty > 0 && (
+                                <span className="font-bold text-[#0F172A]">
+                                  {summary.deliveredQty} pcs
+                                </span>
+                              )}
+                              {summary.returnedQty > 0 && (
+                                <span className={cn("font-bold text-amber-700", summary.deliveredQty > 0 && "ml-1.5")}>
+                                  {summary.deliveredQty > 0 ? "· " : ""}↺ {summary.returnedQty} ret
+                                </span>
+                              )}
                               <span className="text-slate-400 text-[11px] ml-1.5">
-                                ({(slip.items || []).slice(0, 2).map((it: any) => `${it.qty}x ${capitalizeWords(it.name)}`).join(", ")}
-                                {(slip.items || []).length > 2 ? "..." : ""})
+                                ({summary.allItems.slice(0, 2).map((it) => `${it.isReturn ? "↺ " : ""}${it.qty}x ${capitalizeWords(it.name)}`).join(", ")}
+                                {summary.allItems.length > 2 ? "..." : ""})
                               </span>
                             </td>
                             <td className="py-3.5 px-4 whitespace-nowrap">
-                              <span className={cn(
-                                "text-sm font-black whitespace-nowrap",
-                                isRet ? "text-amber-700" : "text-[#0F172A]"
-                              )}>
-                                {isRet ? `-₹${Math.abs(slip.totalAmount || 0).toLocaleString("en-IN")}` : `₹${(slip.totalAmount || 0).toLocaleString("en-IN")}`}
-                              </span>
+                              <div className="flex flex-col">
+                                <span className={cn(
+                                  "text-sm font-black whitespace-nowrap tabular-nums",
+                                  isRet ? "text-amber-700" : "text-[#0F172A]"
+                                )}>
+                                  {(slip.totalAmount || 0) < 0 ? `-₹${Math.abs(slip.totalAmount || 0).toLocaleString("en-IN")}` : `₹${(slip.totalAmount || 0).toLocaleString("en-IN")}`}
+                                </span>
+                                {isMixed && (
+                                  <span className="text-[10px] font-bold text-amber-700">
+                                    Gross ₹{summary.grossDelivered.toLocaleString("en-IN")} · Ret -₹{summary.returnDeduction.toLocaleString("en-IN")}
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="py-3.5 px-4 whitespace-nowrap">
                               {isRet ? (
@@ -2208,7 +2835,7 @@ export default function BakerDispatchPage() {
                                 </span>
                               ) : slip.status === "paid" ? (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
-                                  ✓ Settled
+                                  ✓ {summary.isZeroReplacement ? "Replacement" : "Settled"}
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
@@ -2218,6 +2845,14 @@ export default function BakerDispatchPage() {
                             </td>
                             <td className="py-3.5 px-4 text-right whitespace-nowrap">
                               <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handlePrintSlip(slip)}
+                                  className="p-1.5 rounded-lg text-slate-600 hover:text-[#0F172A] hover:bg-slate-100 transition cursor-pointer"
+                                  title="Print Slip"
+                                >
+                                  <Printer size={14} />
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => handleDownloadPdf(slip)}
@@ -2277,7 +2912,9 @@ export default function BakerDispatchPage() {
       {/* INSTANT SLIP CREATED MODAL (ANSWERS "WHERE CAN I SEE")*/}
       {/* ==================================================== */}
       {isMounted && createdSlipModal && createPortal((() => {
-        const isRet = createdSlipModal.isReturn || createdSlipModal.totalAmount < 0 || (createdSlipModal.title || "").includes("RETURN");
+        const summary = summarizeB2BSlip(createdSlipModal);
+        const isRet = summary.isPureReturn || (createdSlipModal.totalAmount || 0) < 0;
+        const isMixed = summary.isMixed;
         const absTotal = Math.abs(createdSlipModal.totalAmount || 0);
 
         return (
@@ -2313,37 +2950,127 @@ export default function BakerDispatchPage() {
                     {isRet ? <RotateCcw size={24} /> : <CheckCircle2 size={24} />}
                   </div>
                   <h3 className="font-black text-lg text-[#0F172A]">
-                    {isRet ? "Return Slip Recorded! 🔄" : "Delivery Slip Recorded! 📦"}
+                    {isMixed
+                      ? "Delivery & Return Slip Recorded! 📦🔄"
+                      : isRet
+                        ? "Return Slip Recorded! 🔄"
+                        : "Delivery Slip Recorded! 📦"}
                   </h3>
                   <p className="text-xs text-[#64748B]">
-                    {isRet ? "Return Slip " : "Slip "}
+                    {isRet && !isMixed ? "Return Slip " : "Slip "}
                     <strong className={cn("font-mono", isRet ? "text-amber-700" : "text-blue-600")}>
                       {createdSlipModal.invoiceNumber}
                     </strong>{" "}
-                    saved for <strong className="text-[#0F172A]">{createdSlipModal.customerName}</strong>.
+                    saved for <strong className="text-[#0F172A]">{formatCafeName(createdSlipModal.customerName)}</strong>.
                   </p>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-2 text-xs">
+                {/* Itemized Delivered & Returned List */}
+                {summary.allItems.length > 0 && (
+                  <div className="rounded-2xl border border-slate-200 overflow-hidden bg-white">
+                    <div className="px-3 py-1.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                      <span>Items ({summary.deliveredQty + summary.returnedQty} pcs)</span>
+                      <span>Amount</span>
+                    </div>
+                    <div className="divide-y divide-slate-100 max-h-44 overflow-y-auto overscroll-contain scrollbar-thin scrollbar-thumb-slate-200">
+                      {summary.allItems.map((it, idx) => (
+                        <div
+                          key={`${it.productId || it.name}-${idx}`}
+                          className={cn(
+                            "px-3 py-2 flex items-center justify-between gap-2 text-xs",
+                            it.isReturn && "bg-amber-50/40"
+                          )}
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span
+                              className={cn(
+                                "font-bold truncate",
+                                it.isReturn ? "text-amber-900" : "text-[#0F172A]"
+                              )}
+                            >
+                              {it.qty}× {capitalizeWords(it.name)}
+                            </span>
+                            <span className="text-[10.5px] text-slate-400 tabular-nums shrink-0">
+                              @ ₹{it.rate}
+                            </span>
+                            {it.isReturn && (
+                              <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-amber-100 text-amber-800 border border-amber-200 shrink-0">
+                                Return
+                              </span>
+                            )}
+                          </div>
+                          <span
+                            className={cn(
+                              "font-extrabold tabular-nums shrink-0",
+                              it.isReturn ? "text-amber-700" : "text-[#0F172A]"
+                            )}
+                          >
+                            {it.isReturn ? "-" : ""}₹{Math.abs(it.amount || it.qty * it.rate || 0).toLocaleString("en-IN")}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 space-y-1.5 text-xs">
                   <div className="flex justify-between text-slate-600">
                     <span>Date:</span>
                     <span className="font-semibold text-slate-800">{createdSlipModal.date}</span>
                   </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>{isRet ? "Credit Deducted:" : "Billed Amount:"}</span>
+                  {isMixed && (
+                    <>
+                      <div className="flex justify-between text-slate-600">
+                        <span>Gross Delivered ({summary.deliveredQty} pcs):</span>
+                        <span className="font-bold text-slate-800 tabular-nums">₹{summary.grossDelivered.toLocaleString("en-IN")}</span>
+                      </div>
+                      <div className="flex justify-between text-amber-700">
+                        <span>Less Returns ({summary.returnedQty} pcs):</span>
+                        <span className="font-bold tabular-nums">-₹{summary.returnDeduction.toLocaleString("en-IN")}</span>
+                      </div>
+                    </>
+                  )}
+                  <div className="flex justify-between text-slate-600 pt-1.5 border-t border-slate-200/70">
+                    <span>{isRet ? "Net Credit Deducted:" : isMixed ? "Net Payable:" : "Billed Amount:"}</span>
                     <span className={cn(
-                      "font-black text-sm",
+                      "font-black text-sm tabular-nums",
                       isRet ? "text-amber-700" : "text-[#0F172A]"
                     )}>
-                      {isRet ? `-₹${absTotal.toLocaleString("en-IN")}` : `₹${absTotal.toLocaleString("en-IN")}`}
+                      {(createdSlipModal.totalAmount || 0) < 0 ? `-₹${absTotal.toLocaleString("en-IN")}` : `₹${absTotal.toLocaleString("en-IN")}`}
                     </span>
                   </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>Items:</span>
-                    <span className="font-semibold text-slate-800">
-                      {createdSlipModal.items?.length || 0} product types {isRet ? "(returned)" : ""}
-                    </span>
-                  </div>
+
+                  {!isRet && summary.netTotal > 0 && (() => {
+                    const paidAmt = Math.max(0, Number(createdSlipModal.paidAmount ?? 0));
+                    const balDue = Math.max(0, Number(createdSlipModal.balanceDue ?? 0));
+                    if (paidAmt > 0 && balDue > 0) {
+                      return (
+                        <div className="pt-1.5 border-t border-slate-200/60 flex items-center justify-between text-[11px]">
+                          <span className="font-semibold text-emerald-700 tabular-nums">
+                            Paid: ₹{paidAmt.toLocaleString("en-IN")} ({createdSlipModal.paymentMode})
+                          </span>
+                          <span className="font-bold text-rose-700 tabular-nums">
+                            Due: ₹{balDue.toLocaleString("en-IN")}
+                          </span>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="pt-1.5 border-t border-slate-200/60 flex items-center justify-between text-[11px]">
+                        <span className="text-slate-500">Payment:</span>
+                        <span
+                          className={cn(
+                            "font-bold",
+                            createdSlipModal.status === "paid" ? "text-emerald-700" : "text-rose-700"
+                          )}
+                        >
+                          {createdSlipModal.status === "paid"
+                            ? `✓ Paid (${createdSlipModal.paymentMode || "Settled"})`
+                            : "Credit Due (Pending)"}
+                        </span>
+                      </div>
+                    );
+                  })()}
 
                   {isRet && (
                     <div className="mt-2 pt-2 border-t border-slate-200/60 text-[11px] text-amber-800 font-semibold flex items-center gap-1.5">
@@ -2354,32 +3081,64 @@ export default function BakerDispatchPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleSendWhatsApp(createdSlipModal);
-                      setCreatedSlipModal(null);
-                    }}
-                    className="w-full py-2.5 rounded-xl text-xs font-extrabold bg-[#16A34A] hover:bg-[#15803D] text-white flex items-center justify-center gap-2 cursor-pointer shadow-xs"
-                  >
-                    <Send size={14} />
-                    <span>{isRet ? "Share Return Slip on WhatsApp" : "Share Slip on WhatsApp Now"}</span>
-                  </button>
+                  {/* Compact Thermal Roll & Sheet Size Dropdown (remembers last used per device) + Print Button */}
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 min-w-0">
+                      <select
+                        value={printPaperSize}
+                        onChange={(e) => handleSelectPaperSize(e.target.value as PrintPaperSize)}
+                        aria-label="Select print paper or thermal roll size"
+                        className="w-full h-10 pl-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100/80 text-xs font-bold text-[#0F172A] focus:outline-none cursor-pointer transition-colors"
+                      >
+                        {(["Sheet Printers", "80mm Thermal Rolls", "57mm Thermal Rolls"] as PrintPaperGroup[]).map((group) => (
+                          <optgroup key={group} label={group}>
+                            {PRINT_PAPER_SIZES.filter((p) => p.group === group).map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.label}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handlePrintSlip(createdSlipModal)}
+                      className="h-10 px-4 rounded-xl text-xs font-extrabold bg-[#0F172A] hover:bg-slate-800 text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors shrink-0 whitespace-nowrap"
+                    >
+                      <Printer size={14} />
+                      <span>Print</span>
+                    </button>
+                  </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleDownloadPdf(createdSlipModal);
-                      setCreatedSlipModal(null);
-                    }}
-                    className={cn(
-                      "w-full py-2.5 rounded-xl text-xs font-extrabold text-white flex items-center justify-center gap-2 cursor-pointer shadow-xs",
-                      isRet ? "bg-amber-600 hover:bg-amber-700" : "bg-blue-600 hover:bg-blue-700"
-                    )}
-                  >
-                    <Download size={14} />
-                    <span>{isRet ? "Download Return Credit PDF" : "Download Printable PDF"}</span>
-                  </button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleSendWhatsApp(createdSlipModal);
+                        setCreatedSlipModal(null);
+                      }}
+                      className="py-2.5 rounded-xl text-xs font-extrabold bg-[#16A34A] hover:bg-[#15803D] text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <Send size={13.5} />
+                      <span>WhatsApp</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleDownloadPdf(createdSlipModal);
+                        setCreatedSlipModal(null);
+                      }}
+                      className={cn(
+                        "py-2.5 rounded-xl text-xs font-extrabold text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-xs",
+                        isRet ? "bg-amber-600 hover:bg-amber-700" : "bg-blue-600 hover:bg-blue-700"
+                      )}
+                    >
+                      <Download size={13.5} />
+                      <span>Save PDF</span>
+                    </button>
+                  </div>
 
                   <button
                     type="button"
@@ -2387,9 +3146,9 @@ export default function BakerDispatchPage() {
                       setCreatedSlipModal(null);
                       setActiveTab("history");
                     }}
-                    className="w-full py-2.5 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition cursor-pointer flex items-center justify-center gap-1.5"
+                    className="w-full py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition cursor-pointer flex items-center justify-center gap-1.5"
                   >
-                    <History size={14} />
+                    <History size={13.5} />
                     <span>View All Saved Slips History</span>
                   </button>
                 </div>
@@ -2411,7 +3170,9 @@ export default function BakerDispatchPage() {
       {/* VIEW SLIP DETAILS MODAL                              */}
       {/* ==================================================== */}
       {isMounted && viewingSlipDetails && createPortal((() => {
-        const isRet = viewingSlipDetails.isReturn || viewingSlipDetails.totalAmount < 0 || (viewingSlipDetails.title || "").includes("RETURN");
+        const summary = summarizeB2BSlip(viewingSlipDetails);
+        const isRet = summary.isPureReturn || (viewingSlipDetails.totalAmount || 0) < 0;
+        const isMixed = summary.isMixed;
         const absTotal = Math.abs(viewingSlipDetails.totalAmount || 0);
 
         return (
@@ -2430,11 +3191,11 @@ export default function BakerDispatchPage() {
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                        {isRet ? "Return & Credit Slip" : "Delivery Slip Details"}
+                        {isMixed ? "Delivery & Return Slip" : isRet ? "Return & Credit Slip" : "Delivery Slip Details"}
                       </span>
-                      {isRet && (
+                      {(isRet || isMixed) && (
                         <span className="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
-                          Return Note
+                          {isMixed ? "Incl. Returns" : "Return Note"}
                         </span>
                       )}
                     </div>
@@ -2454,50 +3215,100 @@ export default function BakerDispatchPage() {
                 </div>
 
                 <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 space-y-1 text-xs">
-                  <p><strong className="text-slate-700">{isRet ? "Client / Café:" : "Delivered To:"}</strong> {viewingSlipDetails.customerName}</p>
+                  <p><strong className="text-slate-700">{isRet && !isMixed ? "Client / Café:" : "Delivered To:"}</strong> {viewingSlipDetails.customerName}</p>
                   <p><strong className="text-slate-700">Date:</strong> {viewingSlipDetails.date}</p>
                   <p><strong className="text-slate-700">Phone:</strong> {viewingSlipDetails.customerPhone || "N/A"}</p>
                   <p><strong className="text-slate-700">Status:</strong> {isRet ? "Deducted from Outstanding Balance" : viewingSlipDetails.status === "paid" ? "Settled (Paid)" : "Pending Dues"}</p>
                 </div>
 
-                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 max-h-48 overflow-y-auto">
-                  {(viewingSlipDetails.items || []).map((it: any, idx: number) => (
-                    <div key={idx} className="p-2.5 flex items-center justify-between text-xs">
-                      <span>{it.qty}x {capitalizeWords(it.name)}</span>
-                      <span className={cn("font-bold", isRet ? "text-amber-700" : "text-[#0F172A]")}>
-                        {isRet ? "-" : ""}₹{Math.abs((it.amount || it.qty * it.rate) || 0).toLocaleString("en-IN")}
+                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 max-h-56 overflow-y-auto">
+                  {summary.allItems.map((it, idx) => (
+                    <div key={idx} className={cn("p-2.5 flex items-center justify-between text-xs", it.isReturn && "bg-amber-50/50")}>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className={cn("font-semibold truncate", it.isReturn ? "text-amber-900" : "text-[#0F172A]")}>
+                          {it.qty}x {capitalizeWords(it.name)}
+                        </span>
+                        {it.isReturn && (
+                          <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-amber-100 text-amber-800 border border-amber-200 shrink-0">
+                            Returned
+                          </span>
+                        )}
+                      </div>
+                      <span className={cn("font-bold tabular-nums shrink-0", it.isReturn ? "text-amber-700" : "text-[#0F172A]")}>
+                        {it.isReturn ? "-" : ""}₹{Math.abs(it.amount || it.qty * it.rate || 0).toLocaleString("en-IN")}
                       </span>
                     </div>
                   ))}
                 </div>
 
+                {isMixed && (
+                  <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/70 space-y-1 text-xs">
+                    <div className="flex justify-between text-slate-600">
+                      <span>Gross Delivered</span>
+                      <span className="font-bold text-slate-800 tabular-nums">₹{summary.grossDelivered.toLocaleString("en-IN")}</span>
+                    </div>
+                    <div className="flex justify-between text-amber-700">
+                      <span>Less Returns</span>
+                      <span className="font-bold tabular-nums">-₹{summary.returnDeduction.toLocaleString("en-IN")}</span>
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex justify-between items-center text-sm font-black pt-1">
-                  <span>{isRet ? "Total Deducted Amount:" : "Total Amount:"}</span>
-                  <span className={cn("text-base", isRet ? "text-amber-700" : "text-blue-600")}>
-                    {isRet ? `-₹${absTotal.toLocaleString("en-IN")}` : `₹${absTotal.toLocaleString("en-IN")}`}
+                  <span>{isRet ? "Net Credit Deducted:" : isMixed ? "Net Payable Amount:" : "Total Amount:"}</span>
+                  <span className={cn("text-base tabular-nums", isRet ? "text-amber-700" : "text-blue-600")}>
+                    {(viewingSlipDetails.totalAmount || 0) < 0 ? `-₹${absTotal.toLocaleString("en-IN")}` : `₹${absTotal.toLocaleString("en-IN")}`}
                   </span>
                 </div>
 
-                <div className="flex gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => handleDownloadPdf(viewingSlipDetails)}
-                    className={cn(
-                      "flex-1 py-2.5 rounded-xl text-xs font-extrabold text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-xs",
-                      isRet ? "bg-amber-600 hover:bg-amber-700" : "bg-blue-600 hover:bg-blue-700"
-                    )}
-                  >
-                    <Download size={14} />
-                    <span>{isRet ? "Download Return PDF" : "Download PDF"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSendWhatsApp(viewingSlipDetails)}
-                    className="flex-1 py-2.5 rounded-xl text-xs font-extrabold bg-[#16A34A] hover:bg-[#15803D] text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
-                  >
-                    <Send size={14} />
-                    <span>WhatsApp</span>
-                  </button>
+                <div className="space-y-2 pt-2">
+                  <div>
+                    <select
+                      value={printPaperSize}
+                      onChange={(e) => handleSelectPaperSize(e.target.value as PrintPaperSize)}
+                      aria-label="Select print paper or thermal roll size"
+                      className="w-full h-9 pl-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100/80 text-xs font-bold text-[#0F172A] focus:outline-none cursor-pointer transition-colors"
+                    >
+                      {(["Sheet Printers", "80mm Thermal Rolls", "57mm Thermal Rolls"] as PrintPaperGroup[]).map((group) => (
+                        <optgroup key={group} label={group}>
+                          {PRINT_PAPER_SIZES.filter((p) => p.group === group).map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handlePrintSlip(viewingSlipDetails)}
+                      className="py-2.5 rounded-xl text-xs font-extrabold bg-[#0F172A] hover:bg-slate-800 text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <Printer size={13.5} />
+                      <span>Print</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadPdf(viewingSlipDetails)}
+                      className={cn(
+                        "py-2.5 rounded-xl text-xs font-extrabold text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-xs",
+                        isRet ? "bg-amber-600 hover:bg-amber-700" : "bg-blue-600 hover:bg-blue-700"
+                      )}
+                    >
+                      <Download size={13.5} />
+                      <span>PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSendWhatsApp(viewingSlipDetails)}
+                      className="py-2.5 rounded-xl text-xs font-extrabold bg-[#16A34A] hover:bg-[#15803D] text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <Send size={13.5} />
+                      <span>WhatsApp</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -2583,7 +3394,7 @@ export default function BakerDispatchPage() {
                   <label className="text-xs font-bold text-[#0F172A] block mb-1">Delivery Address</label>
                   <input
                     type="text"
-                    placeholder="Navalur OMR, Chennai"
+                    placeholder="Shop address, area, city"
                     value={newStoreAddress}
                     onChange={(e) => setNewStoreAddress(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -2610,6 +3421,17 @@ export default function BakerDispatchPage() {
           </div>
         </div>
       ), document.body)}
+
+      <WhatsAppSlipModal
+        open={waModalState.open}
+        onClose={() => setWaModalState((prev) => ({ ...prev, open: false }))}
+        title={waModalState.title}
+        recipientName={waModalState.recipientName}
+        initialPhone={waModalState.phone}
+        initialMessage={waModalState.message}
+        defaultCountryCode={resolveStoreWhatsAppConfig(business).default_country_code}
+        reasonHint={waModalState.reasonHint}
+      />
     </div>
   );
 }

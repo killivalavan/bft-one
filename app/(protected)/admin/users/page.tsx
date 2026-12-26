@@ -227,13 +227,18 @@ export default function UsersAndRolesPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (data?.code === "SUBSCRIPTION_SEAT_LIMIT_REACHED") {
+          return { seatLimitReached: true, error: data?.error as string | undefined };
+        }
         toast({ title: "Failed to create user", description: data?.error || "Unknown error", variant: "error" });
-        return;
+        return { ok: false };
       }
       await load();
       toast({ title: sendInvite ? "Invitation sent" : "User created", variant: "success" });
+      return { ok: true };
     } catch (e: any) {
       toast({ title: "Failed to create user", description: e?.message, variant: "error" });
+      return { ok: false };
     }
   }
 

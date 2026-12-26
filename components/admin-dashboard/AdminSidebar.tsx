@@ -112,6 +112,11 @@ export function AdminSidebar({
   const isPosInventoryOn = isModuleEnabled ? isModuleEnabled("pos_inventory_enabled") : false;
   const isBillingEnabled = isModuleEnabled ? isModuleEnabled("billing") : true;
   const isTimesheetEnabled = isModuleEnabled ? isModuleEnabled("timesheet") : false;
+  const isFreePlan = (business?.plan_type || "").toLowerCase() === "free";
+  const isPaymentAnalyticsEnabled =
+    business?.enabled_modules?.payment_analytics !== undefined
+      ? Boolean(business.enabled_modules.payment_analytics)
+      : !isFreePlan;
   const { unreadCount } = useUnreadNotificationsCount();
   const { data: b2bInvData } = useChannelInventory(
     isB2BInventoryOn ? business?.id : undefined,
@@ -297,6 +302,29 @@ export function AdminSidebar({
     cachedIsAdmin
   );
 
+  // Check whether any non-admin staff accounts exist for this store so admins
+  // don't see an empty "Log Timesheet" item before adding staff (or on Free plan with 0 seats).
+  const [hasStaffMembers, setHasStaffMembers] = useState(false);
+  React.useEffect(() => {
+    if (!isAdmin || !isTimesheetEnabled || !business?.id) {
+      setHasStaffMembers(false);
+      return;
+    }
+    let cancelled = false;
+    supabaseClient
+      .from("profiles")
+      .select("id", { count: "exact", head: true })
+      .eq("business_id", business.id)
+      .eq("is_admin", false)
+      .then(({ count, error }) => {
+        if (cancelled || error) return;
+        setHasStaffMembers((count ?? 0) > 0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, isTimesheetEnabled, business?.id, pathname]);
+
   const userRoleTitle = isAdmin
     ? "Store Admin"
     : flags?.isStockManager
@@ -413,7 +441,7 @@ export function AdminSidebar({
       category: "STAFF",
       colorScheme: "blue",
     },
-    ...(isTimesheetEnabled
+    ...(isTimesheetEnabled && !isAdmin
       ? [
         {
           id: "timesheet",
@@ -478,15 +506,19 @@ export function AdminSidebar({
       category: "FINANCE",
       colorScheme: "cyan",
     },
-    {
-      id: "admin-sales",
-      label: "Payment Analytics",
-      href: "/admin/sales",
-      icon: BarChart3,
-      category: "FINANCE",
-      adminOnly: true,
-      colorScheme: "emerald",
-    },
+    ...(isPaymentAnalyticsEnabled
+      ? [
+        {
+          id: "admin-sales",
+          label: "Payment Analytics",
+          href: "/admin/sales",
+          icon: BarChart3,
+          category: "FINANCE" as const,
+          adminOnly: true,
+          colorScheme: "emerald" as const,
+        },
+      ]
+      : []),
     {
       id: "expenses",
       label: "Expenses",
@@ -504,7 +536,7 @@ export function AdminSidebar({
       adminOnly: true,
       colorScheme: "blue",
     },
-    ...(isTimesheetEnabled
+    ...(isTimesheetEnabled && hasStaffMembers
       ? [
         {
           id: "fill-timesheet",
@@ -621,15 +653,19 @@ export function AdminSidebar({
       category: "FINANCE",
       colorScheme: "emerald",
     },
-    {
-      id: "baker-sales-analytics",
-      label: "Payment Analytics",
-      href: "/admin/sales",
-      icon: BarChart3,
-      category: "FINANCE",
-      adminOnly: true,
-      colorScheme: "emerald",
-    },
+    ...(isPaymentAnalyticsEnabled
+      ? [
+        {
+          id: "baker-sales-analytics",
+          label: "Payment Analytics",
+          href: "/admin/sales",
+          icon: BarChart3,
+          category: "FINANCE" as const,
+          adminOnly: true,
+          colorScheme: "emerald" as const,
+        },
+      ]
+      : []),
     {
       id: "baker-reports",
       label: "Profit & Analytics",
@@ -659,7 +695,7 @@ export function AdminSidebar({
     },
     ...(isTimesheetEnabled
       ? [
-        ...(isServerAdmin
+        ...(isServerAdmin && hasStaffMembers
           ? [
             {
               id: "baker-fill-timesheet",
@@ -672,14 +708,18 @@ export function AdminSidebar({
             },
           ]
           : []),
-        {
-          id: "baker-timesheet",
-          label: "Timesheets",
-          href: "/timesheet",
-          icon: CalendarCheck2,
-          category: "MANAGEMENT" as const,
-          colorScheme: "cyan" as const,
-        },
+        ...(!isAdmin
+          ? [
+            {
+              id: "baker-timesheet",
+              label: "Timesheets",
+              href: "/timesheet",
+              icon: CalendarCheck2,
+              category: "MANAGEMENT" as const,
+              colorScheme: "cyan" as const,
+            },
+          ]
+          : []),
       ]
       : []),
     {

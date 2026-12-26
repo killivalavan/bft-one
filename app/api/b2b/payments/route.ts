@@ -1,8 +1,22 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
 import { computeB2BPaymentAllocations } from "@/lib/utils/bakerUtils";
+import { readPrivateStoreKey } from "@/lib/auth/serverCostSheet";
 
 export const dynamic = "force-dynamic";
+
+function toIsoDateOnly(input: any): string {
+  if (typeof input === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.trim())) {
+    return input.trim();
+  }
+  if (input) {
+    const parsed = new Date(input);
+    if (!isNaN(parsed.getTime())) {
+      return parsed.toISOString().split("T")[0];
+    }
+  }
+  return new Date().toISOString().split("T")[0];
+}
 
 export async function GET(req: Request) {
   try {
@@ -31,18 +45,27 @@ export async function GET(req: Request) {
       .eq("business_id", businessId)
       .order("date", { ascending: false });
 
-    if (!tableError && tableData) {
-      return NextResponse.json({ ok: true, payments: tableData, source: "table" });
+    if (!tableError && tableData && tableData.length > 0) {
+      const b2bPayments = tableData.filter((p: any) => !p.channel || p.channel === "b2b");
+      if (b2bPayments.length > 0) {
+        return NextResponse.json({ ok: true, payments: b2bPayments, source: "table" });
+      }
     }
 
-    // 2. Dual-engine fallback
+    // 2. Dual-engine fallback (business_private_store -> enabled_modules)
     const { data: biz } = await supa
       .from("businesses")
       .select("enabled_modules")
       .eq("id", businessId)
       .maybeSingle();
 
-    const payments = biz?.enabled_modules?._b2b_data?.payments || [];
+    const privateData = await readPrivateStoreKey<any>(
+      supa,
+      businessId,
+      "_b2b_data",
+      biz?.enabled_modules?._b2b_data
+    );
+    const payments = Array.isArray(privateData?.payments) ? privateData.payments : [];
     return NextResponse.json({ ok: true, payments, source: "modules_fallback" });
   } catch (err: any) {
     console.error("GET /api/b2b/payments error:", err);
@@ -107,7 +130,7 @@ export async function POST(req: Request) {
     const paymentPayload = {
       id,
       business_id: businessId,
-      date: body.date || new Date().toISOString().split("T")[0],
+      date: toIsoDateOnly(body.date),
       client_id: body.clientId || body.client_id || "",
       client_name: clientName,
       amount,
@@ -178,30 +201,77 @@ export async function POST(req: Request) {
       });
     }
 
-    // 2. Legacy modules fallback (only if relational b2b_payments table is unavailable)
+    // 2. Legacy fallback (business_private_store -> enabled_modules)
     const { data: biz } = await supa
       .from("businesses")
       .select("enabled_modules")
       .eq("id", businessId)
       .maybeSingle();
 
-    const b2bData = biz?.enabled_modules?._b2b_data || {};
+    const b2bData =
+      (await readPrivateStoreKey<any>(
+        supa,
+        businessId,
+        "_b2b_data",
+        biz?.enabled_modules?._b2b_data
+      )) || {};
     const existingPayments: any[] = Array.isArray(b2bData.payments) ? b2bData.payments : [];
     const updatedPayments = [paymentPayload, ...existingPayments];
-
-    const nextModules = {
-      ...(biz?.enabled_modules || {}),
-      _b2b_data: {
-        ...b2bData,
-        payments: updatedPayments,
-        lastUpdated: new Date().toISOString(),
-      },
+    const existingInvoices: any[] = Array.isArray(b2bData.invoices) ? b2bData.invoices : [];
+    const fallbackAllocations = computeB2BPaymentAllocations({
+      slips: existingInvoices.filter((s: any) => String(s?.status || "").toLowerCase() !== "paid"),
+      amount,
+      clientName,
+      referenceNo,
+    });
+    const allocById = new Map(fallbackAllocations.map((a) => [a.id, a.amount]));
+    const updatedFallbackInvoices = existingInvoices.map((inv: any) => {
+      const applied = allocById.get(inv.id);
+      if (!applied) return inv;
+      const absTotal = Math.abs(Number(inv.total_amount ?? inv.totalAmount ?? 0));
+      const nextPaid = Math.max(0, Number(inv.paid_amount ?? inv.paidAmount ?? 0)) + applied;
+      const isNeg = Number(inv.total_amount ?? inv.totalAmount ?? 0) < 0;
+      const nextDue = isNeg
+        ? (nextPaid >= absTotal ? 0 : -(absTotal - nextPaid))
+        : Math.max(0, absTotal - nextPaid);
+      const nextStatus = Math.abs(nextDue) <= 0 ? "paid" : (isNeg ? "unpaid" : "pending");
+      return {
+        ...inv,
+        paid_amount: nextPaid,
+        paidAmount: nextPaid,
+        balance_due: nextDue,
+        balanceDue: nextDue,
+        status: nextStatus,
+      };
+    });
+    const nextB2BData = {
+      ...b2bData,
+      invoices: updatedFallbackInvoices,
+      payments: updatedPayments,
+      lastUpdated: new Date().toISOString(),
     };
 
-    await supa
-      .from("businesses")
-      .update({ enabled_modules: nextModules })
-      .eq("id", businessId);
+    const { error: privateErr } = await supa.from("business_private_store").upsert(
+      {
+        business_id: businessId,
+        key: "_b2b_data",
+        data: nextB2BData,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "business_id,key" }
+    );
+
+    if (privateErr) {
+      await supa
+        .from("businesses")
+        .update({
+          enabled_modules: {
+            ...(biz?.enabled_modules || {}),
+            _b2b_data: nextB2BData,
+          },
+        })
+        .eq("id", businessId);
+    }
 
     return NextResponse.json({
       ok: true,

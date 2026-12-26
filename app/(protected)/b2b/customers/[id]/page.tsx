@@ -25,6 +25,7 @@ import {
   B2B_CUSTOMERS_UPDATED_EVENT,
 } from "@/lib/services/b2bClients";
 import { useB2BWorkspace } from "@/lib/hooks/useB2BData";
+import { summarizeB2BSlip } from "@/lib/utils/b2bSlipWhatsapp";
 import {
   Building2,
   Phone,
@@ -220,31 +221,27 @@ export default function ClientLedgerDedicatedPage() {
     const sorted = [...filteredClientSlips].sort((a, b) => getSlipDate(a).getTime() - getSlipDate(b).getTime());
 
     sorted.forEach((slip) => {
-      const isRet = Boolean(slip.isReturn || (slip.invoiceNumber || slip.slip_number || "").startsWith("RET-") || (Number(slip.totalAmount ?? slip.total_amount ?? 0) < 0));
-      const items = slip.items && slip.items.length > 0 ? slip.items : null;
+      const summary = summarizeB2BSlip(slip);
       const slipNum = slip.invoiceNumber || slip.slip_number || "SLIP";
       const stName = slip.customerName || slip.client_name || client?.name || "Partner Store";
 
-      if (items) {
-        items.forEach((it: any) => {
-          const qty = Number(it.qty) || 0;
-          const rate = Number(it.rate) || 0;
-          const amount = isRet ? -Math.abs(it.amount || qty * rate) : Math.abs(it.amount || qty * rate);
-
+      if (summary.allItems.length > 0) {
+        summary.allItems.forEach((it) => {
           list.push({
             date: slip.date || format(getSlipDate(slip), "MMM dd, yyyy"),
             slipNumber: slipNum,
-            isReturn: isRet,
+            isReturn: it.isReturn,
             storeName: stName,
             productName: capitalizeWords(it.name || "Assorted Bakery"),
-            qty,
+            qty: it.qty,
             unit: it.unit || "pcs",
-            rate,
-            amount,
-            notes: isRet ? "Returned Stock" : "Delivered",
+            rate: it.rate,
+            amount: it.amount,
+            notes: it.isReturn ? "Returned Stock" : "Delivered",
           });
         });
       } else {
+        const isRet = summary.isPureReturn;
         const amt = Number(slip.totalAmount ?? slip.total_amount ?? 0);
         list.push({
           date: slip.date || format(getSlipDate(slip), "MMM dd, yyyy"),
@@ -278,12 +275,12 @@ export default function ClientLedgerDedicatedPage() {
   }, [filteredClientSlips]);
 
   const periodDeliveryValue = useMemo(() => {
-    return periodDeliverySlips.reduce((acc, s) => acc + Math.abs(Number(s.totalAmount ?? s.total_amount ?? 0)), 0);
-  }, [periodDeliverySlips]);
+    return filteredClientSlips.reduce((acc, s) => acc + summarizeB2BSlip(s).grossDelivered, 0);
+  }, [filteredClientSlips]);
 
   const periodReturnValue = useMemo(() => {
-    return periodReturnSlips.reduce((acc, s) => acc + Math.abs(Number(s.totalAmount ?? s.total_amount ?? 0)), 0);
-  }, [periodReturnSlips]);
+    return filteredClientSlips.reduce((acc, s) => acc + summarizeB2BSlip(s).returnDeduction, 0);
+  }, [filteredClientSlips]);
 
   const periodBilled = periodDeliveryValue - periodReturnValue;
 
@@ -291,6 +288,7 @@ export default function ClientLedgerDedicatedPage() {
     const rawDeliveryDues = periodDeliverySlips
       .filter((s) => {
         const status = String(s.status || "").toLowerCase();
+        if (status === "paid") return false;
         const due = Number(s.balanceDue ?? s.balance_due ?? (Number(s.totalAmount || s.total_amount || 0) - Number(s.paidAmount || s.paid_amount || 0)));
         return (status === "unpaid" || status === "pending") || due > 0;
       })

@@ -52,43 +52,43 @@ const VARIANT_CONFIG: Record<
 > = {
   success: {
     icon: CheckCircle2,
-    iconBg: "bg-emerald-500/15 border-emerald-500/30",
-    iconColor: "text-emerald-400",
-    borderColor: "border-emerald-500/30",
-    glowColor: "shadow-[0_0_20px_rgba(16,185,129,0.18)]",
-    progressColor: "bg-emerald-400",
+    iconBg: "bg-emerald-50 border-emerald-200/80",
+    iconColor: "text-emerald-600",
+    borderColor: "border-emerald-200/80",
+    glowColor: "shadow-[0_12px_32px_-8px_rgba(15,23,42,0.14),0_2px_6px_-1px_rgba(16,185,129,0.12)]",
+    progressColor: "bg-emerald-500",
   },
   error: {
     icon: AlertCircle,
-    iconBg: "bg-rose-500/15 border-rose-500/30",
-    iconColor: "text-rose-400",
-    borderColor: "border-rose-500/30",
-    glowColor: "shadow-[0_0_20px_rgba(244,63,94,0.18)]",
-    progressColor: "bg-rose-400",
+    iconBg: "bg-rose-50 border-rose-200/80",
+    iconColor: "text-rose-600",
+    borderColor: "border-rose-200/80",
+    glowColor: "shadow-[0_12px_32px_-8px_rgba(15,23,42,0.14),0_2px_6px_-1px_rgba(244,63,94,0.14)]",
+    progressColor: "bg-rose-500",
   },
   warning: {
     icon: AlertTriangle,
-    iconBg: "bg-amber-500/15 border-amber-500/30",
-    iconColor: "text-amber-400",
-    borderColor: "border-amber-500/30",
-    glowColor: "shadow-[0_0_20px_rgba(245,158,11,0.18)]",
-    progressColor: "bg-amber-400",
+    iconBg: "bg-amber-50 border-amber-200/80",
+    iconColor: "text-amber-600",
+    borderColor: "border-amber-200/80",
+    glowColor: "shadow-[0_12px_32px_-8px_rgba(15,23,42,0.14),0_2px_6px_-1px_rgba(245,158,11,0.14)]",
+    progressColor: "bg-amber-500",
   },
   info: {
     icon: Info,
-    iconBg: "bg-sky-500/15 border-sky-500/30",
-    iconColor: "text-sky-400",
-    borderColor: "border-sky-500/30",
-    glowColor: "shadow-[0_0_20px_rgba(14,165,233,0.18)]",
-    progressColor: "bg-sky-400",
+    iconBg: "bg-blue-50 border-blue-200/80",
+    iconColor: "text-blue-600",
+    borderColor: "border-blue-200/80",
+    glowColor: "shadow-[0_12px_32px_-8px_rgba(15,23,42,0.14),0_2px_6px_-1px_rgba(37,99,235,0.12)]",
+    progressColor: "bg-blue-500",
   },
   default: {
     icon: Sparkles,
-    iconBg: "bg-indigo-500/15 border-indigo-500/30",
-    iconColor: "text-indigo-400",
-    borderColor: "border-indigo-500/30",
-    glowColor: "shadow-[0_0_20px_rgba(99,102,241,0.18)]",
-    progressColor: "bg-indigo-400",
+    iconBg: "bg-slate-100 border-slate-200",
+    iconColor: "text-slate-600",
+    borderColor: "border-slate-200",
+    glowColor: "shadow-[0_12px_32px_-8px_rgba(15,23,42,0.14)]",
+    progressColor: "bg-slate-500",
   },
 };
 
@@ -174,50 +174,50 @@ function ToastItem({
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
       className={twMerge(
-        "pointer-events-auto relative w-full overflow-hidden select-none",
-        "rounded-xl sm:rounded-2xl bg-slate-900/95 dark:bg-slate-950/95 backdrop-blur-xl",
-        "text-slate-100 border border-slate-700/60",
-        "shadow-[0_8px_20px_-4px_rgba(0,0,0,0.35)] sm:shadow-[0_16px_40px_-8px_rgba(0,0,0,0.45),0_6px_16px_-4px_rgba(0,0,0,0.25)]",
+        "pointer-events-auto relative w-full sm:w-auto sm:min-w-[260px] sm:max-w-[360px] overflow-hidden select-none",
+        "rounded-2xl bg-white/95 backdrop-blur-xl",
+        "text-[#0F172A] border",
+        config.borderColor,
         config.glowColor,
         "transition-all duration-200 ease-out",
         isExiting
-          ? "opacity-0 scale-95 -translate-y-2 sm:translate-y-3 pointer-events-none"
-          : "opacity-100 scale-100 translate-y-0 animate-in fade-in zoom-in-95 slide-in-from-top-2 sm:slide-in-from-bottom-3 duration-200"
+          ? "opacity-0 scale-95 -translate-y-2 sm:translate-y-2 pointer-events-none"
+          : "opacity-100 scale-100 translate-y-0 animate-in fade-in zoom-in-95 slide-in-from-top-2 sm:slide-in-from-bottom-2 duration-200"
       )}
     >
-      <div className="flex items-start gap-2.5 sm:gap-3.5 p-2.5 sm:p-4">
-        {/* Variant Icon Badge with ambient glow */}
+      <div className="flex items-center gap-2.5 px-3 py-2.5 sm:px-3.5 sm:py-2.5">
+        {/* Crisp Semantic Icon Pill */}
         <div
           className={twMerge(
-            "shrink-0 flex items-center justify-center w-6 h-6 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl border mt-0.5",
+            "shrink-0 flex items-center justify-center w-7 h-7 rounded-xl border",
             config.iconBg,
             config.iconColor
           )}
         >
-          <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          <Icon className="w-3.5 h-3.5" />
         </div>
 
         {/* Content */}
-        <div className="flex-1 min-w-0 pr-1">
-          <div className="text-xs sm:text-sm font-semibold tracking-tight text-white leading-snug break-words">
+        <div className="flex-1 min-w-0 pr-0.5">
+          <div className="text-xs font-bold tracking-tight text-[#0F172A] leading-snug break-words">
             {toast.title}
           </div>
           {toast.description && (
-            <div className="text-[11px] sm:text-xs text-slate-300/90 leading-tight sm:leading-relaxed mt-0.5 break-words line-clamp-2 sm:line-clamp-3">
+            <div className="text-[11px] font-medium text-slate-500 leading-snug mt-0.5 break-words line-clamp-2">
               {toast.description}
             </div>
           )}
 
           {/* Action button if provided */}
           {toast.action && (
-            <div className="mt-2 sm:mt-2.5">
+            <div className="mt-1.5">
               <button
                 type="button"
                 onClick={() => {
                   toast.action?.onClick();
                   triggerDismiss();
                 }}
-                className="inline-flex items-center text-[10px] sm:text-xs font-semibold px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-md sm:rounded-lg bg-white/10 hover:bg-white/20 active:bg-white/25 text-white border border-white/10 transition-colors cursor-pointer"
+                className="inline-flex items-center text-[10.5px] font-bold px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#0F172A] border border-slate-200 transition-colors cursor-pointer"
               >
                 {toast.action.label}
               </button>
@@ -230,16 +230,16 @@ function ToastItem({
           type="button"
           onClick={triggerDismiss}
           aria-label="Dismiss notification"
-          className="shrink-0 p-1 -mr-1 -mt-0.5 sm:-mt-1 rounded-md sm:rounded-lg text-slate-400 hover:text-white hover:bg-white/10 active:bg-white/15 transition-colors cursor-pointer"
+          className="shrink-0 p-1 -mr-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
         >
-          <X className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          <X className="w-3.5 h-3.5" />
         </button>
       </div>
 
-      {/* Progress countdown bar */}
-      <div className="h-[2px] sm:h-[2.5px] w-full bg-white/5 overflow-hidden">
+      {/* Hairline progress countdown bar */}
+      <div className="h-[2px] w-full bg-slate-100 overflow-hidden">
         <div
-          className={twMerge("h-full transition-colors", config.progressColor)}
+          className={twMerge("h-full transition-colors opacity-80", config.progressColor)}
           style={{
             animation: `toast-progress ${duration}ms linear forwards`,
             animationPlayState: isPaused ? "paused" : "running",
@@ -276,19 +276,16 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
       {/* 
         Responsive Toaster Container:
-        - Small Viewports (sv / mobile): Top-center compact pill (max-w-[340px]), safe area inset,
-          ergonomic padding preventing obstruction of headers and interaction areas.
-        - Large Viewports (lv / desktop): Bottom-right floating stack.
+        - Mobile: Top-center compact pill with safe-area inset (clears bottom tab bar).
+        - Desktop: Bottom-center floating pill (clears both top header badges and bottom-right POS CTAs).
       */}
       <div
         aria-live="polite"
         role="region"
         className={twMerge(
-          "pointer-events-none fixed z-[120] flex flex-col gap-1.5 sm:gap-2.5",
-          // Mobile (SV): Top-center compact pill with safe area inset
-          "top-[max(0.5rem,env(safe-area-inset-top,0.5rem))] left-3 right-3 items-center max-w-[340px] sm:max-w-sm w-full mx-auto",
-          // Desktop (LV): Bottom-right stack
-          "sm:top-auto sm:left-auto sm:right-6 sm:bottom-6 sm:items-end sm:mx-0"
+          "pointer-events-none fixed z-[120] flex flex-col gap-2 items-center",
+          "top-[max(0.5rem,env(safe-area-inset-top,0.5rem))] left-3 right-3 max-w-[340px] w-full mx-auto",
+          "sm:top-auto sm:bottom-6 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-auto sm:max-w-sm sm:mx-0"
         )}
       >
         {toasts.map((t) => (

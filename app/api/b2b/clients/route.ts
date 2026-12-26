@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
+import { readPrivateStoreKey } from "@/lib/auth/serverCostSheet";
 
 export const dynamic = "force-dynamic";
 
@@ -26,22 +27,26 @@ export async function GET(req: Request) {
     // 1. Try dedicated b2b_clients table
     const { data: tableData, error: tableError } = await supa
       .from("b2b_clients")
-      .select("id, name, phone, address, linked_business_id, created_at")
+      .select("id, name, phone, address, linked_business_id, channel, created_at")
       .eq("business_id", businessId)
       .order("name", { ascending: true });
 
-    if (!tableError && tableData) {
-      const mapped = tableData.map((c) => ({
-        id: c.id,
-        name: c.name,
-        phone: c.phone || "",
-        address: c.address || "",
-        business_id: c.linked_business_id || undefined,
-      }));
-      return NextResponse.json({ ok: true, clients: mapped, source: "table" });
+    if (!tableError && tableData && tableData.length > 0) {
+      const mapped = tableData
+        .filter((c: any) => !c.channel || c.channel === "b2b")
+        .map((c: any) => ({
+          id: c.id,
+          name: c.name,
+          phone: c.phone || "",
+          address: c.address || "",
+          business_id: c.linked_business_id || undefined,
+        }));
+      if (mapped.length > 0) {
+        return NextResponse.json({ ok: true, clients: mapped, source: "table" });
+      }
     }
 
-    // 2. Fallback: read from businesses.enabled_modules._b2b_clients
+    // 2. Fallback: read from business_private_store / businesses.enabled_modules._b2b_clients
     const { data: biz, error: bizError } = await supa
       .from("businesses")
       .select("enabled_modules")
@@ -52,9 +57,13 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: bizError.message }, { status: 500 });
     }
 
-    const rawClients = Array.isArray(biz?.enabled_modules?._b2b_clients)
-      ? biz.enabled_modules._b2b_clients
-      : [];
+    const privateClients = await readPrivateStoreKey<any[]>(
+      supa,
+      businessId,
+      "_b2b_clients",
+      biz?.enabled_modules?._b2b_clients
+    );
+    const rawClients = Array.isArray(privateClients) ? privateClients : [];
     const clients = [...rawClients].sort((a: any, b: any) =>
       (a.name || "").localeCompare(b.name || "")
     );
@@ -175,17 +184,21 @@ export async function POST(req: Request) {
       business_id: safeLinkedBizId || undefined,
     };
 
-    // 1. Try table insert
+    // 1. Try table upsert
     const { error: insertError } = await supa
       .from("b2b_clients")
-      .insert({
-        id: clientId,
-        business_id,
-        name: newClient.name,
-        phone: newClient.phone,
-        address: newClient.address,
-        linked_business_id: safeLinkedBizId,
-      })
+      .upsert(
+        {
+          id: clientId,
+          business_id,
+          name: newClient.name,
+          phone: newClient.phone,
+          address: newClient.address,
+          linked_business_id: safeLinkedBizId,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "id" }
+      )
       .select()
       .maybeSingle();
 
@@ -193,34 +206,49 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, client: newClient, source: "table" });
     }
 
-    // 2. Fallback: save to businesses.enabled_modules._b2b_clients
+    // 2. Fallback: save to business_private_store._b2b_clients (and enabled_modules if private store unavailable)
     const { data: biz } = await supa
       .from("businesses")
       .select("enabled_modules")
       .eq("id", business_id)
       .maybeSingle();
 
-    const existing: any[] = Array.isArray(biz?.enabled_modules?._b2b_clients)
-      ? biz.enabled_modules._b2b_clients
-      : [];
+    const existingRaw = await readPrivateStoreKey<any[]>(
+      supa,
+      business_id,
+      "_b2b_clients",
+      biz?.enabled_modules?._b2b_clients
+    );
+    const existing: any[] = Array.isArray(existingRaw) ? existingRaw : [];
 
     const updated = [
       newClient,
       ...existing.filter((c) => c.name.toLowerCase().trim() !== newClient.name.toLowerCase().trim()),
     ];
 
-    const nextModules = {
-      ...(biz?.enabled_modules || {}),
-      _b2b_clients: updated,
-    };
+    const { error: privateErr } = await supa.from("business_private_store").upsert(
+      {
+        business_id,
+        key: "_b2b_clients",
+        data: updated,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "business_id,key" }
+    );
 
-    const { error: updateError } = await supa
-      .from("businesses")
-      .update({ enabled_modules: nextModules })
-      .eq("id", business_id);
+    if (privateErr) {
+      const nextModules = {
+        ...(biz?.enabled_modules || {}),
+        _b2b_clients: updated,
+      };
+      const { error: updateError } = await supa
+        .from("businesses")
+        .update({ enabled_modules: nextModules })
+        .eq("id", business_id);
 
-    if (updateError) {
-      return NextResponse.json({ error: updateError.message }, { status: 500 });
+      if (updateError) {
+        return NextResponse.json({ error: updateError.message }, { status: 500 });
+      }
     }
 
     return NextResponse.json({ ok: true, client: newClient, clients: updated, source: "modules_fallback" });
@@ -263,7 +291,7 @@ export async function PUT(req: Request) {
     };
 
     // 1. Try table update
-    const { error: tableError } = await supa
+    const { data: updatedRows, error: tableError } = await supa
       .from("b2b_clients")
       .update({
         name: updatedClient.name,
@@ -273,37 +301,52 @@ export async function PUT(req: Request) {
         updated_at: new Date().toISOString(),
       })
       .eq("id", id)
-      .eq("business_id", business_id);
+      .eq("business_id", business_id)
+      .select("id");
 
-    if (!tableError) {
+    if (!tableError && Array.isArray(updatedRows) && updatedRows.length > 0) {
       return NextResponse.json({ ok: true, client: updatedClient, source: "table" });
     }
 
-    // 2. Fallback: businesses.enabled_modules._b2b_clients
+    // 2. Fallback: business_private_store._b2b_clients -> businesses.enabled_modules._b2b_clients
     const { data: biz } = await supa
       .from("businesses")
       .select("enabled_modules")
       .eq("id", business_id)
       .maybeSingle();
 
-    const existing: any[] = Array.isArray(biz?.enabled_modules?._b2b_clients)
-      ? biz.enabled_modules._b2b_clients
-      : [];
-
+    const existingRaw = await readPrivateStoreKey<any[]>(
+      supa,
+      business_id,
+      "_b2b_clients",
+      biz?.enabled_modules?._b2b_clients
+    );
+    const existing: any[] = Array.isArray(existingRaw) ? existingRaw : [];
     const updatedList = existing.map((c) => (c.id === id ? updatedClient : c));
 
-    const nextModules = {
-      ...(biz?.enabled_modules || {}),
-      _b2b_clients: updatedList,
-    };
+    const { error: privateErr } = await supa.from("business_private_store").upsert(
+      {
+        business_id,
+        key: "_b2b_clients",
+        data: updatedList,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "business_id,key" }
+    );
 
-    const { error: updateError } = await supa
-      .from("businesses")
-      .update({ enabled_modules: nextModules })
-      .eq("id", business_id);
+    if (privateErr) {
+      const nextModules = {
+        ...(biz?.enabled_modules || {}),
+        _b2b_clients: updatedList,
+      };
+      const { error: updateError } = await supa
+        .from("businesses")
+        .update({ enabled_modules: nextModules })
+        .eq("id", business_id);
 
-    if (updateError) {
-      return NextResponse.json({ error: updateError.message }, { status: 500 });
+      if (updateError) {
+        return NextResponse.json({ error: updateError.message }, { status: 500 });
+      }
     }
 
     return NextResponse.json({ ok: true, client: updatedClient, clients: updatedList, source: "modules_fallback" });
@@ -339,44 +382,50 @@ export async function DELETE(req: Request) {
     }
 
     // 1. Try table delete
-    const { error: tableError } = await supa
+    const { data: deletedRows, error: tableError } = await supa
       .from("b2b_clients")
       .delete()
       .eq("id", id)
-      .eq("business_id", businessId);
+      .eq("business_id", businessId)
+      .select("id");
 
-    if (!tableError) {
-      return NextResponse.json({ ok: true, deletedId: id, source: "table" });
-    }
-
-    // 2. Fallback: businesses.enabled_modules._b2b_clients
+    // 2. Also remove from business_private_store / enabled_modules._b2b_clients so fallback clients don't reappear
     const { data: biz } = await supa
       .from("businesses")
       .select("enabled_modules")
       .eq("id", businessId)
       .maybeSingle();
 
-    const existing: any[] = Array.isArray(biz?.enabled_modules?._b2b_clients)
-      ? biz.enabled_modules._b2b_clients
-      : [];
-
+    const existingRaw = await readPrivateStoreKey<any[]>(
+      supa,
+      businessId,
+      "_b2b_clients",
+      biz?.enabled_modules?._b2b_clients
+    );
+    const existing: any[] = Array.isArray(existingRaw) ? existingRaw : [];
     const filtered = existing.filter((c) => c.id !== id);
-
-    const nextModules = {
-      ...(biz?.enabled_modules || {}),
-      _b2b_clients: filtered,
-    };
-
-    const { error: updateError } = await supa
-      .from("businesses")
-      .update({ enabled_modules: nextModules })
-      .eq("id", businessId);
-
-    if (updateError) {
-      return NextResponse.json({ error: updateError.message }, { status: 500 });
+    if (filtered.length !== existing.length) {
+      const { error: privateErr } = await supa.from("business_private_store").upsert(
+        {
+          business_id: businessId,
+          key: "_b2b_clients",
+          data: filtered,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "business_id,key" }
+      );
+      if (privateErr) {
+        await supa
+          .from("businesses")
+          .update({ enabled_modules: { ...(biz?.enabled_modules || {}), _b2b_clients: filtered } })
+          .eq("id", businessId);
+      }
     }
 
-    return NextResponse.json({ ok: true, clients: filtered, source: "modules_fallback" });
+    if (!tableError && Array.isArray(deletedRows) && deletedRows.length > 0) {
+      return NextResponse.json({ ok: true, deletedId: id, source: "table" });
+    }
+    return NextResponse.json({ ok: true, deletedId: id, clients: filtered, source: "modules_fallback" });
   } catch (err: any) {
     console.error("DELETE /api/b2b/clients error:", err);
     return NextResponse.json({ error: err?.message || "Internal server error" }, { status: 500 });

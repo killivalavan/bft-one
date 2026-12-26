@@ -7,6 +7,7 @@ import {
   readPrivateStoreKey,
 } from "@/lib/auth/serverCostSheet";
 import { normalizeB2BProduct } from "@/lib/utils/bakerUtils";
+import { normalizeDispatch } from "@/lib/utils/b2bSlipWhatsapp";
 
 export const dynamic = "force-dynamic";
 
@@ -32,61 +33,11 @@ export async function GET(req: Request) {
     const businessId = caller.businessId;
 
     function sanitizeInvoice(inv: any) {
-      const invoiceNumber = inv.invoiceNumber || inv.slip_number || inv.invoice_number || `SLIP-${inv.id || "0"}`;
-      const rawTotal = Number(inv.totalAmount !== undefined && inv.totalAmount !== null ? inv.totalAmount : (inv.total_amount ?? 0));
-      const rawPaid = Number(inv.paidAmount !== undefined && inv.paidAmount !== null ? inv.paidAmount : (inv.paid_amount ?? 0));
-      const paidAmount = Number.isFinite(rawPaid) ? rawPaid : 0;
-
-      const isReturn = Boolean(
-        inv.isReturn ||
-        inv.is_return ||
-        (invoiceNumber || "").startsWith("RET-") ||
-        (inv.title || "").includes("RETURN") ||
-        rawTotal < 0
-      );
-
-      const totalAmount = isReturn ? -Math.abs(Number.isFinite(rawTotal) ? rawTotal : 0) : (Number.isFinite(rawTotal) ? rawTotal : 0);
-
-      const rawDue = Number(inv.balanceDue !== undefined && inv.balanceDue !== null ? inv.balanceDue : (inv.balance_due ?? (totalAmount - paidAmount)));
-      const balanceDue = isReturn
-        ? -Math.abs(Number.isFinite(rawDue) && rawDue !== 0 ? rawDue : totalAmount)
-        : (Number.isFinite(rawDue) ? rawDue : Math.max(0, totalAmount - paidAmount));
-
-      const customerName = inv.customerName || inv.client_name || inv.customer_name || "Partner Store";
-      const customerPhone = inv.customerPhone || inv.client_phone || inv.customer_phone || "";
-      const customerAddress = inv.customerAddress || inv.client_address || inv.customer_address || "";
-      const clientId = inv.clientId || inv.client_id || "";
-
-      const rawStatus = String(inv.status || "").toLowerCase();
-      const status = isReturn
-        ? (rawStatus === "paid" && paidAmount >= Math.abs(totalAmount) ? "paid" : "unpaid")
-        : (rawStatus === "paid" || balanceDue <= 0 ? "paid" : "unpaid");
-
+      const normalized = normalizeDispatch(inv);
       return {
-        ...inv,
-        id: inv.id || invoiceNumber,
-        invoiceNumber,
-        slip_number: invoiceNumber,
-        customerName,
-        client_name: customerName,
-        customerPhone,
-        client_phone: customerPhone,
-        customerAddress,
-        client_address: customerAddress,
-        clientId,
-        client_id: clientId,
-        totalAmount,
-        total_amount: totalAmount,
-        paidAmount,
-        paid_amount: paidAmount,
-        balanceDue,
-        balance_due: balanceDue,
-        status,
-        isReturn,
-        title: inv.title || (isReturn ? "RETURN & CREDIT SLIP" : "DELIVERY SLIP"),
-        date: inv.date || inv.invoice_date || (inv.created_at ? inv.created_at.split("T")[0] : new Date().toISOString().split("T")[0]),
-        items: Array.isArray(inv.items)
-          ? inv.items.map((it: any) => {
+        ...normalized,
+        items: Array.isArray(normalized?.items)
+          ? normalized.items.map((it: any) => {
               const qty = Number(it.qty || 0);
               const rate = Number(it.rate ?? it.price ?? 0);
               const rawAmount = Number(it.amount !== undefined ? it.amount : qty * rate);
@@ -95,6 +46,7 @@ export async function GET(req: Request) {
                 qty: Number.isFinite(qty) ? qty : 0,
                 rate: Number.isFinite(rate) ? rate : 0,
                 amount: Number.isFinite(rawAmount) ? rawAmount : 0,
+                isReturn: Boolean(it.isReturn || rawAmount < 0),
               };
             })
           : [],
@@ -170,23 +122,96 @@ export async function GET(req: Request) {
 
       const normalizedProducts = products.map(normalizeB2BProduct);
 
-      return NextResponse.json({
-        ok: true,
-        source: "relational_tables",
-        invoices: (dispatchesRes.data || []).map(sanitizeInvoice),
-        products: isAdmin ? normalizedProducts : redactProducts(normalizedProducts),
-        payments: paymentsRes.data || [],
-        expenses: isAdmin ? expenses : [],
-        broadcasts: isAdmin ? (broadcastsRes.data || []) : [],
-        // Match /api/b2b/clients shape: business_id = linked partner account (not the owner tenant)
-        stores: (clientsRes.data || []).map((c: any) => ({
+      let resolvedStores = (!clientsRes.error && Array.isArray(clientsRes.data) ? clientsRes.data : [])
+        .filter((c: any) => !c.channel || c.channel === "b2b")
+        .map((c: any) => ({
           id: c.id,
           name: c.name,
           phone: c.phone,
           address: c.address,
           business_id: c.linked_business_id || undefined,
           created_at: c.created_at,
-        })),
+        }));
+
+      if (resolvedStores.length === 0) {
+        const { data: bizForClients } = await supa
+          .from("businesses")
+          .select("enabled_modules")
+          .eq("id", businessId)
+          .maybeSingle();
+        const fallbackClients =
+          (await readPrivateStoreKey<any[]>(
+            supa,
+            businessId,
+            "_b2b_clients",
+            bizForClients?.enabled_modules?._b2b_clients
+          )) || [];
+        if (Array.isArray(fallbackClients) && fallbackClients.length > 0) {
+          resolvedStores = [...fallbackClients].sort((a: any, b: any) =>
+            (a.name || "").localeCompare(b.name || "")
+          );
+        }
+      }
+
+      let resolvedInvoices = (dispatchesRes.data || [])
+        .filter((d: any) => !d.channel || d.channel === "b2b")
+        .map(sanitizeInvoice);
+
+      if (resolvedInvoices.length === 0) {
+        const { data: bizForDispatches } = await supa
+          .from("businesses")
+          .select("enabled_modules")
+          .eq("id", businessId)
+          .maybeSingle();
+        const fallbackData = await readPrivateStoreKey<any>(
+          supa,
+          businessId,
+          "_b2b_data",
+          bizForDispatches?.enabled_modules?._b2b_data
+        );
+        if (Array.isArray(fallbackData?.invoices) && fallbackData.invoices.length > 0) {
+          resolvedInvoices = fallbackData.invoices.map(sanitizeInvoice);
+        }
+      }
+
+      let resolvedPayments = (paymentsRes.data || []).filter((p: any) => !p.channel || p.channel === "b2b");
+      if (resolvedPayments.length === 0) {
+        const { data: bizForPayments } = await supa
+          .from("businesses")
+          .select("enabled_modules")
+          .eq("id", businessId)
+          .maybeSingle();
+        const fallbackData = await readPrivateStoreKey<any>(
+          supa,
+          businessId,
+          "_b2b_data",
+          bizForPayments?.enabled_modules?._b2b_data
+        );
+        if (Array.isArray(fallbackData?.payments) && fallbackData.payments.length > 0) {
+          resolvedPayments = fallbackData.payments;
+        }
+      }
+
+      const normalizePayment = (p: any) => ({
+        ...p,
+        storeName: p.storeName || p.client_name || "Partner Store",
+        client_name: p.client_name || p.storeName || "Partner Store",
+        paymentMode: p.paymentMode || p.payment_method || "UPI",
+        payment_method: p.payment_method || p.paymentMode || "UPI",
+        invoiceNumber: p.invoiceNumber || p.reference_no || undefined,
+        reference_no: p.reference_no || p.invoiceNumber || "",
+      });
+
+      return NextResponse.json({
+        ok: true,
+        source: "relational_tables",
+        invoices: resolvedInvoices,
+        products: isAdmin ? normalizedProducts : redactProducts(normalizedProducts),
+        payments: resolvedPayments.map(normalizePayment),
+        expenses: isAdmin ? expenses : [],
+        broadcasts: isAdmin ? (broadcastsRes.data || []) : [],
+        // Match /api/b2b/clients shape: business_id = linked partner account (not the owner tenant)
+        stores: resolvedStores,
       });
     }
 
@@ -220,7 +245,15 @@ export async function GET(req: Request) {
       source: "modules_fallback",
       invoices: (b2bData.invoices || []).map(sanitizeInvoice),
       products: isAdmin ? fallbackProducts : redactProducts(fallbackProducts),
-      payments: b2bData.payments || [],
+      payments: (b2bData.payments || []).map((p: any) => ({
+        ...p,
+        storeName: p.storeName || p.client_name || "Partner Store",
+        client_name: p.client_name || p.storeName || "Partner Store",
+        paymentMode: p.paymentMode || p.payment_method || "UPI",
+        payment_method: p.payment_method || p.paymentMode || "UPI",
+        invoiceNumber: p.invoiceNumber || p.reference_no || undefined,
+        reference_no: p.reference_no || p.invoiceNumber || "",
+      })),
       expenses: isAdmin ? (b2bData.expenses || []) : [],
       broadcasts: isAdmin ? (b2bData.broadcasts || []) : [],
       stores,

@@ -23,6 +23,7 @@ import { useB2BWorkspace } from "@/lib/hooks/useB2BData";
 import { useChannelInventory } from "@/lib/hooks/useChannelInventory";
 import { ChannelStockAlertsCard } from "@/components/inventory/ChannelInventoryPanels";
 import { formatCafeName, capitalizeWords } from "@/lib/utils/bakerUtils";
+import { summarizeB2BSlip } from "@/lib/utils/b2bSlipWhatsapp";
 import { fetchB2BClients, B2B_CUSTOMERS_UPDATED_EVENT } from "@/lib/services/b2bClients";
 import StoreActivityMonitor, { MonitorStoreRecord } from "@/components/baker/StoreActivityMonitor";
 import DispatchClientIntelligence from "@/components/baker/DispatchClientIntelligence";
@@ -377,10 +378,7 @@ export default function HomeBakerDashboardPage() {
   const collectionRate = grossSales > 0 ? Math.round(((Number.isFinite(collectedPayments) ? collectedPayments : 0) / grossSales) * 100) : 0;
 
   const totalDeliveredPieces = currentInvoices.reduce((acc, inv) => {
-    return acc + (inv.items || []).reduce((s: number, it: InvoiceItem) => {
-      const qty = Number(it.qty || 0);
-      return s + (Number.isFinite(qty) ? qty : 0);
-    }, 0);
+    return acc + summarizeB2BSlip(inv).deliveredQty;
   }, 0);
 
   const avgPiecesPerSlip = currentInvoices.length > 0 ? (totalDeliveredPieces / currentInvoices.length).toFixed(1) : "0";
@@ -427,22 +425,27 @@ export default function HomeBakerDashboardPage() {
       }
       dateMap[invDate].revenue += total;
 
-      // Line items aggregation
-      (inv.items || []).forEach((it: InvoiceItem) => {
+      // Line items aggregation (units count delivered items only; revenue reflects net signed amounts)
+      const slipSummary = summarizeB2BSlip(inv);
+      slipSummary.allItems.forEach((it) => {
         const pName = capitalizeWords(it.name || "Item");
         const qty = Number(it.qty) || 0;
-        const amt = Number(it.amount) || qty * (Number(it.rate) || 0);
+        const amt = Number(it.amount) || (it.isReturn ? -(qty * (Number(it.rate) || 0)) : qty * (Number(it.rate) || 0));
 
-        clientMap[cName].units += qty;
-        dateMap[invDate].units += qty;
+        if (!it.isReturn) {
+          clientMap[cName].units += qty;
+          dateMap[invDate].units += qty;
+        }
 
         if (!prodMap[pName]) {
           prodMap[pName] = { name: pName, units: 0, revenue: 0, slipsCount: 0, clients: {} };
         }
-        prodMap[pName].units += qty;
+        if (!it.isReturn) {
+          prodMap[pName].units += qty;
+          prodMap[pName].slipsCount += 1;
+          prodMap[pName].clients[cName] = (prodMap[pName].clients[cName] || 0) + qty;
+        }
         prodMap[pName].revenue += amt;
-        prodMap[pName].slipsCount += 1;
-        prodMap[pName].clients[cName] = (prodMap[pName].clients[cName] || 0) + qty;
       });
     });
 

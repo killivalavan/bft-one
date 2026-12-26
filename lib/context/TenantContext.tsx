@@ -23,7 +23,7 @@ export interface Business {
   geofence_lng: number | null;
   geofence_radius_meters: number;
   geofence_enabled: boolean;
-  enabled_modules: Record<string, boolean>;
+  enabled_modules: Record<string, any>;
   plan_type: string;
   max_users: number;
   is_active: boolean;
@@ -639,7 +639,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       geofence_enabled: resolvedEnabled,
       enabled_modules: sanitizedModules,
       plan_type: raw.plan_type || "pro",
-      max_users: raw.max_users || 50,
+      max_users: raw.max_users ?? 50,
       is_active: raw.is_active !== false,
     };
   }

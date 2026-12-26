@@ -154,6 +154,7 @@ const PRIMARY_BUSINESS_MODULES: {
 const CORE_MODULE_DEFINITIONS = [
   { key: "invoices", label: "Generate Invoices", icon: FileText, desc: "B2B tax invoices, custom rates, PDF generation & history" },
   { key: "sales", label: "Daily Sales", icon: TrendingUp, desc: "Cash & UPI register settlements" },
+  { key: "payment_analytics", label: "Payment Analytics", icon: BarChart3, desc: "UPI vs cash trends & payment analytics (disabled on Free plan)" },
   { key: "expenses", label: "Daily Expenses", icon: Receipt, desc: "Purchases, vendor invoices & costs" },
   { key: "timesheet", label: "Timesheets & GPS", icon: CalendarCheck2, desc: "Staff clock-in & GPS geofencing" },
   { key: "stock", label: "Stock Inventory", icon: Boxes, desc: "Inventory quantities, alerts & counts" },
@@ -168,11 +169,15 @@ function getActivePrimaryModule(mods?: Record<string, any> | null): PrimaryBusin
   return "pos";
 }
 
-function buildDefaultModulesForPrimary(mode: PrimaryBusinessModule): Record<string, boolean> {
+function buildDefaultModulesForPrimary(
+  mode: PrimaryBusinessModule,
+  planType: string = "pro"
+): Record<string, boolean> {
   return {
     billing: mode === "pos",
     invoices: true,
     sales: true,
+    payment_analytics: planType !== "free",
     expenses: true,
     timesheet: true,
     stock: true,
@@ -462,7 +467,7 @@ export default function SuperAdminPage() {
     geofenceLng: "",
     geofenceRadius: 150,
     geofenceEnabled: false,
-    modules: buildDefaultModulesForPrimary("pos"),
+    modules: buildDefaultModulesForPrimary("pos", "free"),
     b2cVendorPreset: "water_can" as B2CVendorPresetKey | "custom",
   });
 
@@ -1359,7 +1364,7 @@ export default function SuperAdminPage() {
         geofenceLng: "",
         geofenceRadius: 150,
         geofenceEnabled: false,
-        modules: buildDefaultModulesForPrimary("pos"),
+        modules: buildDefaultModulesForPrimary("pos", "free"),
         b2cVendorPreset: "water_can",
       });
 
@@ -1408,6 +1413,10 @@ export default function SuperAdminPage() {
         billing: resolvedPrimaryMode === "pos",
         invoices: biz.enabled_modules?.invoices ?? true,
         sales: biz.enabled_modules?.sales ?? true,
+        payment_analytics:
+          biz.enabled_modules?.payment_analytics !== undefined
+            ? Boolean(biz.enabled_modules.payment_analytics)
+            : (biz.plan_type || "").toLowerCase() !== "free",
         expenses: biz.enabled_modules?.expenses ?? true,
         timesheet: biz.enabled_modules?.timesheet ?? true,
         stock: biz.enabled_modules?.stock ?? true,
@@ -3188,6 +3197,10 @@ export default function SuperAdminPage() {
                             maxUsers: matched ? Number(matched.max_employee_seats) : (nextKey === "free" ? 0 : prev.maxUsers),
                             supportLevel: matched?.support_level || "standard",
                             expiryDate: nextExp,
+                            modules: {
+                              ...prev.modules,
+                              payment_analytics: nextKey !== "free",
+                            },
                           }));
                         }}
                         className="w-full h-10 px-3 bg-white border border-[#E2E8F0] rounded-xl text-xs font-bold text-[#0F172A] focus:border-[#2563EB] cursor-pointer"
@@ -3404,7 +3417,7 @@ export default function SuperAdminPage() {
                             onClick={() =>
                               setFormData((prev) => ({
                                 ...prev,
-                                modules: buildDefaultModulesForPrimary(mod.id),
+                                modules: buildDefaultModulesForPrimary(mod.id, prev.planType),
                               }))
                             }
                             className={cn(
@@ -3459,7 +3472,9 @@ export default function SuperAdminPage() {
                         Enabled Feature Modules
                       </label>
                       <span className="text-[10px] font-semibold text-[#64748B]">
-                        All selected by default
+                        {formData.planType === "free"
+                          ? "Payment Analytics disabled on Free plan"
+                          : "All selected by default"}
                       </span>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-1.5 border border-[#E2E8F0] rounded-2xl bg-slate-50/50">

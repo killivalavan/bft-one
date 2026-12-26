@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useTenant } from "@/lib/context/TenantContext";
 import { useToast } from "@/components/ui/Toast";
 import { SmartImportTriggerButton } from "@/components/smart-import/SmartImportTriggerButton";
+import { UpgradePlanModal } from "@/components/subscription/UpgradePlanModal";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { cn } from "@/lib/utils/cn";
 import {
@@ -57,6 +58,11 @@ export default function BakerProductsPage() {
   const invWasteLogs = invData?.wasteLogs || [];
 
   const [products, setProducts] = useState<BakerProduct[]>([]);
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const [upgradeReason, setUpgradeReason] = useState<string | null>(null);
+  const activeProductsCount = products.filter((p) => p.is_active !== false).length;
+  const isFreeProductLimitReached =
+    (business?.plan_type || "").toLowerCase() === "free" && activeProductsCount >= 5;
   const searchParams = useSearchParams();
   const tabParam = searchParams?.get("tab");
   const filterParam = searchParams?.get("filter");
@@ -150,6 +156,11 @@ export default function BakerProductsPage() {
   };
 
   const handleOpenAddModal = () => {
+    if (isFreeProductLimitReached) {
+      setUpgradeReason(null);
+      setShowUpgradeModal(true);
+      return;
+    }
     setEditingProduct(null);
     setName("");
     setSellingPrice("");
@@ -293,9 +304,16 @@ export default function BakerProductsPage() {
       });
       setIsModalOpen(false);
     } catch (err: any) {
+      const msg = String(err?.message || "");
+      if (msg.toLowerCase().includes("product limit")) {
+        setIsModalOpen(false);
+        setUpgradeReason(msg);
+        setShowUpgradeModal(true);
+        return;
+      }
       toast({
         title: "Cannot Save Product",
-        description: err?.message || "Product limit reached or server rejected the request.",
+        description: msg || "Product limit reached or server rejected the request.",
         variant: "error",
       });
     }
@@ -340,9 +358,15 @@ export default function BakerProductsPage() {
       const updated = products.map((p) => (p.id === id ? toggledProd : p));
       persistLocalProducts(updated);
     } catch (err: any) {
+      const msg = String(err?.message || "");
+      if (msg.toLowerCase().includes("product limit")) {
+        setUpgradeReason(msg);
+        setShowUpgradeModal(true);
+        return;
+      }
       toast({
         title: "Cannot Update Product Status",
-        description: err?.message || "Active product limit reached for your plan.",
+        description: msg || "Active product limit reached for your plan.",
         variant: "error",
       });
     }
@@ -984,6 +1008,20 @@ export default function BakerProductsPage() {
         onClose={() => setPreviewProduct(null)}
         onEdit={() => previewProduct && handleOpenEditModal(previewProduct)}
         onRestock={(mat) => setRestockTarget(mat)}
+      />
+
+      <UpgradePlanModal
+        open={showUpgradeModal}
+        onClose={() => setShowUpgradeModal(false)}
+        title="Upgrade to Add More Products"
+        description={
+          upgradeReason || (
+            <>
+              Your <strong className="text-slate-700">Free</strong> plan includes up to 5 active products.
+            </>
+          )
+        }
+        highlight="products"
       />
     </div>
   );

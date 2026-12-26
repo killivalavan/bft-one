@@ -19,6 +19,7 @@ import {
   capitalizeWords,
   formatCafeName,
 } from "@/lib/utils/bakerUtils";
+import { summarizeB2BSlip } from "@/lib/utils/b2bSlipWhatsapp";
 import { useB2BWorkspace } from "@/lib/hooks/useB2BData";
 import { useChannelInventory } from "@/lib/hooks/useChannelInventory";
 import { resolveProductInventoryMetrics } from "@/lib/services/channelInventoryEngine";
@@ -226,14 +227,16 @@ export default function BakerReportsPage() {
       const slipAmount = Number(inv.totalAmount !== undefined ? inv.totalAmount : (inv.total_amount ?? 0));
       map[cafeName].revenue += slipAmount;
 
-      const isUnpaid = inv.status === "unpaid" || inv.status === "pending" || (Number(inv.balanceDue ?? inv.balance_due ?? 0) > 0);
+      const invStatus = String(inv.status || "").toLowerCase();
+      const isUnpaid = invStatus !== "paid" && (invStatus === "unpaid" || invStatus === "pending" || (Number(inv.balanceDue ?? inv.balance_due ?? 0) > 0));
       if (isUnpaid) {
         map[cafeName].unpaidDues += Number(inv.balanceDue !== undefined ? inv.balanceDue : (inv.balance_due !== undefined ? inv.balance_due : slipAmount));
       }
 
-      // Compute item-level cost and profit
+      // Compute item-level cost (only delivered items incur new production cost; returns deduct revenue with ₹0 new cost)
+      const slipSummary = summarizeB2BSlip(inv);
       let slipCost = 0;
-      (inv.items || []).forEach((it: any) => {
+      slipSummary.deliveredItems.forEach((it) => {
         const qty = Number(it.qty) || 0;
         const itName = (it.name || "").trim().toLowerCase();
         const pInfo = productCostMap[itName];
@@ -271,20 +274,18 @@ export default function BakerReportsPage() {
     > = {};
 
     filteredInvoices.forEach((inv) => {
-      (inv.items || []).forEach((it: any) => {
+      const slipSummary = summarizeB2BSlip(inv);
+      slipSummary.allItems.forEach((it) => {
         const pName = capitalizeWords(it.name || "Product Item");
         const cleanKey = (it.name || "").trim().toLowerCase();
-        const rawQty = Number(it.qty) || 0;
-        const qty = Number.isFinite(rawQty) ? rawQty : 0;
-        const rawRate = Number(it.rate !== undefined && it.rate !== null ? it.rate : (it.price ?? 0));
-        const rate = Number.isFinite(rawRate) ? rawRate : 0;
-        const rawAmount = Number(it.amount !== undefined ? it.amount : qty * rate);
-        const amount = Number.isFinite(rawAmount) ? rawAmount : qty * rate;
+        const qty = Number.isFinite(it.qty) ? it.qty : 0;
+        const rate = Number.isFinite(it.rate) ? it.rate : 0;
+        const amount = Number.isFinite(it.amount) ? it.amount : (it.isReturn ? -(qty * rate) : qty * rate);
 
         const pInfo = productCostMap[cleanKey];
         const isUnverifiedImportItem = it.has_verified_cost === false || (pInfo && pInfo.has_verified_cost === false);
         const unitCost = isUnverifiedImportItem ? Number(it.making_cost ?? pInfo?.making_cost ?? 0) : (pInfo ? pInfo.making_cost : Math.round(rate * 0.42));
-        const totalCost = qty * unitCost;
+        const totalCost = it.isReturn ? 0 : qty * unitCost;
         const profit = amount - totalCost;
 
         if (!map[cleanKey]) {
@@ -299,7 +300,9 @@ export default function BakerReportsPage() {
           };
         }
 
-        map[cleanKey].piecesSold += qty;
+        if (!it.isReturn) {
+          map[cleanKey].piecesSold += qty;
+        }
         map[cleanKey].revenue += amount;
         map[cleanKey].cost += totalCost;
         map[cleanKey].profit += profit;

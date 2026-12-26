@@ -38,6 +38,8 @@ import { fetchB2BClients, B2B_CUSTOMERS_UPDATED_EVENT } from "@/lib/services/b2b
 import { getAuthHeaders } from "@/lib/auth/clientAuth";
 import { SelectDropdown } from "@/components/ui/SelectDropdown";
 import { useB2BBroadcasts, usePublishBroadcastMutation } from "@/lib/hooks/useB2BData";
+import { resolveStoreWhatsAppConfig } from "@/lib/whatsapp/whatsappConfig";
+import { openWhatsAppDeepLink } from "@/lib/whatsapp/deepLink";
 
 interface ClientStore {
   id: string;
@@ -336,7 +338,6 @@ export default function BakerBroadcastsPage() {
 
   const handleOpenWhatsApp = (b: BakerBroadcast) => {
     const targetStore = stores.find((s) => b.target_stores.includes(s.id)) || resolvedTargetStores[0];
-    const phone = targetStore?.phone ? targetStore.phone.replace(/[^0-9]/g, "") : "";
     
     let text = `*CounterCub B2B Advisory*\n`;
     text += `*${b.title}*\n\n`;
@@ -346,12 +347,12 @@ export default function BakerBroadcastsPage() {
     if (b.discount_rate) text += `🏷️ *Offer Rate:* ₹${b.discount_rate} / pc\n`;
     text += `\n_Sent via CounterCub Central Kitchen Dispatch_`;
 
-    const encoded = encodeURIComponent(text);
-    const url = phone ? `https://api.whatsapp.com/send?phone=${phone}&text=${encoded}` : `https://api.whatsapp.com/send?text=${encoded}`;
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(text).catch(() => {});
-    }
-    window.open(url, "_blank");
+    const waConfig = resolveStoreWhatsAppConfig(business);
+    void openWhatsAppDeepLink({
+      phone: targetStore?.phone || "",
+      message: text,
+      defaultCountryCode: waConfig.default_country_code,
+    });
   };
 
   const filteredHistory = useMemo(() => {
@@ -723,16 +724,16 @@ export default function BakerBroadcastsPage() {
                   type="button"
                   onClick={() => {
                     const targetStore = resolvedTargetStores[0];
-                    const phone = targetStore?.phone ? targetStore.phone.replace(/[^0-9]/g, "") : "";
                     let text = `*CounterCub B2B Advisory*\n*${title}*\n\n${message}\n`;
                     if (selectedProductName) text += `📦 Item: ${selectedProductName}\n`;
                     if (quantity) text += `🔢 Qty: ${quantity} pcs\n`;
                     if (discountRate) text += `🏷️ Offer Price: ₹${discountRate}\n`;
-                    const url = phone ? `https://api.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(text)}` : `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
-                    if (typeof navigator !== "undefined" && navigator.clipboard) {
-                      navigator.clipboard.writeText(text).catch(() => {});
-                    }
-                    window.open(url, "_blank");
+                    const waConfig = resolveStoreWhatsAppConfig(business);
+                    void openWhatsAppDeepLink({
+                      phone: targetStore?.phone || "",
+                      message: text,
+                      defaultCountryCode: waConfig.default_country_code,
+                    });
                   }}
                   className={cn(
                     "h-11 sm:h-12 px-4 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap active:scale-[0.98] shadow-2xs shrink-0",

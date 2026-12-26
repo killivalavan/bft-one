@@ -385,8 +385,21 @@ export async function POST(request: Request) {
           ? rawB2cPreset
           : "water_can";
 
+    const normalizedPlanKey = normalizeLegacyPlanKey(planType);
+    const { data: selectedPlan } = await supa
+      .from("subscription_plans")
+      .select("*")
+      .eq(planId ? "id" : "plan_key", planId || normalizedPlanKey)
+      .maybeSingle();
+
+    const effectivePlanKey = selectedPlan?.plan_key || normalizedPlanKey;
+
     const enrichedModules: Record<string, any> = {
       ...normalizedModules,
+      payment_analytics:
+        enabledModules?.payment_analytics !== undefined
+          ? Boolean(enabledModules.payment_analytics)
+          : effectivePlanKey !== "free",
       store_id: finalStoreId,
       store_prefix: finalStorePrefix,
       store_email: contactEmail,
@@ -398,15 +411,6 @@ export async function POST(request: Request) {
         vendorPreset: resolvedB2cPreset === "custom" ? null : resolvedB2cPreset,
       };
     }
-
-    const normalizedPlanKey = normalizeLegacyPlanKey(planType);
-    const { data: selectedPlan } = await supa
-      .from("subscription_plans")
-      .select("*")
-      .eq(planId ? "id" : "plan_key", planId || normalizedPlanKey)
-      .maybeSingle();
-
-    const effectivePlanKey = selectedPlan?.plan_key || normalizedPlanKey;
     const effectiveEmployeeLimit =
       customOverrides?.max_employee_seats !== undefined && customOverrides?.max_employee_seats !== ""
         ? Math.max(0, Number(customOverrides.max_employee_seats))

@@ -20,6 +20,7 @@ export type BillPdfData = {
     rate?: number;
     amount?: number;
     unit?: string;
+    isReturn?: boolean;
   }>;
   subtotalCents?: number;
   subtotal?: number;
@@ -287,8 +288,8 @@ export function getInvoicePdfFilename(orderId?: string, businessName?: string, c
 }
 
 export async function generateBillPdf(data: BillPdfData) {
-  // Resolve logo URL from data or active business profile cache
-  let resolvedLogoUrl = data.logoUrl;
+  // Only fall back to cached logo URL if the active business has uploaded one (never inject a dummy logo)
+  let resolvedLogoUrl = data.logoUrl || undefined;
   if (!resolvedLogoUrl && typeof window !== "undefined") {
     try {
       const cached = localStorage.getItem("bftone_tenant_cache");
@@ -308,18 +309,16 @@ export async function generateBillPdf(data: BillPdfData) {
       }
     } catch {}
   }
-  if (!resolvedLogoUrl) {
-    resolvedLogoUrl = "/dummy-logo.svg?v=5";
-  } else if (resolvedLogoUrl.startsWith("/dummy-logo.svg") && !resolvedLogoUrl.includes("?")) {
-    resolvedLogoUrl = "/dummy-logo.svg?v=5";
+  if (resolvedLogoUrl && resolvedLogoUrl.startsWith("/dummy-logo.svg")) {
+    resolvedLogoUrl = undefined;
   }
 
   const {
     orderId,
     items = [],
-    customerName = "Protechsoft Technologies Pvt Ltd",
+    customerName = "",
     customerPhone = "",
-    customerAddress = "PACIFICA TECH PARK, Survey No.76, No.23, 2nd Floor, Block-1, Module No.2E, Core-3, Rajiv Gandhi Salai (OMR), Navalur, Chennai, Tamil Nadu, India - 600130",
+    customerAddress = "",
     customerGstin = "",
     date = new Date().toLocaleDateString("en-IN", { month: "short", day: "numeric", year: "numeric" }),
     dueDate,
@@ -331,7 +330,7 @@ export async function generateBillPdf(data: BillPdfData) {
     bankDetails,
     upiDetails,
     logoUrl = resolvedLogoUrl,
-    signatureUrl = "/default-signature.svg",
+    signatureUrl = "",
   } = data;
 
   // Compute values in Rupees
@@ -514,14 +513,22 @@ export async function generateBillPdf(data: BillPdfData) {
   doc.setFontSize(8.5);
   doc.setFont(fontName, "bold");
   doc.setTextColor(15, 23, 42);
-  doc.text(formatCafeName(businessName || "Royal Baker"), leftMargin + 4, cardY + 11);
+  doc.text(formatCafeName(businessName || "Merchant"), leftMargin + 4, cardY + 11);
 
   doc.setFont(fontName, "normal");
   doc.setFontSize(7.5);
   doc.setTextColor(71, 85, 105);
-  const bizAddrText = businessAddress + (businessPhone ? `\nPhone: ${businessPhone}` : "") + (businessGstin ? `\nGSTIN: ${businessGstin}` : "");
-  const bizAddrLines = doc.splitTextToSize(bizAddrText, cardWidth - 8);
-  doc.text(bizAddrLines, leftMargin + 4, cardY + 15.5);
+  const bizAddrText = [
+    businessAddress?.trim(),
+    businessPhone?.trim() ? `Phone: ${businessPhone.trim()}` : "",
+    businessGstin?.trim() ? `GSTIN: ${businessGstin.trim()}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  if (bizAddrText) {
+    const bizAddrLines = doc.splitTextToSize(bizAddrText, cardWidth - 8);
+    doc.text(bizAddrLines, leftMargin + 4, cardY + 15.5);
+  }
 
   // --- Right Card: Billed To (Same Soft Blue, No Border) ---
   const rightCardX = leftMargin + cardWidth + cardGap;
@@ -541,29 +548,41 @@ export async function generateBillPdf(data: BillPdfData) {
   doc.setFontSize(8.5);
   doc.setFont(fontName, "bold");
   doc.setTextColor(15, 23, 42);
-  doc.text(formatCafeName(customerName), rightCardX + 4, cardY + 11);
+  doc.text(formatCafeName(customerName || "Client / Recipient"), rightCardX + 4, cardY + 11);
 
   doc.setFont(fontName, "normal");
   doc.setFontSize(7.5);
   doc.setTextColor(71, 85, 105);
-  const custAddrFormatted = customerAddress + (customerPhone ? `\nPhone: ${customerPhone}` : "") + (customerGstin ? `\nGSTIN: ${customerGstin}` : "");
-  const custAddrLines = doc.splitTextToSize(custAddrFormatted, cardWidth - 8);
-  doc.text(custAddrLines, rightCardX + 4, cardY + 15.5);
+  const custAddrFormatted = [
+    customerAddress?.trim(),
+    customerPhone?.trim() ? `Phone: ${customerPhone.trim()}` : "",
+    customerGstin?.trim() ? `GSTIN: ${customerGstin.trim()}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  if (custAddrFormatted) {
+    const custAddrLines = doc.splitTextToSize(custAddrFormatted, cardWidth - 8);
+    doc.text(custAddrLines, rightCardX + 4, cardY + 15.5);
+  }
 
   currentY = cardY + cardHeight + 8;
 
   // ========================================================
   // 3. TABLE: ITEMS, QUANTITY, RATE, AMOUNT (Centered Alignment & ₹)
   // ========================================================
+  const returnRowIndices = new Set<number>();
   const tableBody = items.map((it, idx) => {
     const rateVal = it.rate !== undefined ? it.rate : (it.price_cents ? it.price_cents / 100 : 0);
     const amtVal = it.amount !== undefined ? it.amount : rateVal * it.qty;
+    const isRetRow = Boolean(it.isReturn || amtVal < 0);
+    if (isRetRow) returnRowIndices.add(idx);
+    const absAmt = Math.abs(amtVal);
 
     return [
-      `${idx + 1}.   ${it.name}${it.unit ? ` (${it.unit})` : ""}`,
-      it.qty.toLocaleString("en-IN"),
+      `${idx + 1}.   ${it.name}${it.unit ? ` (${it.unit})` : ""}${isRetRow ? "  [RETURNED / EXPIRED]" : ""}`,
+      isRetRow ? `-${it.qty.toLocaleString("en-IN")}` : it.qty.toLocaleString("en-IN"),
       `${sym}${rateVal.toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`,
-      `${sym}${amtVal.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+      `${isRetRow ? "-" : ""}${sym}${absAmt.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
     ];
   });
 
@@ -610,6 +629,14 @@ export async function generateBillPdf(data: BillPdfData) {
         drawBackgroundWatermark();
       }
     },
+    didParseCell: (hookData) => {
+      if (hookData.section === "body" && returnRowIndices.has(hookData.row.index)) {
+        hookData.cell.styles.fillColor = [255, 251, 235]; // Soft amber highlight
+        if (hookData.column.index === 0 || hookData.column.index === 1 || hookData.column.index === 3) {
+          hookData.cell.styles.textColor = [180, 83, 9]; // Amber-700
+        }
+      }
+    },
   });
 
   const finalY = (doc as any).lastAutoTable?.finalY || currentY + 45;
@@ -631,7 +658,12 @@ export async function generateBillPdf(data: BillPdfData) {
   const summaryValX = pageWidth - rightMargin;
 
   // --- Left: Total in words & Optional Bank/UPI Details ---
-  const wordsText = numberToIndianRupeesWords(rawTotal);
+  const wordsText =
+    rawTotal === 0
+      ? "Zero Rupees Only (Settled Replacement)"
+      : rawTotal < 0
+        ? `Credit of ${numberToIndianRupeesWords(Math.abs(rawTotal))}`
+        : numberToIndianRupeesWords(rawTotal);
 
   doc.setFontSize(8.5);
   doc.setFont(fontName, "bold");
@@ -751,13 +783,17 @@ export async function generateBillPdf(data: BillPdfData) {
   doc.line(summaryX, rightCalcY, summaryValX, rightCalcY);
   rightCalcY += 6;
 
-  // Total Amount (Bold Black)
+  // Total Amount (Bold Black / Amber for Net Credit)
   doc.setFont(fontName, "bold");
   doc.setFontSize(11);
-  doc.setTextColor(0, 0, 0); // Bold Black
-  doc.text("Total Amount", summaryX, rightCalcY);
+  doc.setTextColor(rawTotal < 0 ? 180 : 0, rawTotal < 0 ? 83 : 0, rawTotal < 0 ? 9 : 0);
+  doc.text(rawTotal < 0 ? "Net Credit" : "Total Amount", summaryX, rightCalcY);
   doc.setFontSize(11.5);
-  doc.text(`${sym}${rawTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`, summaryValX, rightCalcY, { align: "right" });
+  const formattedGrandTotal =
+    rawTotal < 0
+      ? `-${sym}${Math.abs(rawTotal).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`
+      : `${sym}${rawTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
+  doc.text(formattedGrandTotal, summaryValX, rightCalcY, { align: "right" });
 
   // Bottom underline
   rightCalcY += 2;
@@ -771,23 +807,33 @@ export async function generateBillPdf(data: BillPdfData) {
   const signatureMaxW = 56; 
   const signatureMaxH = 32; 
   const sigCenterX = summaryValX - (signatureMaxW / 2);
-  let actualSigHeight = 24; // default height if image fails
+  const resolvedSigUrl =
+    signatureUrl && !signatureUrl.startsWith("/default-signature.svg")
+      ? signatureUrl
+      : "";
+  let actualSigHeight = 16;
 
-  try {
-    const sigData = await loadImageData(signatureUrl || "/default-signature.svg");
-    if (sigData) {
-      const sigAspect = sigData.width / sigData.height;
-      let drawSigW = signatureMaxW;
-      let drawSigH = drawSigW / sigAspect;
-      if (drawSigH > signatureMaxH) {
-        drawSigH = signatureMaxH;
-        drawSigW = drawSigH * sigAspect;
+  if (resolvedSigUrl) {
+    try {
+      const sigData = await loadImageData(resolvedSigUrl);
+      if (sigData) {
+        const sigAspect = sigData.width / sigData.height;
+        let drawSigW = signatureMaxW;
+        let drawSigH = drawSigW / sigAspect;
+        if (drawSigH > signatureMaxH) {
+          drawSigH = signatureMaxH;
+          drawSigW = drawSigH * sigAspect;
+        }
+        actualSigHeight = drawSigH;
+        doc.addImage(sigData.dataUrl, "PNG", sigCenterX - drawSigW / 2, signatureY, drawSigW, drawSigH);
       }
-      actualSigHeight = drawSigH;
-      doc.addImage(sigData.dataUrl, "PNG", sigCenterX - drawSigW / 2, signatureY, drawSigW, drawSigH);
+    } catch (e) {
+      console.warn("Signature render error in PDF:", e);
     }
-  } catch (e) {
-    console.warn("Signature render error in PDF:", e);
+  } else {
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.3);
+    doc.line(sigCenterX - 24, signatureY + actualSigHeight, sigCenterX + 24, signatureY + actualSigHeight);
   }
 
   // Authorised Signatory Text positioned right below signature image

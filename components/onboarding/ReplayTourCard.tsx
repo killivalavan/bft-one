@@ -12,17 +12,17 @@ export function ReplayTourCard() {
   }
 
   return (
-    <div className="rounded-3xl bg-gradient-to-r from-[#0B132B] via-[#111D42] to-[#1E3A8A] text-white border border-slate-800 shadow-sm p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-      <div className="flex items-start gap-3.5 min-w-0">
-        <div className="w-10 h-10 rounded-2xl bg-blue-500/20 border border-blue-400/30 text-blue-300 flex items-center justify-center shrink-0">
-          <Sparkles size={19} />
+    <div className="rounded-2xl bg-white border border-slate-200/80 shadow-xs px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+          <Sparkles size={17} />
         </div>
-        <div className="min-w-0 space-y-1">
-          <h2 className="text-sm sm:text-base font-extrabold tracking-tight">
+        <div className="min-w-0">
+          <h2 className="text-xs sm:text-sm font-bold text-slate-900 tracking-tight">
             Workspace Walkthrough &amp; Interactive Demo
           </h2>
-          <p className="text-xs text-slate-300 leading-relaxed max-w-xl">
-            Need a quick refresher on every page in your sidebar? Replay the guided spotlight tour anytime or bring back the first-visit capability cards across all pages.
+          <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 truncate sm:whitespace-normal">
+            Replay the guided sidebar tour anytime or restore first-visit tips across pages.
           </p>
         </div>
       </div>
@@ -31,18 +31,18 @@ export function ReplayTourCard() {
         <button
           type="button"
           onClick={() => tour.replayTour({ mode: "tour" })}
-          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
         >
-          <Play size={13} className="fill-current" />
+          <Play size={12} className="fill-current" />
           <span>Replay Guided Tour</span>
         </button>
         <button
           type="button"
           onClick={() => tour.replayTour({ resetPageTips: true, mode: "welcome" })}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 hover:text-slate-800 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
         >
-          <RotateCcw size={13} />
-          <span>Reset Page Intro Cards</span>
+          <RotateCcw size={12} />
+          <span>Reset Page Tips</span>
         </button>
       </div>
     </div>

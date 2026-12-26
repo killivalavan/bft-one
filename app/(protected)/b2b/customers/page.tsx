@@ -19,7 +19,9 @@ import {
   getDateRangeInterval,
   type CafeCustomer,
 } from "@/lib/utils/bakerUtils";
-import { generateWhatsAppSlipMessage } from "@/lib/utils/b2bSlipWhatsapp";
+import { generateWhatsAppSlipMessage, summarizeB2BSlip } from "@/lib/utils/b2bSlipWhatsapp";
+import { resolveStoreWhatsAppConfig } from "@/lib/whatsapp/whatsappConfig";
+import { openWhatsAppDeepLink } from "@/lib/whatsapp/deepLink";
 import {
   fetchB2BClients,
   saveB2BClient,
@@ -249,16 +251,13 @@ export default function BakerCustomersPage() {
       let deliveryDues = 0;
       let returnCredits = 0;
       clientInvoices.forEach((inv) => {
-        const isRet = Boolean(
-          inv.isReturn ||
-          inv.is_return ||
-          (inv.invoiceNumber || inv.slip_number || "").startsWith("RET-") ||
-          (inv.title || "").includes("RETURN") ||
-          (inv.totalAmount ?? inv.total_amount ?? 0) < 0
-        );
-        const total = Math.abs(Number(inv.totalAmount ?? inv.total_amount ?? 0));
-        const paid = Math.abs(Number(inv.paidAmount ?? inv.paid_amount ?? 0));
         const s = String(inv.status || "").toLowerCase();
+        if (s === "paid") return;
+        const summary = summarizeB2BSlip(inv);
+        const rawTotal = Number(inv.totalAmount ?? inv.total_amount ?? summary.netTotal ?? 0);
+        const isRet = summary.isPureReturn || rawTotal < 0;
+        const total = Math.abs(rawTotal);
+        const paid = Math.abs(Number(inv.paidAmount ?? inv.paid_amount ?? 0));
 
         if (isRet) {
           returnCredits += Math.max(0, total - paid);
@@ -303,13 +302,12 @@ export default function BakerCustomersPage() {
   const totalClientsCount = cafesWithLedger.length;
   const totalBilledAll = cafesWithLedger.reduce((acc, c) => acc + c.totalBilled, 0);
   const totalReturnsAll = useMemo(() => {
-    return invoices
-      .filter((inv) => inv.isReturn || (inv.invoiceNumber || inv.slip_number || "").startsWith("RET-") || Number(inv.totalAmount ?? inv.total_amount ?? 0) < 0)
-      .reduce((acc, inv) => acc + Math.abs(Number(inv.totalAmount ?? inv.total_amount ?? 0)), 0);
+    return invoices.reduce((acc, inv) => acc + summarizeB2BSlip(inv).returnDeduction, 0);
   }, [invoices]);
   const totalOutstandingAll = cafesWithLedger.reduce((acc, c) => acc + c.unpaidDues, 0);
   const totalPendingSettlementsCount = invoices.filter((inv) => {
     const s = String(inv.status || "").toLowerCase();
+    if (s === "paid") return false;
     const due = Number(inv.balanceDue ?? inv.balance_due ?? (Number(inv.totalAmount || inv.total_amount || 0) - Number(inv.paidAmount || inv.paid_amount || 0)));
     return (s === "unpaid" || s === "pending") || due > 0;
   }).length;
@@ -496,31 +494,27 @@ export default function BakerCustomersPage() {
     const sorted = [...slips].sort((a, b) => getSlipDate(a).getTime() - getSlipDate(b).getTime());
 
     sorted.forEach((slip) => {
-      const isRet = Boolean(slip.isReturn || (slip.invoiceNumber || slip.slip_number || "").startsWith("RET-") || (slip.totalAmount || slip.total_amount || 0) < 0);
-      const items = slip.items && slip.items.length > 0 ? slip.items : null;
+      const summary = summarizeB2BSlip(slip);
       const slipNum = slip.invoiceNumber || slip.slip_number || "SLIP";
       const stName = slip.customerName || slip.client_name || "Partner Store";
 
-      if (items) {
-        items.forEach((it: any) => {
-          const qty = Number(it.qty) || 0;
-          const rate = Number(it.rate) || 0;
-          const amount = isRet ? -Math.abs(it.amount || qty * rate) : Math.abs(it.amount || qty * rate);
-
+      if (summary.allItems.length > 0) {
+        summary.allItems.forEach((it) => {
           list.push({
             date: slip.date || format(getSlipDate(slip), "MMM dd, yyyy"),
             slipNumber: slipNum,
-            isReturn: isRet,
+            isReturn: it.isReturn,
             storeName: stName,
             productName: capitalizeWords(it.name || "Assorted Bakery"),
-            qty,
+            qty: it.qty,
             unit: it.unit || "pcs",
-            rate,
-            amount,
-            notes: isRet ? "Returned Stock" : "Delivered",
+            rate: it.rate,
+            amount: it.amount,
+            notes: it.isReturn ? "Returned Stock" : "Delivered",
           });
         });
       } else {
+        const isRet = summary.isPureReturn;
         const amt = slip.totalAmount || slip.total_amount || 0;
         list.push({
           date: slip.date || format(getSlipDate(slip), "MMM dd, yyyy"),
@@ -579,25 +573,16 @@ export default function BakerCustomersPage() {
 
     const transactions = buildTransactionsFromSlips(matchingSlips);
 
-    const deliverySlips = matchingSlips.filter(
-      (s) => !s.isReturn && !(s.invoiceNumber || s.slip_number || "").startsWith("RET-") && (Number(s.totalAmount ?? s.total_amount ?? 0) >= 0)
-    );
-    const returnSlips = matchingSlips.filter(
-      (s) => s.isReturn || (s.invoiceNumber || s.slip_number || "").startsWith("RET-") || (Number(s.totalAmount ?? s.total_amount ?? 0) < 0)
-    );
+    const slipSummaries = matchingSlips.map((s) => summarizeB2BSlip(s));
+    const totalDeliveredSlips = slipSummaries.filter((s) => s.hasDeliveries).length;
+    const totalReturnedSlips = slipSummaries.filter((s) => s.hasReturns).length;
 
-    const totalDeliveryValue = deliverySlips.reduce((acc, s) => acc + Math.abs(Number(s.totalAmount ?? s.total_amount ?? 0)), 0);
-    const totalReturnValue = returnSlips.reduce((acc, s) => acc + Math.abs(Number(s.totalAmount ?? s.total_amount ?? 0)), 0);
+    const totalDeliveryValue = slipSummaries.reduce((acc, s) => acc + s.grossDelivered, 0);
+    const totalReturnValue = slipSummaries.reduce((acc, s) => acc + s.returnDeduction, 0);
     const netPeriodValue = totalDeliveryValue - totalReturnValue;
 
-    const totalDeliveredQty = deliverySlips.reduce(
-      (acc, s) => acc + (s.items || []).reduce((q: number, it: any) => q + (Number(it.qty) || 0), 0),
-      0
-    );
-    const totalReturnedQty = returnSlips.reduce(
-      (acc, s) => acc + (s.items || []).reduce((q: number, it: any) => q + (Number(it.qty) || 0), 0),
-      0
-    );
+    const totalDeliveredQty = slipSummaries.reduce((acc, s) => acc + s.deliveredQty, 0);
+    const totalReturnedQty = slipSummaries.reduce((acc, s) => acc + s.returnedQty, 0);
 
     const pdfData: CombinedLedgerPdfData = {
       businessName: business?.name || "CounterCub Dispatch",
@@ -611,10 +596,10 @@ export default function BakerCustomersPage() {
       address: client.address,
       periodLabel: label,
       exportDate: format(new Date(), "MMM dd, yyyy • hh:mm a"),
-      totalDeliveredSlips: deliverySlips.length,
+      totalDeliveredSlips,
       totalDeliveredQty,
       totalDeliveryValue,
-      totalReturnedSlips: returnSlips.length,
+      totalReturnedSlips,
       totalReturnedQty,
       totalReturnValue,
       netPeriodValue,
@@ -929,7 +914,7 @@ export default function BakerCustomersPage() {
                       <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block truncate">Slips</span>
                       <span className="text-xs font-black text-[#0F172A] mt-0.5 block truncate">
                         {c.slipsCount}
-                        {c.returnSlipsCount > 0 && <span className="text-[9.5px] text-amber-700 ml-0.5">({c.returnSlipsCount} ret)</span>}
+                        {c.returnSlipsCount > 0 && <span className="text-[9.5px] text-amber-700 ml-0.5">({c.returnSlipsCount} {c.returnSlipsCount === 1 ? "return" : "returns"})</span>}
                       </span>
                     </div>
                     <div className="min-w-0 border-l border-slate-200">
@@ -1067,11 +1052,11 @@ export default function BakerCustomersPage() {
                       <td className="py-3 px-3">
                         <div className="flex items-center gap-1 flex-wrap">
                           <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[10.5px] font-bold border border-blue-200/60 whitespace-nowrap">
-                            {c.deliverySlipsCount} del
+                            {c.deliverySlipsCount} {c.deliverySlipsCount === 1 ? "delivery" : "deliveries"}
                           </span>
                           {c.returnSlipsCount > 0 && (
                             <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-800 text-[10px] font-bold border border-amber-200/60 whitespace-nowrap">
-                              {c.returnSlipsCount} ret
+                              {c.returnSlipsCount} {c.returnSlipsCount === 1 ? "return" : "returns"}
                             </span>
                           )}
                         </div>
@@ -1516,7 +1501,7 @@ export default function BakerCustomersPage() {
                   <div className="p-3.5 rounded-2xl bg-blue-50 border border-blue-200/80">
                     <span className="text-[10px] font-bold text-blue-800 uppercase tracking-wider block truncate">{activityLabel}</span>
                     <span className="text-base sm:text-lg font-black text-blue-700 mt-0.5 block truncate">
-                      {periodDeliverySlips.length} del {periodReturnSlips.length > 0 && `• ${periodReturnSlips.length} ret`}
+                      {periodDeliverySlips.length} {periodDeliverySlips.length === 1 ? "delivery" : "deliveries"} {periodReturnSlips.length > 0 && `• ${periodReturnSlips.length} ${periodReturnSlips.length === 1 ? "return" : "returns"}`}
                     </span>
                     <span className="text-[10px] text-blue-600 font-medium mt-0.5 block truncate">
                       {filteredClientSlips.length} slips in range
@@ -1527,8 +1512,9 @@ export default function BakerCustomersPage() {
                 {/* Mobile View: Vertical Transaction Slip Cards (Zero horizontal scroll; all details visible) */}
                 <div className="md:hidden space-y-2.5">
                   {filteredClientSlips.map((slip) => {
-                    const isRet = Boolean(slip.isReturn || (slip.invoiceNumber || "").startsWith("RET-") || (slip.totalAmount || 0) < 0);
-                    const items = slip.items && slip.items.length > 0 ? slip.items : null;
+                    const summary = summarizeB2BSlip(slip);
+                    const isRet = summary.isPureReturn || Number(slip.totalAmount ?? slip.total_amount ?? 0) < 0;
+                    const isMixed = summary.isMixed;
                     const absTotal = Math.abs(slip.totalAmount || 0);
 
                     return (
@@ -1546,10 +1532,10 @@ export default function BakerCustomersPage() {
                               <span
                                 className={cn(
                                   "px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider",
-                                  isRet ? "bg-amber-100 text-amber-800 border border-amber-200" : "bg-blue-100 text-blue-800 border border-blue-200"
+                                  isRet || isMixed ? "bg-amber-100 text-amber-800 border border-amber-200" : "bg-blue-100 text-blue-800 border border-blue-200"
                                 )}
                               >
-                                {isRet ? "Return" : "Delivery"}
+                                {isMixed ? "Delivery + Return" : isRet ? "Return" : "Delivery"}
                               </span>
                               {!isRet && (
                                 <span
@@ -1580,25 +1566,24 @@ export default function BakerCustomersPage() {
                         </div>
 
                         {/* Line Items List */}
-                        {items && items.length > 0 ? (
+                        {summary.allItems.length > 0 ? (
                           <div className="p-2 rounded-xl bg-slate-50 border border-slate-200/60 divide-y divide-slate-200/50 space-y-1 text-xs">
-                            {items.map((it: any, iIdx: number) => {
-                              const qty = Number(it.qty) || 0;
-                              const rate = Number(it.rate) || 0;
-                              const itemAmt = Math.abs(it.amount || qty * rate);
+                            {summary.allItems.map((it, iIdx) => {
+                              const itemAmt = Math.abs(it.amount || it.qty * it.rate);
 
                               return (
                                 <div key={iIdx} className={cn("flex items-center justify-between gap-2", iIdx > 0 && "pt-1")}>
                                   <div className="min-w-0">
-                                    <p className="font-semibold text-slate-800 truncate text-[11.5px]">
+                                    <p className={cn("font-semibold truncate text-[11.5px]", it.isReturn ? "text-amber-900" : "text-slate-800")}>
                                       {capitalizeWords(it.name || "Assorted Bakery")}
+                                      {it.isReturn && <span className="ml-1 text-[9px] font-black uppercase text-amber-800 bg-amber-100 px-1 rounded">Ret</span>}
                                     </p>
                                     <p className="text-[10px] text-slate-400">
-                                      {qty} {it.unit || "pcs"} {rate > 0 ? `@ ₹${rate}` : ""}
+                                      {it.qty} {it.unit || "pcs"} {it.rate > 0 ? `@ ₹${it.rate}` : ""}
                                     </p>
                                   </div>
-                                  <span className={cn("font-bold text-xs shrink-0", isRet ? "text-amber-700" : "text-slate-800")}>
-                                    {isRet ? "-" : ""}₹{itemAmt.toLocaleString("en-IN")}
+                                  <span className={cn("font-bold text-xs shrink-0", it.isReturn ? "text-amber-700" : "text-slate-800")}>
+                                    {it.isReturn ? "-" : ""}₹{itemAmt.toLocaleString("en-IN")}
                                   </span>
                                 </div>
                               );
@@ -1894,11 +1879,14 @@ export default function BakerCustomersPage() {
               </div>
 
               <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 max-h-48 overflow-y-auto">
-                {(viewingSlipDetails.items || []).map((it: any, idx: number) => (
-                  <div key={idx} className="p-2.5 flex items-center justify-between text-xs">
-                    <span>{it.qty}x {capitalizeWords(it.name)}</span>
-                    <span className={cn("font-bold", isRet ? "text-amber-700" : "text-[#0F172A]")}>
-                      {isRet ? "-" : ""}₹{Math.abs((it.amount || it.qty * it.rate) || 0).toLocaleString("en-IN")}
+                {summarizeB2BSlip(viewingSlipDetails).allItems.map((it, idx) => (
+                  <div key={idx} className={cn("p-2.5 flex items-center justify-between text-xs", it.isReturn && "bg-amber-50/50")}>
+                    <span>
+                      {it.qty}x {capitalizeWords(it.name)}
+                      {it.isReturn && <span className="ml-1.5 text-[9.5px] font-black uppercase text-amber-800 bg-amber-100 px-1 py-0.2 rounded">Returned</span>}
+                    </span>
+                    <span className={cn("font-bold", it.isReturn ? "text-amber-700" : "text-[#0F172A]")}>
+                      {it.isReturn ? "-" : ""}₹{Math.abs(it.amount || it.qty * it.rate || 0).toLocaleString("en-IN")}
                     </span>
                   </div>
                 ))}
@@ -1915,9 +1903,10 @@ export default function BakerCustomersPage() {
                 <button
                   type="button"
                   onClick={async () => {
+                    const summary = summarizeB2BSlip(viewingSlipDetails);
                     const pdfData: BillPdfData = {
                       orderId: viewingSlipDetails.invoiceNumber,
-                      invoiceTitle: isRet ? "RETURN & CREDIT SLIP" : "DELIVERY SLIP",
+                      invoiceTitle: summary.isMixed ? "DELIVERY & RETURN SLIP" : isRet ? "RETURN & CREDIT SLIP" : "DELIVERY SLIP",
                       businessName: business?.name || "Dispatch Central",
                       businessPhone: business?.phone || "+91 98765 43210",
                       businessAddress: business?.address || undefined,
@@ -1927,12 +1916,19 @@ export default function BakerCustomersPage() {
                       customerName: viewingSlipDetails.customerName,
                       customerPhone: viewingSlipDetails.customerPhone,
                       date: viewingSlipDetails.date,
-                      items: (viewingSlipDetails.items || []).map((it: any) => ({
-                        ...it,
-                        amount: Math.abs(it.amount || it.qty * it.rate),
+                      items: summary.allItems.map((it) => ({
+                        name: capitalizeWords(it.name),
+                        qty: it.qty,
+                        unit: it.unit,
+                        rate: it.rate,
+                        amount: summary.isMixed ? it.amount : Math.abs(it.amount),
+                        isReturn: it.isReturn,
                       })),
-                      subtotal: absTotal,
-                      totalAmount: absTotal,
+                      subtotal: summary.isMixed ? summary.grossDelivered : absTotal,
+                      customAdjustments: summary.isMixed && summary.returnDeduction > 0
+                        ? [{ label: "Less: Returned / Expired", amount: summary.returnDeduction, type: "deduction" }]
+                        : undefined,
+                      totalAmount: summary.isMixed ? summary.netTotal : (isRet ? -absTotal : absTotal),
                       paymentMode: isRet ? "Adjusted / Deducted from Balance" : "Pending Settlement",
                     };
                     const { generateBillPdf } = await import("@/lib/utils/billPdf");
@@ -1949,14 +1945,16 @@ export default function BakerCustomersPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    const items = (viewingSlipDetails.items || []).map((it: any) => ({
+                    const summary = summarizeB2BSlip(viewingSlipDetails);
+                    const items = summary.allItems.map((it) => ({
                       name: capitalizeWords(it.name),
                       qty: it.qty,
                       rate: it.rate,
                       amount: it.amount,
+                      isReturn: it.isReturn,
                     }));
 
-                    const { message, waUrl } = generateWhatsAppSlipMessage({
+                    const { message } = generateWhatsAppSlipMessage({
                       slip: {
                         invoiceNumber: viewingSlipDetails.invoiceNumber,
                         date: viewingSlipDetails.date,
@@ -1964,17 +1962,20 @@ export default function BakerCustomersPage() {
                         customerPhone: viewingSlipDetails.customerPhone || "",
                         totalAmount: viewingSlipDetails.totalAmount,
                         status: viewingSlipDetails.status,
+                        isReturn: summary.isPureReturn,
+                        title: viewingSlipDetails.title,
                         items,
                       },
                       business,
-                      isReturn: isRet,
+                      isReturn: summary.isPureReturn,
                     });
 
-                    if (typeof navigator !== "undefined" && navigator.clipboard) {
-                      navigator.clipboard.writeText(message).catch(() => {});
-                    }
-
-                    window.open(waUrl, "_blank");
+                    const waConfig = resolveStoreWhatsAppConfig(business);
+                    void openWhatsAppDeepLink({
+                      phone: viewingSlipDetails.customerPhone || "",
+                      message,
+                      defaultCountryCode: waConfig.default_country_code,
+                    });
                   }}
                   className="flex-1 py-2.5 rounded-xl text-xs font-extrabold bg-[#16A34A] hover:bg-[#15803D] text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
                 >

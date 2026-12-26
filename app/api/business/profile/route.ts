@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
 import { normalizeLoyaltyConfig } from "@/lib/services/customerLoyaltyEngine";
+import { normalizeWhatsAppConfig } from "@/lib/whatsapp/whatsappConfig";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +52,7 @@ export async function POST(request: Request) {
       upi_qr_url,
       timesheet_enabled,
       loyalty_config,
+      whatsapp_config,
       geofence_lat,
       geofence_lng,
       geofence_radius_meters,
@@ -100,7 +102,8 @@ export async function POST(request: Request) {
       upi_id !== undefined ||
       upi_qr_url !== undefined ||
       timesheet_enabled !== undefined ||
-      loyalty_config !== undefined
+      loyalty_config !== undefined ||
+      whatsapp_config !== undefined
     ) {
       const { data: currentBiz } = await supa
         .from("businesses")
@@ -134,6 +137,9 @@ export async function POST(request: Request) {
       }
       if (loyalty_config !== undefined) {
         nextModules.loyalty_config = normalizeLoyaltyConfig(loyalty_config);
+      }
+      if (whatsapp_config !== undefined) {
+        nextModules.whatsapp_config = normalizeWhatsAppConfig(whatsapp_config);
       }
 
       updatePayload.enabled_modules = nextModules;

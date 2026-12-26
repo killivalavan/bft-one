@@ -29,6 +29,13 @@ import {
   normalizeLoyaltyConfig,
   type LoyaltyConfig,
 } from "@/lib/services/customerLoyaltyEngine";
+import {
+  DEFAULT_WHATSAPP_CONFIG,
+  normalizeWhatsAppConfig,
+  type WhatsAppStoreConfig,
+} from "@/lib/whatsapp/whatsappConfig";
+import { generateWhatsAppSlipMessage } from "@/lib/utils/b2bSlipWhatsapp";
+import { MessageCircle } from "lucide-react";
 
 const ROOT_TEMPLATE_BUSINESS_ID = "a0000000-0000-0000-0000-000000000001";
 const LEGACY_DUMMY_PHONE = "+91 98765 43210";
@@ -72,6 +79,15 @@ export function StoreSettings() {
   const [loyaltyConfig, setLoyaltyConfig] = useState<LoyaltyConfig>(() =>
     normalizeLoyaltyConfig((business as any)?.enabled_modules?.loyalty_config)
   );
+  const [whatsappConfig, setWhatsappConfig] = useState<WhatsAppStoreConfig>(() => {
+    if (typeof window !== "undefined" && business?.id) {
+      try {
+        const extra = JSON.parse(localStorage.getItem(`bftone_tenant_extra_${business.id}`) || "{}");
+        if (extra.whatsapp_config) return normalizeWhatsAppConfig(extra.whatsapp_config);
+      } catch {}
+    }
+    return normalizeWhatsAppConfig((business as any)?.enabled_modules?.whatsapp_config);
+  });
 
   const isInitialRoot = business?.id === ROOT_TEMPLATE_BUSINESS_ID;
   const [name, setName] = useState(formatCafeName(business?.name || ""));
@@ -280,6 +296,11 @@ export function StoreSettings() {
       setTimesheetEnabled(isModuleEnabled("timesheet"));
       setLoyaltyConfig(
         normalizeLoyaltyConfig((business as any).enabled_modules?.loyalty_config)
+      );
+      setWhatsappConfig(
+        normalizeWhatsAppConfig(
+          (business as any).enabled_modules?.whatsapp_config || localExtra.whatsapp_config
+        )
       );
     }
   }, [business?.id, business?.logo_url, (business as any)?.signature_url, (business as any)?.upi_id, (business as any)?.enabled_modules]);
@@ -909,6 +930,7 @@ export function StoreSettings() {
         upi_qr_url: upiQrUrl.trim(),
         timesheet_enabled: Boolean(timesheetEnabled),
         loyalty_config: normalizeLoyaltyConfig(loyaltyConfig),
+        whatsapp_config: normalizeWhatsAppConfig(whatsappConfig),
         geofence_lat: numLat,
         geofence_lng: numLng,
         geofence_radius_meters: numRadius,
@@ -2206,6 +2228,186 @@ export function StoreSettings() {
                 })()}
               </>
             )}
+          </div>
+        </section>
+
+        {/* Section: WhatsApp Slips & Sharing (100% Free) */}
+        <section className="bg-white rounded-2xl border border-[#E2E8F0] shadow-xs overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#F1F5F9] flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-gradient-to-r from-emerald-50/70 to-white">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-emerald-100 border border-emerald-200 flex items-center justify-center shrink-0">
+                <MessageCircle className="w-4.5 h-4.5 text-emerald-700" aria-hidden="true" />
+              </div>
+              <div>
+                <h3 className="text-sm font-extrabold text-[#0F172A]">
+                  WhatsApp Slips &amp; Sharing
+                </h3>
+                <p className="text-xs text-[#64748B]">
+                  100% free 1-tap WhatsApp deep links for B2B delivery &amp; return slips (₹0 per message).
+                </p>
+              </div>
+            </div>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200 self-start sm:self-center">
+              FREE · NO API
+            </span>
+          </div>
+
+          <div className="p-5 space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-[#475569]">
+                  Default Country Code
+                </label>
+                <div className="flex items-center gap-2">
+                  <span className="h-10 px-3 rounded-xl bg-slate-100 border border-slate-200 text-slate-600 text-sm font-bold flex items-center">
+                    +
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={whatsappConfig.default_country_code}
+                    onChange={(e) =>
+                      setWhatsappConfig((prev) => ({
+                        ...prev,
+                        default_country_code: e.target.value.replace(/[^0-9]/g, "").slice(0, 4),
+                      }))
+                    }
+                    placeholder="91"
+                    className="flex-1 h-10 px-3 rounded-xl border border-[#CBD5E1] text-sm font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+                  />
+                </div>
+                <p className="text-[10.5px] text-[#64748B]">
+                  Auto-prefixed to 10-digit client numbers (e.g., 91, 971, 44).
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-[#475569]">
+                  Store Contact Number (Optional)
+                </label>
+                <input
+                  type="tel"
+                  value={whatsappConfig.whatsapp_phone}
+                  onChange={(e) =>
+                    setWhatsappConfig((prev) => ({
+                      ...prev,
+                      whatsapp_phone: e.target.value.slice(0, 40),
+                    }))
+                  }
+                  placeholder={phone || "Falls back to store phone"}
+                  className="w-full h-10 px-3 rounded-xl border border-[#CBD5E1] text-sm font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+                />
+                <p className="text-[10.5px] text-[#64748B]">
+                  Shown inside slip messages for client callbacks.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-[#475569]">
+                  Launch Mode
+                </label>
+                <select
+                  value={whatsappConfig.launch_mode}
+                  onChange={(e) =>
+                    setWhatsappConfig((prev) => ({
+                      ...prev,
+                      launch_mode: e.target.value === "preview" ? "preview" : "instant",
+                    }))
+                  }
+                  className="w-full h-10 px-3 rounded-xl border border-[#CBD5E1] bg-white text-sm font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+                >
+                  <option value="instant">Instant 1-Tap Open</option>
+                  <option value="preview">Preview &amp; Edit Before Opening</option>
+                </select>
+                <p className="text-[10.5px] text-[#64748B]">
+                  Always prompts if a client phone is missing.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {[
+                { key: "include_upi" as const, label: "Include UPI ID", desc: "Show payment UPI in slip" },
+                { key: "include_contact_phone" as const, label: "Include Contact Phone", desc: "Show store callback number" },
+                { key: "include_item_rates" as const, label: "Include Item Rates", desc: "Show @ ₹rate per item" },
+              ].map((item) => (
+                <label
+                  key={item.key}
+                  className="flex items-start gap-3 p-3 rounded-xl border border-[#E2E8F0] hover:bg-slate-50/70 cursor-pointer transition"
+                >
+                  <input
+                    type="checkbox"
+                    checked={whatsappConfig[item.key]}
+                    onChange={(e) =>
+                      setWhatsappConfig((prev) => ({ ...prev, [item.key]: e.target.checked }))
+                    }
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <div>
+                    <p className="text-xs font-bold text-[#0F172A]">{item.label}</p>
+                    <p className="text-[11px] text-[#64748B]">{item.desc}</p>
+                  </div>
+                </label>
+              ))}
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-[#475569]">
+                  Custom Footer Note (Optional)
+                </label>
+                <span className="text-[10.5px] text-[#64748B] font-mono">
+                  {whatsappConfig.custom_footer.length}/240
+                </span>
+              </div>
+              <input
+                type="text"
+                maxLength={240}
+                value={whatsappConfig.custom_footer}
+                onChange={(e) =>
+                  setWhatsappConfig((prev) => ({
+                    ...prev,
+                    custom_footer: e.target.value.slice(0, 240),
+                  }))
+                }
+                placeholder="Thank you for your business and continued support!"
+                className="w-full h-10 px-3 rounded-xl border border-[#CBD5E1] text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+              />
+            </div>
+
+            <div className="rounded-xl bg-[#ECFDF5]/60 border border-emerald-200/80 p-3.5">
+              <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-emerald-800 mb-2">
+                Live B2B Slip Preview
+              </p>
+              <pre className="whitespace-pre-wrap break-words font-sans text-[11.5px] leading-relaxed text-[#0F172A] bg-white rounded-xl border border-emerald-200/70 p-3 shadow-2xs max-h-56 overflow-y-auto">
+                {generateWhatsAppSlipMessage({
+                  slip: {
+                    invoiceNumber: "SLIP-1042",
+                    date: new Date().toISOString().split("T")[0],
+                    customerName: "Sample Partner Cafe",
+                    customerPhone: "9876543210",
+                    totalAmount: 1200,
+                    paidAmount: 0,
+                    balanceDue: 1200,
+                    status: "unpaid",
+                    items: [
+                      { name: "Sourdough Loaf", qty: 4, rate: 200, amount: 800 },
+                      { name: "Butter Croissant", qty: 8, rate: 50, amount: 400 },
+                    ],
+                  },
+                  business: {
+                    id: business?.id,
+                    name: name || business?.name || "Your Business",
+                    phone: phone || "",
+                    upi_id: upiId || "",
+                    enabled_modules: {
+                      whatsapp_config: normalizeWhatsAppConfig(whatsappConfig),
+                    },
+                  },
+                }).message}
+              </pre>
+            </div>
           </div>
         </section>
 
