@@ -379,7 +379,7 @@ export default function InvoicesPage() {
     if (business) {
       setBilledByName(business.name || "");
       setLogoUrl(business.logo_url || null);
-      setSignatureUrl((business as any)?.signature_url || "/default-signature.svg");
+      setSignatureUrl((business as any)?.signature_url || "");
       setBilledByAddress((business as any)?.address || "");
       setBilledByPhone((business as any)?.phone || "");
       setBilledByGstin((business as any)?.gstin || "");
@@ -1085,7 +1085,7 @@ export default function InvoicesPage() {
         bankDetails: showBankDetails ? bankDetails : undefined,
         upiDetails: showUpiDetails ? upiDetails : undefined,
         logoUrl: logoUrl || undefined,
-        signatureUrl: signatureUrl || "/default-signature.svg",
+        signatureUrl: signatureUrl && !signatureUrl.startsWith("/default-signature.svg") ? signatureUrl : "",
         currencySymbol: "₹",
       };
 
@@ -2483,7 +2483,11 @@ export default function InvoicesPage() {
                         </div>
 
                         <p className="text-xs text-slate-600 leading-relaxed min-h-[44px] max-w-xl">
-                          {billedByAddress || "255, Rajiv Gandhi Salai (OMR), Navalur, Chennai, Tamil Nadu, India - 600130"}
+                          {billedByAddress || (
+                            <span className="italic text-slate-400">
+                              No store address configured — click Edit or update in Business Profile
+                            </span>
+                          )}
                         </p>
                       </div>
 
@@ -2587,9 +2591,7 @@ export default function InvoicesPage() {
                     <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200/90 text-[11px] text-emerald-800">
                       <ArrowRightLeft className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                       <span className="font-semibold">
-                        {billedToName.toLowerCase().includes("bft") || billedToName.toLowerCase().includes("tea") || billedToName.toLowerCase().includes("navalur")
-                          ? "Connected CounterCub Cafe (BFT Navalur) — 1-Click stock inward & settlement active"
-                          : "B2B Supply Bridge active for connected partner cafes"}
+                        B2B Supply Bridge active for connected partner stores
                       </span>
                     </div>
                   )}
@@ -3517,24 +3519,32 @@ export default function InvoicesPage() {
                             }}
                           />
                         </label>
-                        <button
-                          type="button"
-                          onClick={() => setSignatureUrl("/default-signature.svg")}
-                          className="text-[11px] text-zinc-400 hover:text-zinc-600 font-bold cursor-pointer"
-                        >
-                          Reset
-                        </button>
+                        {signatureUrl && !signatureUrl.startsWith("/default-signature.svg") && (
+                          <button
+                            type="button"
+                            onClick={() => setSignatureUrl("")}
+                            className="text-[11px] text-zinc-400 hover:text-zinc-600 font-bold cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        )}
                       </div>
                     </div>
 
                     {/* Square Signature Container */}
                     <div className="w-32 h-32 mx-auto bg-white rounded-xl border border-dashed border-blue-200 hover:border-blue-400 transition-colors flex items-center justify-center overflow-hidden p-2 shadow-2xs">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={signatureUrl || "/default-signature.svg"}
-                        alt="Signature"
-                        className="max-h-full max-w-full object-contain"
-                      />
+                      {signatureUrl && !signatureUrl.startsWith("/default-signature.svg") ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={signatureUrl}
+                          alt="Signature"
+                          className="max-h-full max-w-full object-contain"
+                        />
+                      ) : (
+                        <span className="text-[10px] font-semibold text-slate-400 text-center px-2">
+                          No signature uploaded
+                        </span>
+                      )}
                     </div>
                     <p className="text-center text-[10px] text-zinc-400 font-bold uppercase tracking-wider">Authorised Signatory</p>
                   </div>

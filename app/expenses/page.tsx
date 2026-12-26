@@ -310,18 +310,7 @@ export default function ExpensesPage() {
                 }
             } catch { }
         }
-        try {
-            const { data: b } = await supabaseClient
-                .from("businesses")
-                .select("id")
-                .limit(1)
-                .maybeSingle();
-            if (b?.id) {
-                setProfileBusinessId(b.id);
-                return b.id;
-            }
-        } catch { }
-        return "a0000000-0000-0000-0000-000000000001";
+        return "";
     }
 
     useEffect(() => {

@@ -1052,7 +1052,7 @@ export function NoticeBoardView() {
                       ? "Target Role (e.g. Senior Barista, Head Chef)"
                       : formTargetType === "department"
                       ? "Target Department (e.g. Kitchen, Front Desk, Housekeeping)"
-                      : "Target Employee Email (e.g. staff@bftone.com)"}
+                      : "Target Employee Email (e.g. staff@store.com)"}
                   </label>
                   <Input
                     type="text"

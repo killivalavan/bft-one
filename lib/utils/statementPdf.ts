@@ -87,7 +87,7 @@ export function generateStatementPdf(data: StatementPdfData): void {
   doc.setFont(fontName, "bold");
   doc.setFontSize(16);
   doc.setTextColor(15, 23, 42); // #0F172A
-  doc.text(formatCafeName(data.businessName || "Royal Baker"), leftMargin, currentY);
+  doc.text(formatCafeName(data.businessName || "CounterCub"), leftMargin, currentY);
 
   doc.setFont(fontName, "normal");
   doc.setFontSize(8.5);

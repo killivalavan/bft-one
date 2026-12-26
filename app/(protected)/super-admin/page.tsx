@@ -3083,7 +3083,7 @@ export default function SuperAdminPage() {
                     <label className="text-xs font-bold text-[#0F172A]">Store Prefix (Employee ID Prefix)</label>
                     <div className="flex items-center gap-2">
                       <Input
-                        placeholder="e.g. BFT or CK"
+                        placeholder="e.g. SC or RB"
                         value={formData.storePrefix}
                         maxLength={5}
                         onChange={(e) => {
@@ -3857,7 +3857,7 @@ export default function SuperAdminPage() {
                       <Input
                         value={editFormData.geofence_lat}
                         onChange={(e) => setEditFormData((prev) => ({ ...prev, geofence_lat: e.target.value }))}
-                        placeholder="e.g. 12.8439"
+                        placeholder="e.g. 12.9716"
                         className="h-10 bg-white border-[#E2E8F0] text-[#0F172A] focus:border-[#2563EB] text-xs font-mono"
                       />
                     </div>
@@ -3867,7 +3867,7 @@ export default function SuperAdminPage() {
                       <Input
                         value={editFormData.geofence_lng}
                         onChange={(e) => setEditFormData((prev) => ({ ...prev, geofence_lng: e.target.value }))}
-                        placeholder="e.g. 80.2268"
+                        placeholder="e.g. 77.5946"
                         className="h-10 bg-white border-[#E2E8F0] text-[#0F172A] focus:border-[#2563EB] text-xs font-mono"
                       />
                     </div>

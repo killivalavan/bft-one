@@ -10,6 +10,7 @@ import { useToast } from "@/components/ui/Toast";
 import { SalaryChart } from "@/components/mysalary/SalaryChart";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { useTenant } from "@/lib/context/TenantContext";
+import { formatCafeName } from "@/lib/utils/bakerUtils";
 
 export default function MySalaryPage() {
   const { toast } = useToast();
@@ -70,23 +71,45 @@ export default function MySalaryPage() {
       const { default: jsPDF } = await import("jspdf");
       const doc = new jsPDF();
 
-      // Load Logo
-      const logoImg = new Image();
-      logoImg.src = business?.logo_url || "/logo_payslip.jpg";
-      await new Promise((resolve, reject) => {
-        logoImg.onload = resolve;
-        logoImg.onerror = reject;
-      });
-
-      // Header
-      // Logo at top right. Dimensions approx.
-      const logoW = 30;
-      const logoH = 30 * (logoImg.height / logoImg.width);
-      doc.addImage(logoImg, 'JPEG', 170, 10, logoW, logoH);
+      // Load Custom Tenant Logo Only (never inject another store's logo)
+      const rawLogo = business?.logo_url || "";
+      const cleanLogo =
+        rawLogo && !rawLogo.startsWith("/dummy-logo.svg") && !rawLogo.startsWith("/logo_payslip")
+          ? rawLogo
+          : "";
+      if (cleanLogo) {
+        try {
+          const logoImg = new Image();
+          logoImg.crossOrigin = "anonymous";
+          logoImg.src = cleanLogo;
+          await new Promise((resolve, reject) => {
+            logoImg.onload = resolve;
+            logoImg.onerror = reject;
+          });
+          if (logoImg.width > 0 && logoImg.height > 0) {
+            const canvas = document.createElement("canvas");
+            canvas.width = logoImg.naturalWidth || logoImg.width;
+            canvas.height = logoImg.naturalHeight || logoImg.height;
+            const ctx = canvas.getContext("2d");
+            if (ctx) {
+              ctx.drawImage(logoImg, 0, 0);
+              const pngDataUrl = canvas.toDataURL("image/png");
+              const maxW = 28;
+              const maxH = 20;
+              const ratio = Math.min(maxW / canvas.width, maxH / canvas.height);
+              const drawW = canvas.width * ratio;
+              const drawH = canvas.height * ratio;
+              doc.addImage(pngDataUrl, "PNG", 200 - drawW, 10, drawW, drawH);
+            }
+          }
+        } catch (logoErr) {
+          console.warn("Custom logo failed to load for payslip PDF", logoErr);
+        }
+      }
 
       doc.setFontSize(22);
       doc.setFont("helvetica", "bold");
-      doc.text(business?.name || "CounterCub", 10, 20);
+      doc.text(business?.name ? formatCafeName(business.name) : "CounterCub", 10, 20);
 
       doc.setFontSize(14);
       doc.setFont("helvetica", "normal");
@@ -104,7 +127,7 @@ export default function MySalaryPage() {
 
       // Summary Box
       const summaryY = 65;
-      doc.setFillColor(245, 247, 250); // neutral-50ish
+      doc.setFillColor(245, 247, 250);
       doc.rect(10, summaryY, 190, 25, 'F');
 
       doc.setFontSize(10);
@@ -116,13 +139,13 @@ export default function MySalaryPage() {
 
       doc.setFontSize(12);
       doc.setFont("helvetica", "bold");
-      doc.setTextColor(16, 185, 129); // emerald
+      doc.setTextColor(16, 185, 129);
       doc.text(`Rs ${(totalEarnings / 100).toFixed(2)}`, 20, summaryY + 18);
 
-      doc.setTextColor(220, 38, 38); // red for deductions
+      doc.setTextColor(220, 38, 38);
       doc.text(`Rs ${(totals.deductions / 100).toFixed(2)}`, 90, summaryY + 18);
 
-      doc.setTextColor(0, 0, 0); // reset
+      doc.setTextColor(0, 0, 0);
       doc.text(`Rs ${(totals.net / 100).toFixed(2)}`, 160, summaryY + 18);
 
       // Entries Table
@@ -145,7 +168,7 @@ export default function MySalaryPage() {
 
       // Rows
       doc.setFont("helvetica", "normal");
-      entries.forEach((e, i) => {
+      entries.forEach((e) => {
         if (y > 280) { doc.addPage(); y = 20; }
         const isPos = ['allowance', 'bonus', 'addition'].includes(e.kind);
 
@@ -160,7 +183,6 @@ export default function MySalaryPage() {
         doc.setTextColor(0, 0, 0);
 
         y += 7;
-        // Light separator
         doc.setDrawColor(240);
         doc.line(10, y - 4, 200, y - 4);
       });

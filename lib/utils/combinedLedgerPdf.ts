@@ -64,10 +64,8 @@ export async function generateCombinedLedgerPdf(data: CombinedLedgerPdfData): Pr
       }
     } catch {}
   }
-  if (!resolvedLogoUrl) {
-    resolvedLogoUrl = "/dummy-logo.svg?v=5";
-  } else if (resolvedLogoUrl.startsWith("/dummy-logo.svg") && !resolvedLogoUrl.includes("?")) {
-    resolvedLogoUrl = "/dummy-logo.svg?v=5";
+  if (resolvedLogoUrl && resolvedLogoUrl.startsWith("/dummy-logo.svg")) {
+    resolvedLogoUrl = undefined;
   }
 
   const doc = new jsPDF({

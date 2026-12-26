@@ -56,9 +56,9 @@ export function InvoiceDetailsModal({ isOpen, onClose, orderData }: InvoiceDetai
         taxCents: orderData?.taxCents || 0,
         totalCents: orderData?.totalCents || 0,
         paymentMode: orderData?.paymentMode || "CASH",
-        customerName: customerName.trim() || orderData?.customerName || "Protechsoft Technologies Pvt Ltd",
+        customerName: customerName.trim() || orderData?.customerName || "Walk-in / Client",
         customerPhone: customerPhone.trim() || orderData?.customerPhone || "",
-        customerAddress: customerAddress.trim() || "PACIFICA TECH PARK, Survey No.76, No.23, 2nd Floor, Block-1, Module No.2E, Core-3, Rajiv Gandhi Salai (OMR), Navalur, Chennai, Tamil Nadu, India - 600130",
+        customerAddress: customerAddress.trim() || orderData?.customerAddress || "",
         customerGstin: customerGstin.trim(),
         date: invoiceDate,
         dueDate: dueDate,
@@ -68,7 +68,7 @@ export function InvoiceDetailsModal({ isOpen, onClose, orderData }: InvoiceDetai
         businessPhone: (business as any)?.phone || "",
         businessGstin: (business as any)?.gstin || "",
         logoUrl: business?.logo_url || null,
-        signatureUrl: (business as any)?.signature_url || "/default-signature.svg",
+        signatureUrl: (business as any)?.signature_url || "",
         currencySymbol: business?.currency_symbol || "₹",
         tdsCents: tdsCents > 0 ? tdsCents : 0,
       };
@@ -161,7 +161,7 @@ export function InvoiceDetailsModal({ isOpen, onClose, orderData }: InvoiceDetai
                 <label className="text-[11px] font-semibold text-slate-700">Client / Company Name</label>
                 <input
                   type="text"
-                  placeholder="e.g. Protechsoft Technologies Pvt Ltd"
+                  placeholder="e.g. Acme Technologies Pvt Ltd"
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
                   className="w-full px-3 py-2 bg-white rounded-lg border border-[#E2E8F0] focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 outline-none text-xs font-semibold text-[#0F172A]"
@@ -184,7 +184,7 @@ export function InvoiceDetailsModal({ isOpen, onClose, orderData }: InvoiceDetai
               <label className="text-[11px] font-semibold text-slate-700">Billing Address</label>
               <textarea
                 rows={2}
-                placeholder="e.g. PACIFICA TECH PARK, Survey No.76, 2nd Floor, Navalur, Chennai - 600130"
+                placeholder="e.g. 12, MG Road, Indiranagar, Bengaluru - 560038"
                 value={customerAddress}
                 onChange={(e) => setCustomerAddress(e.target.value)}
                 className="w-full px-3 py-2 bg-white rounded-lg border border-[#E2E8F0] focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 outline-none text-xs text-[#0F172A]"

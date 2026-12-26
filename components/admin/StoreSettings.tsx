@@ -166,7 +166,7 @@ export function StoreSettings() {
       business?.geofence_lat !== undefined &&
       !isNaN(Number(business.geofence_lat))
       ? String(business.geofence_lat)
-      : (isInitialRoot ? "12.8439" : "")
+      : ""
   );
   const [geofenceLng, setGeofenceLng] = useState<string>(
     !hasInitialDummyCoords &&
@@ -174,7 +174,7 @@ export function StoreSettings() {
       business?.geofence_lng !== undefined &&
       !isNaN(Number(business.geofence_lng))
       ? String(business.geofence_lng)
-      : (isInitialRoot ? "80.2268" : "")
+      : ""
   );
   const [geofenceRadius, setGeofenceRadius] = useState<number>(
     business?.geofence_radius_meters || 150
@@ -276,7 +276,7 @@ export function StoreSettings() {
           ? String(localShopLoc.lat)
           : ((!localExtraHasDummyCoords && localExtra.geofence_lat !== undefined && localExtra.geofence_lat !== null && !isNaN(Number(localExtra.geofence_lat)))
             ? String(localExtra.geofence_lat)
-            : (isRootDefault ? "12.8439" : "")));
+            : ""));
 
       const bLng = (!dbHasDummyCoords && business.geofence_lng !== null && business.geofence_lng !== undefined && !isNaN(Number(business.geofence_lng)))
         ? String(business.geofence_lng)
@@ -284,7 +284,7 @@ export function StoreSettings() {
           ? String(localShopLoc.lng)
           : ((!localExtraHasDummyCoords && localExtra.geofence_lng !== undefined && localExtra.geofence_lng !== null && !isNaN(Number(localExtra.geofence_lng)))
             ? String(localExtra.geofence_lng)
-            : (isRootDefault ? "80.2268" : "")));
+            : ""));
 
       const bRadius = (business.geofence_radius_meters && !isNaN(Number(business.geofence_radius_meters)))
         ? Number(business.geofence_radius_meters)
@@ -787,7 +787,7 @@ export function StoreSettings() {
     if (!parsed) {
       toast({
         title: "Could not parse coordinates",
-        description: "Please paste standard 'lat, lng' (e.g. 12.8439, 80.2268) or a valid Google Maps link.",
+        description: "Please paste standard 'lat, lng' (e.g. 12.9716, 77.5946) or a valid Google Maps link.",
         variant: "error",
       });
       return;
@@ -1395,7 +1395,7 @@ export function StoreSettings() {
                   id="store-profile-name"
                   required
                   disabled={!isSuperAdmin}
-                  placeholder="e.g. Royal Baker"
+                  placeholder="e.g. Sunrise Cafe & Bakery"
                   value={formatCafeName(name)}
                   onChange={(e) => setName(e.target.value)}
                   className={cn(
@@ -1576,7 +1576,7 @@ export function StoreSettings() {
               <textarea
                 id="store-profile-address"
                 rows={2}
-                placeholder="e.g. 255, Rajiv Gandhi Salai (OMR), Navalur, Chennai - 600130"
+                placeholder="e.g. 12, MG Road, Indiranagar, Bengaluru - 560038"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] bg-white text-base sm:text-sm text-[#0F172A] placeholder:text-[13px] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] transition shadow-2xs"
@@ -1732,7 +1732,7 @@ export function StoreSettings() {
                   <div className="flex flex-col xs:flex-row gap-2">
                     <Input
                       id="store-geofence-paste"
-                      placeholder="Paste Maps URL or 12.8439, 80.2268"
+                      placeholder="Paste Maps URL or 12.9716, 77.5946"
                       value={quickPasteInput}
                       onChange={(e) => setQuickPasteInput(e.target.value)}
                       className="font-mono placeholder:font-sans placeholder:text-[13px] flex-1"
@@ -1781,7 +1781,7 @@ export function StoreSettings() {
                       id="store-geofence-lat"
                       type="number"
                       step="any"
-                      placeholder="12.8439000"
+                      placeholder="12.9716000"
                       value={geofenceLat}
                       onChange={(e) => setGeofenceLat(e.target.value)}
                       className="font-mono placeholder:text-[13px]"
@@ -1800,7 +1800,7 @@ export function StoreSettings() {
                       id="store-geofence-lng"
                       type="number"
                       step="any"
-                      placeholder="80.2268000"
+                      placeholder="77.5946000"
                       value={geofenceLng}
                       onChange={(e) => setGeofenceLng(e.target.value)}
                       className="font-mono placeholder:text-[13px]"

@@ -35,7 +35,7 @@ Rules:
 2. "price" must be a plain number (no ₹, Rs, or /).
 3. If a row has multiple prices (e.g. "15 | 20" for Small/Large or Regular/Large), output separate entries like "Ginger Milk Tea (Small)" (15) and "Ginger Milk Tea (Large)" (20).
 4. Make short flavor names clear by including the category when helpful (e.g. under MILK TEA, "Ginger" -> "Ginger Milk Tea"; under GREEN TEA, "Plain" -> "Plain Green Tea").
-5. Group items under clean category names seen on the menu (e.g. "BFT Specials", "Milk Tea", "Black Tea", "Green Tea", "Summer Special", "Lassi").
+5. Group items under clean category names seen on the menu (e.g. "Chef Specials", "Milk Tea", "Black Tea", "Green Tea", "Summer Special", "Lassi").
 6. Ignore phone numbers, addresses, GST numbers, Wi-Fi passwords, and decorative slogans.
 7. Return up to 150 items.`;
 

@@ -5,13 +5,13 @@ import { format } from "date-fns";
 
 /**
  * Smart formatting for Cafe / Store names.
- * Ensures acronyms like BFT, OMR, ECR, GST are uppercase,
+ * Ensures acronyms like OMR, ECR, GST, POS, B2B are uppercase,
  * and all words are capitalized properly with premium typography handling.
- * Example: "bft mambakkam" -> "BFT Mambakkam", "bft omr" -> "BFT OMR"
+ * Example: "sunrise cafe omr" -> "Sunrise Cafe OMR"
  */
 export function formatCafeName(str: string): string {
   if (!str) return "";
-  const acronyms = new Set(["bft", "omr", "ecr", "gst", "pos", "hq", "iit", "tcs", "cts", "b2b"]);
+  const acronyms = new Set(["omr", "ecr", "gst", "pos", "hq", "iit", "tcs", "cts", "b2b"]);
   return str
     .trim()
     .replace(/\s+/g, " ")
@@ -22,7 +22,7 @@ export function formatCafeName(str: string): string {
       if (acronyms.has(clean)) {
         return word.toUpperCase();
       }
-      // Handle hyphenated words like "Tea-Navalur"
+      // Handle hyphenated words like "Cafe-Central"
       if (word.includes("-")) {
         return word
           .split("-")

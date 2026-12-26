@@ -108,7 +108,7 @@ export const SMART_IMPORT_SEGMENTS: SmartImportSegmentDef[] = [
     templateSheetName: "Customers",
     templateRows: [
       ["Customer Name", "Phone", "Address", "Opening Balance", "Flat No", "Area", "Empty Cans"],
-      ["Green Leaf Cafe", "9876543210", "OMR Navalur, Chennai", 1500, "", "Navalur", 0],
+      ["Green Leaf Cafe", "9876543210", "Indiranagar, Bengaluru", 1500, "", "Indiranagar", 0],
       ["Metro Coffee House", "9123456780", "Adyar, Chennai", 0, "", "Adyar", 0],
       ["Anitha Sharma", "9988776655", "Sunrise Apartments", 450, "B-302", "Velachery", 2],
     ],

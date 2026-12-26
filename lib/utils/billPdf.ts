@@ -881,7 +881,7 @@ export async function generateBillPdf(data: BillPdfData) {
     doc.text("Powered by CounterCub App • B2B Store Stock Inward & Settlement Tracking", pageWidth / 2, pageHeight - 7, { align: "center" });
   }
 
-  // Download PDF file with kebab-case filename (e.g. invoice-a00018-brown-fening-tea-protechsoft-technologies-pvt-ltd.pdf)
+  // Download PDF file with kebab-case filename (e.g. invoice-a00018-merchant-store-client-corp.pdf)
   const finalFileName = getInvoicePdfFilename(orderId, businessName, customerName);
   doc.save(finalFileName);
   return finalFileName;

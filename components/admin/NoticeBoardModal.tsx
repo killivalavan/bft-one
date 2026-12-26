@@ -336,7 +336,7 @@ export function NoticeBoardModal({ open, onClose }: NoticeBoardModalProps) {
                   </label>
                   <Input
                     type="text"
-                    placeholder={`e.g. ${form.targetAudienceType === "role" ? "Senior Barista" : form.targetAudienceType === "department" ? "Operations" : "vasanth@bft.com"}`}
+                    placeholder={`e.g. ${form.targetAudienceType === "role" ? "Senior Barista" : form.targetAudienceType === "department" ? "Operations" : "alex@store.com"}`}
                     value={form.targetAudienceValue}
                     onChange={(e) => setForm({ ...form, targetAudienceValue: e.target.value })}
                     className="bg-white text-xs h-9"

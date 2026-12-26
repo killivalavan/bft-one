@@ -834,7 +834,7 @@ function UserAccordionRow({
                   </label>
                   <Input
                     type="text"
-                    placeholder="e.g. Vasanth"
+                    placeholder="e.g. Rahul Sharma"
                     value={formData.first_name}
                     onChange={(e) => setFormData({ ...formData, first_name: e.target.value })}
                     className="h-9.5 text-sm bg-zinc-50/50 border-zinc-200 focus:bg-white focus:border-blue-500 font-medium"

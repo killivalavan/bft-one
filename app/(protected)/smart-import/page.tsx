@@ -143,7 +143,7 @@ function buildMultiSheetSample() {
       name: "Customer Directory",
       rows: [
         ["Buyer", "Phone Number", "Billing Address", "GST No"],
-        ["Green Leaf Cafe", "+91 98765 43210", "OMR Navalur, Chennai", "33AABCG1234F1Z5"],
+        ["Green Leaf Cafe", "+91 98765 43210", "Indiranagar, Bengaluru", "29AABCG1234F1Z5"],
         ["Metro Coffee House", "+91 91234 56780", "Adyar, Chennai", ""],
       ],
     },

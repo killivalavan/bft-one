@@ -324,7 +324,7 @@ export default function SalaryManager({
       const employeeDisplayName = userEmail ? userEmail.split("@")[0] : "Employee";
       const statusStr = isSettled ? "Settled / Disbursed ✅" : "Pending Settlement ⏳";
 
-      let message = `*PAYSLIP NOTIFICATION — ${business?.name || "SEYAL PRO"}*\n\n`;
+      let message = `*PAYSLIP NOTIFICATION — ${business?.name || "CounterCub"}*\n\n`;
       message += `Hello *${employeeDisplayName}*,\n`;
       message += `Here is your salary summary for *${monthLabel}*:\n\n`;
       message += `▫️ *Base Salary:* ₹ ${(base / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}\n`;

@@ -296,20 +296,63 @@ export default function ContactsPage() {
                 ) : (
                     <>
                         <div className="space-y-4">
-                            {/* --- Owner Contacts (Static Section) --- */}
-                            <div className="space-y-3">
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                            <div className="bg-white p-4 rounded-xl border border-[#E2E8F0] shadow-xs flex items-center justify-between gap-3 group relative">
-                                <div className="font-semibold text-[#0F172A] text-lg">Owner</div>
-                                <div className="flex items-center gap-2">
-                                    <a href="tel:8148321017" className="flex items-center gap-2 bg-[#2563EB] text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-[#1D4ED8] transition shadow-xs">
-                                        <Phone size={16} />
-                                        <span>Call</span>
-                                    </a>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+                            {/* --- Owner / Store Admin Contact (Tenant-Scoped) --- */}
+                            {(() => {
+                                const extOwners = rawExternalContacts.filter(
+                                    c => c.role?.trim().toLowerCase() === "owner" && c.phone?.trim()
+                                );
+                                const adminPhone = rawSystemUsers.find(
+                                    (u: any) => u.is_admin && u.contact_number?.trim()
+                                )?.contact_number?.trim();
+                                const rawBizPhone = String(business?.phone || "").trim();
+                                const cleanBizPhone =
+                                    rawBizPhone && rawBizPhone !== "+91 98765 43210" ? rawBizPhone : "";
+
+                                const ownerEntries: Array<{ id: string; label: string; phone: string }> =
+                                    extOwners.length > 0
+                                        ? extOwners.map(o => ({
+                                              id: o.id,
+                                              label: o.name?.trim() || "Owner",
+                                              phone: o.phone.trim(),
+                                          }))
+                                        : adminPhone || cleanBizPhone
+                                          ? [
+                                                {
+                                                    id: "store-owner",
+                                                    label: "Owner",
+                                                    phone: (adminPhone || cleanBizPhone)!,
+                                                },
+                                            ]
+                                          : [];
+
+                                if (ownerEntries.length === 0) return null;
+
+                                return (
+                                    <div className="space-y-3">
+                                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                                            {ownerEntries.map(owner => (
+                                                <div
+                                                    key={owner.id}
+                                                    className="bg-white p-4 rounded-xl border border-[#E2E8F0] shadow-xs flex items-center justify-between gap-3 group relative"
+                                                >
+                                                    <div className="font-semibold text-[#0F172A] text-lg truncate">
+                                                        {owner.label}
+                                                    </div>
+                                                    <div className="flex items-center gap-2 shrink-0">
+                                                        <a
+                                                            href={`tel:${owner.phone}`}
+                                                            className="flex items-center gap-2 bg-[#2563EB] text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-[#1D4ED8] transition shadow-xs"
+                                                        >
+                                                            <Phone size={16} />
+                                                            <span>Call</span>
+                                                        </a>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                );
+                            })()}
 
                     {/* Search Bar */}
                     <div className="relative max-w-lg mt-6">

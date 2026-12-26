@@ -490,6 +490,12 @@ export default function UsersAndRolesPage() {
       const baseSalary = prof.base_salary_cents || 0;
       const netPay = baseSalary + totalAdditions - totalDeductions;
 
+      const rawLogo = business?.logo_url || "";
+      const cleanLogo =
+        rawLogo && !rawLogo.startsWith("/dummy-logo.svg") && !rawLogo.startsWith("/logo_payslip")
+          ? rawLogo
+          : undefined;
+
       const result = await generatePayslipPdf({
         userEmail: prof.email,
         monthLabel,
@@ -499,8 +505,8 @@ export default function UsersAndRolesPage() {
         netPay,
         entries: finalEntries as any,
         leaveDays: leaveCount || 0,
-        businessName: business?.name || "BFT Navalur",
-        logoUrl: business?.logo_url || "/logo_payslip.jpg",
+        businessName: business?.name || "CounterCub",
+        logoUrl: cleanLogo,
       });
       toast({ title: `Payslip downloaded for ${prof.email}`, variant: "success" });
       return result;

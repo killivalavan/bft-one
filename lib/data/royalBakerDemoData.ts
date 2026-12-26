@@ -44,10 +44,10 @@ export const ROYAL_BAKER_STORES: BakerCustomerStore[] = [
 
   // 3. Reorder Overdue / Predictive Churn Alert Stores
   {
-    id: "store-mambakkam",
-    name: "BFT Mambakkam",
-    phone: "+91 81483 21018",
-    address: "Medavakkam - Mambakkam Main Rd, Mambakkam, Chennai - 600127",
+    id: "store-greenwood",
+    name: "Greenwood Espresso Bar",
+    phone: "+91 98410 44556",
+    address: "18, Greenways Road, R.A. Puram, Chennai - 600028",
   },
   {
     id: "store-urban",
@@ -58,11 +58,10 @@ export const ROYAL_BAKER_STORES: BakerCustomerStore[] = [
 
   // 4. Volume Drop / Reduced Order Volume Alert Stores
   {
-    id: "store-navalur",
-    name: "Brown Fening Tea - Navalur",
-    phone: "+91 81483 21017",
-    address: "255, Rajiv Gandhi Salai (OMR), Navalur, Chennai - 600130",
-    business_id: "a0000000-0000-0000-0000-000000000001",
+    id: "store-harbor",
+    name: "Harbor View Tea Lounge",
+    phone: "+91 98410 77889",
+    address: "42, Beach Road, Thiruvanmiyur, Chennai - 600041",
   },
   {
     id: "store-french",
@@ -109,10 +108,10 @@ export const ROYAL_BAKER_PRODUCTS: BakerProduct[] = [
  * Generates fresh, dynamically dated demo data anchored to today's date.
  * Guarantees that ALL AI detection algorithms trigger with textbook accuracy:
  * - Reorder Overdue / Not Ordering:
- *     1) BFT Mambakkam (cadence 3 days; inactive 15 days)
+ *     1) Greenwood Espresso Bar (cadence 3 days; inactive 15 days)
  *     2) Urban Bean Roasters (cadence 4 days; inactive 12 days)
  * - Volume Drop / Reduced Orders:
- *     1) Brown Fening Tea - Navalur (ordered 2d ago; volume down -60%)
+ *     1) Harbor View Tea Lounge (ordered 2d ago; volume down -60%)
  *     2) The French Loaf Partner Cafe (ordered 3d ago; volume down -63%)
  * - High Dues Alerts:
  *     1) The Corner Roast (₹18,450 unpaid, 3 slips)
@@ -468,13 +467,13 @@ export function getRoyalBakerDemoData() {
     },
 
     // =========================================================================
-    // 4. BFT MAMBAKKAM (AI Reorder Overdue: interval was 3 days, now silent 15d)
+    // 4. GREENWOOD ESPRESSO BAR (AI Reorder Overdue: interval was 3 days, now silent 15d)
     // =========================================================================
     {
       id: "slip-mb-1",
       invoiceNumber: "DISP-1022",
-      customerName: "BFT Mambakkam",
-      customerPhone: "+91 81483 21018",
+      customerName: "Greenwood Espresso Bar",
+      customerPhone: "+91 98410 44556",
       totalAmount: 3450,
       status: "paid",
       date: fmtDate(15),
@@ -489,8 +488,8 @@ export function getRoyalBakerDemoData() {
     {
       id: "slip-mb-2",
       invoiceNumber: "DISP-1014",
-      customerName: "BFT Mambakkam",
-      customerPhone: "+91 81483 21018",
+      customerName: "Greenwood Espresso Bar",
+      customerPhone: "+91 98410 44556",
       totalAmount: 3350,
       status: "paid",
       date: fmtDate(18),
@@ -505,8 +504,8 @@ export function getRoyalBakerDemoData() {
     {
       id: "slip-mb-3",
       invoiceNumber: "DISP-1007",
-      customerName: "BFT Mambakkam",
-      customerPhone: "+91 81483 21018",
+      customerName: "Greenwood Espresso Bar",
+      customerPhone: "+91 98410 44556",
       totalAmount: 2900,
       status: "paid",
       date: fmtDate(21),
@@ -520,8 +519,8 @@ export function getRoyalBakerDemoData() {
     {
       id: "slip-mb-4",
       invoiceNumber: "DISP-0999",
-      customerName: "BFT Mambakkam",
-      customerPhone: "+91 81483 21018",
+      customerName: "Greenwood Espresso Bar",
+      customerPhone: "+91 98410 44556",
       totalAmount: 3200,
       status: "paid",
       date: fmtDate(24),
@@ -535,8 +534,8 @@ export function getRoyalBakerDemoData() {
     {
       id: "slip-mb-p1",
       invoiceNumber: "DISP-0993",
-      customerName: "BFT Mambakkam",
-      customerPhone: "+91 81483 21018",
+      customerName: "Greenwood Espresso Bar",
+      customerPhone: "+91 98410 44556",
       totalAmount: 3100,
       status: "paid",
       date: fmtDate(27),
@@ -547,8 +546,8 @@ export function getRoyalBakerDemoData() {
     {
       id: "slip-mb-p2",
       invoiceNumber: "DISP-0987",
-      customerName: "BFT Mambakkam",
-      customerPhone: "+91 81483 21018",
+      customerName: "Greenwood Espresso Bar",
+      customerPhone: "+91 98410 44556",
       totalAmount: 3400,
       status: "paid",
       date: fmtDate(30),
@@ -625,13 +624,13 @@ export function getRoyalBakerDemoData() {
     },
 
     // =========================================================================
-    // 6. BROWN FENING TEA - NAVALUR (AI Volume Drop: dropped from 10 orders to 4)
+    // 6. HARBOR VIEW TEA LOUNGE (AI Volume Drop: dropped from 10 orders to 4)
     // =========================================================================
     {
       id: "slip-nv-1",
       invoiceNumber: "DISP-1062",
-      customerName: "Brown Fening Tea - Navalur",
-      customerPhone: "+91 81483 21017",
+      customerName: "Harbor View Tea Lounge",
+      customerPhone: "+91 98410 77889",
       totalAmount: 2600,
       status: "unpaid",
       date: fmtDate(2),
@@ -645,8 +644,8 @@ export function getRoyalBakerDemoData() {
     {
       id: "slip-nv-2",
       invoiceNumber: "DISP-1037",
-      customerName: "Brown Fening Tea - Navalur",
-      customerPhone: "+91 81483 21017",
+      customerName: "Harbor View Tea Lounge",
+      customerPhone: "+91 98410 77889",
       totalAmount: 2950,
       status: "paid",
       date: fmtDate(11),
@@ -660,8 +659,8 @@ export function getRoyalBakerDemoData() {
     {
       id: "slip-nv-3",
       invoiceNumber: "DISP-1019",
-      customerName: "Brown Fening Tea - Navalur",
-      customerPhone: "+91 81483 21017",
+      customerName: "Harbor View Tea Lounge",
+      customerPhone: "+91 98410 77889",
       totalAmount: 2700,
       status: "paid",
       date: fmtDate(19),
@@ -675,8 +674,8 @@ export function getRoyalBakerDemoData() {
     {
       id: "slip-nv-4",
       invoiceNumber: "DISP-1005",
-      customerName: "Brown Fening Tea - Navalur",
-      customerPhone: "+91 81483 21017",
+      customerName: "Harbor View Tea Lounge",
+      customerPhone: "+91 98410 77889",
       totalAmount: 2850,
       status: "paid",
       date: fmtDate(26),
@@ -691,8 +690,8 @@ export function getRoyalBakerDemoData() {
     {
       id: "slip-nv-p1",
       invoiceNumber: "DISP-0997",
-      customerName: "Brown Fening Tea - Navalur",
-      customerPhone: "+91 81483 21017",
+      customerName: "Harbor View Tea Lounge",
+      customerPhone: "+91 98410 77889",
       totalAmount: 3800,
       status: "paid",
       date: fmtDate(31),
@@ -703,8 +702,8 @@ export function getRoyalBakerDemoData() {
     {
       id: "slip-nv-p2",
       invoiceNumber: "DISP-0992",
-      customerName: "Brown Fening Tea - Navalur",
-      customerPhone: "+91 81483 21017",
+      customerName: "Harbor View Tea Lounge",
+      customerPhone: "+91 98410 77889",
       totalAmount: 3600,
       status: "paid",
       date: fmtDate(34),
@@ -715,8 +714,8 @@ export function getRoyalBakerDemoData() {
     {
       id: "slip-nv-p3",
       invoiceNumber: "DISP-0986",
-      customerName: "Brown Fening Tea - Navalur",
-      customerPhone: "+91 81483 21017",
+      customerName: "Harbor View Tea Lounge",
+      customerPhone: "+91 98410 77889",
       totalAmount: 3950,
       status: "paid",
       date: fmtDate(38),
@@ -727,8 +726,8 @@ export function getRoyalBakerDemoData() {
     {
       id: "slip-nv-p4",
       invoiceNumber: "DISP-0981",
-      customerName: "Brown Fening Tea - Navalur",
-      customerPhone: "+91 81483 21017",
+      customerName: "Harbor View Tea Lounge",
+      customerPhone: "+91 98410 77889",
       totalAmount: 3500,
       status: "paid",
       date: fmtDate(41),
@@ -739,8 +738,8 @@ export function getRoyalBakerDemoData() {
     {
       id: "slip-nv-p5",
       invoiceNumber: "DISP-0976",
-      customerName: "Brown Fening Tea - Navalur",
-      customerPhone: "+91 81483 21017",
+      customerName: "Harbor View Tea Lounge",
+      customerPhone: "+91 98410 77889",
       totalAmount: 3750,
       status: "paid",
       date: fmtDate(44),
@@ -751,8 +750,8 @@ export function getRoyalBakerDemoData() {
     {
       id: "slip-nv-p6",
       invoiceNumber: "DISP-0971",
-      customerName: "Brown Fening Tea - Navalur",
-      customerPhone: "+91 81483 21017",
+      customerName: "Harbor View Tea Lounge",
+      customerPhone: "+91 98410 77889",
       totalAmount: 3600,
       status: "paid",
       date: fmtDate(48),
@@ -763,8 +762,8 @@ export function getRoyalBakerDemoData() {
     {
       id: "slip-nv-p7",
       invoiceNumber: "DISP-0965",
-      customerName: "Brown Fening Tea - Navalur",
-      customerPhone: "+91 81483 21017",
+      customerName: "Harbor View Tea Lounge",
+      customerPhone: "+91 98410 77889",
       totalAmount: 4100,
       status: "paid",
       date: fmtDate(52),
@@ -775,8 +774,8 @@ export function getRoyalBakerDemoData() {
     {
       id: "slip-nv-p8",
       invoiceNumber: "DISP-0958",
-      customerName: "Brown Fening Tea - Navalur",
-      customerPhone: "+91 81483 21017",
+      customerName: "Harbor View Tea Lounge",
+      customerPhone: "+91 98410 77889",
       totalAmount: 3400,
       status: "paid",
       date: fmtDate(56),
@@ -1039,18 +1038,18 @@ export function getRoyalBakerDemoData() {
     { id: "pay-9", storeName: "Kumbakonam Degree Coffee Partner", amount: 3900, paymentMode: "Cash", date: fmtDate(8), invoiceNumber: "DISP-1044", notes: "Cash settlement on dispatch" },
     { id: "pay-10", storeName: "Chai Galli Cafe", amount: 4600, paymentMode: "Cash", date: fmtDate(10), invoiceNumber: "DISP-1036", notes: "Cash on delivery" },
     { id: "pay-11", storeName: "Brew & Bloom Cafe", amount: 3200, paymentMode: "UPI (GPay / PhonePe)", date: fmtDate(10), invoiceNumber: "DISP-1035", notes: "PhonePe transfer" },
-    { id: "pay-12", storeName: "Brown Fening Tea - Navalur", amount: 2950, paymentMode: "NEFT / Bank Transfer", date: fmtDate(11), invoiceNumber: "DISP-1037", notes: "Weekly store batch NEFT" },
+    { id: "pay-12", storeName: "Harbor View Tea Lounge", amount: 2950, paymentMode: "NEFT / Bank Transfer", date: fmtDate(11), invoiceNumber: "DISP-1037", notes: "Weekly store batch NEFT" },
     { id: "pay-13", storeName: "Urban Bean Roasters", amount: 4250, paymentMode: "UPI (GPay / PhonePe)", date: fmtDate(12), invoiceNumber: "DISP-1033", notes: "GPay transfer" },
     { id: "pay-14", storeName: "Chai Galli Cafe", amount: 4300, paymentMode: "UPI (GPay / PhonePe)", date: fmtDate(14), invoiceNumber: "DISP-1028", notes: "UPI transfer" },
     { id: "pay-15", storeName: "Kumbakonam Degree Coffee Partner", amount: 3650, paymentMode: "Cash", date: fmtDate(14), invoiceNumber: "DISP-1026", notes: "Cash on delivery" },
-    { id: "pay-16", storeName: "BFT Mambakkam", amount: 3450, paymentMode: "Cash", date: fmtDate(15), invoiceNumber: "DISP-1022", notes: "Cash settlement" },
+    { id: "pay-16", storeName: "Greenwood Espresso Bar", amount: 3450, paymentMode: "Cash", date: fmtDate(15), invoiceNumber: "DISP-1022", notes: "Cash settlement" },
     { id: "pay-17", storeName: "Brew & Bloom Cafe", amount: 3350, paymentMode: "UPI (GPay / PhonePe)", date: fmtDate(15), invoiceNumber: "DISP-1020", notes: "UPI Ref #90483" },
     { id: "pay-18", storeName: "Urban Bean Roasters", amount: 3950, paymentMode: "UPI (GPay / PhonePe)", date: fmtDate(16), invoiceNumber: "DISP-1021", notes: "UPI Ref #28471" },
     { id: "pay-19", storeName: "The French Loaf Partner Cafe", amount: 2800, paymentMode: "NEFT / Bank Transfer", date: fmtDate(16), invoiceNumber: "DISP-1031", notes: "Bank NEFT clearance" },
     { id: "pay-20", storeName: "Madras Chai Co", amount: 5200, paymentMode: "UPI (GPay / PhonePe)", date: fmtDate(17), invoiceNumber: "DISP-1016", notes: "UPI payment received" },
     { id: "pay-21", storeName: "Chai Galli Cafe", amount: 4900, paymentMode: "UPI (GPay / PhonePe)", date: fmtDate(18), invoiceNumber: "DISP-1018", notes: "GPay transfer" },
-    { id: "pay-22", storeName: "BFT Mambakkam", amount: 3350, paymentMode: "UPI (GPay / PhonePe)", date: fmtDate(18), invoiceNumber: "DISP-1014", notes: "UPI Ref #38472" },
-    { id: "pay-23", storeName: "Brown Fening Tea - Navalur", amount: 2700, paymentMode: "NEFT / Bank Transfer", date: fmtDate(19), invoiceNumber: "DISP-1019", notes: "Online store settlement" },
+    { id: "pay-22", storeName: "Greenwood Espresso Bar", amount: 3350, paymentMode: "UPI (GPay / PhonePe)", date: fmtDate(18), invoiceNumber: "DISP-1014", notes: "UPI Ref #38472" },
+    { id: "pay-23", storeName: "Harbor View Tea Lounge", amount: 2700, paymentMode: "NEFT / Bank Transfer", date: fmtDate(19), invoiceNumber: "DISP-1019", notes: "Online store settlement" },
     { id: "pay-24", storeName: "The Corner Roast", amount: 5200, paymentMode: "UPI (GPay / PhonePe)", date: fmtDate(20), invoiceNumber: "DISP-1012", notes: "UPI batch clearance" },
   ];
 

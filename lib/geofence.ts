@@ -22,7 +22,6 @@ export function metersBetween(lat1: number, lon1: number, lat2: number, lon2: nu
  * Resolves the shop's exact physical coordinates strictly scoped to the active tenant/business:
  * 1. Primary Source of Truth: Active database profile for this business (`business.geofence_lat`, `business.geofence_lng`)
  * 2. Tenant-scoped offline storage (`bftone_shop_location_${business.id}` or `bftone_tenant_extra_${business.id}`)
- * 3. Default fallback only for root template business (Navalur)
  */
 export function getShopGeofence(business?: any): ShopGeofence {
   const bizId = business?.id;
@@ -110,15 +109,13 @@ export function getShopGeofence(business?: any): ShopGeofence {
     } catch {}
   }
 
-  // 3. Fallback resolution:
-  // Root BFT template business defaults to Navalur, Chennai (12.8439, 80.2268)
-  const isDefaultRootTenant = !bizId || bizId === "a0000000-0000-0000-0000-000000000001";
+  // 3. Strictly tenant-configured coordinates only (never fall back to another store's location)
   const hasValidCoords = lat !== null && !isNaN(lat) && lng !== null && !isNaN(lng);
 
-  const finalLat = hasValidCoords ? lat! : (isDefaultRootTenant ? 12.8439 : 0);
-  const finalLng = hasValidCoords ? lng! : (isDefaultRootTenant ? 80.2268 : 0);
+  const finalLat = hasValidCoords ? lat! : 0;
+  const finalLng = hasValidCoords ? lng! : 0;
   const finalRadius = radius !== null && !isNaN(radius) ? radius : 150;
-  const isConfigured = hasValidCoords || (isDefaultRootTenant && configured);
+  const isConfigured = hasValidCoords && configured;
 
   return {
     lat: finalLat,
@@ -272,12 +269,16 @@ export function isWithinGeofence(
   customCenterLng?: number | null,
   customRadius?: number | null
 ) {
-  const centerLat = Number(
-    customCenterLat ?? process.env.NEXT_PUBLIC_GEOFENCE_LAT ?? 12.8439
-  );
-  const centerLng = Number(
-    customCenterLng ?? process.env.NEXT_PUBLIC_GEOFENCE_LNG ?? 80.2268
-  );
+  const rawLat = customCenterLat ?? process.env.NEXT_PUBLIC_GEOFENCE_LAT;
+  const rawLng = customCenterLng ?? process.env.NEXT_PUBLIC_GEOFENCE_LNG;
+  if (rawLat === undefined || rawLat === null || rawLng === undefined || rawLng === null) {
+    return false;
+  }
+  const centerLat = Number(rawLat);
+  const centerLng = Number(rawLng);
+  if (!Number.isFinite(centerLat) || !Number.isFinite(centerLng)) {
+    return false;
+  }
   const radius = Number(
     customRadius ?? process.env.NEXT_PUBLIC_GEOFENCE_RADIUS_METERS ?? 150
   );

@@ -2063,7 +2063,7 @@ export default function BakerCustomersPage() {
                 <label className="text-xs font-bold text-[#0F172A] block mb-1">Client Delivery Address</label>
                 <input
                   type="text"
-                  placeholder="Navalur OMR, Chennai"
+                  placeholder="Indiranagar, Bengaluru"
                   value={editAddress}
                   onChange={(e) => setEditAddress(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -2244,7 +2244,7 @@ export default function BakerCustomersPage() {
                 <label className="text-xs font-bold text-[#0F172A] block mb-1">Client Delivery Address</label>
                 <input
                   type="text"
-                  placeholder="Navalur OMR, Chennai"
+                  placeholder="Indiranagar, Bengaluru"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"

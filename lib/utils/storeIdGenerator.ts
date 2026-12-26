@@ -1,7 +1,7 @@
 /**
  * Store Reference ID & Prefix-Based Employee Login ID Utilities
  *
- * Generates brand-derived Store Reference IDs (e.g., BFT32523, CK2342, TW4819)
+ * Generates brand-derived Store Reference IDs (e.g., SCH32523, CK2342, TW4819)
  * and resolves prefix-based Employee Login IDs (e.g., ck10121997) to store-scoped
  * Supabase Auth identities without exposing long internal email domains.
  */
@@ -51,7 +51,7 @@ const COMPOUND_SUFFIXES = [
  * Extracts a concise 2-4 letter uppercase prefix from a store/business name.
  *
  * Examples:
- * - "Brown Fening Tea" -> "BFT"
+ * - "Sunrise Coffee House" -> "SCH"
  * - "Chai Kings"       -> "CK"
  * - "Teawalea"         -> "TW"
  * - "Starbucks"        -> "STB"
@@ -118,7 +118,7 @@ export function normalizeStorePrefix(prefix: string): string {
 }
 
 /**
- * Generates a Store Reference ID (e.g. "BFT32523", "CK2342").
+ * Generates a Store Reference ID (e.g. "SCH32523", "CK2342").
  */
 export function generateStoreReferenceId(
   businessName: string,
