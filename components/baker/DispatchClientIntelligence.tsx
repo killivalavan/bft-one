@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useEffect } from "react";
+import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils/cn";
 import {
   Package,
@@ -12,6 +13,7 @@ import {
   IndianRupee,
   Trophy,
   LayoutList,
+  ChevronDown,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -130,8 +132,10 @@ export default function DispatchClientIntelligence({
   periodDateRanges,
   totalDeliveredPieces,
 }: DispatchClientIntelligenceProps) {
+  const prefersReducedMotion = useReducedMotion();
   // Metric toggle for Products tab: pieces vs revenue
   const [productMetric, setProductMetric] = useState<"units" | "revenue">("units");
+  const [expandedProduct, setExpandedProduct] = useState<string | null>(null);
 
   // Presentation view modes:
   // "leaderboard" (Ranked Progress Cards - shows Pieces + Revenue + Share together)
@@ -246,17 +250,17 @@ export default function DispatchClientIntelligence({
         {/* ========================================================= */}
         {/* SECTION HEADER & TAB SWITCHER                             */}
         {/* ========================================================= */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 border-b border-slate-100 pb-3.5 sm:pb-4">
-          <div className="flex items-start sm:items-center gap-3">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 sm:gap-4 border-b border-slate-100 pb-3.5 sm:pb-4">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/20 flex items-center justify-center font-bold shrink-0">
               <BarChart3 size={20} aria-hidden="true" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
+                <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight whitespace-nowrap">
                   Dispatch &amp; Client Intelligence
                 </h2>
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200/60">
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200/60 whitespace-nowrap shrink-0">
                   <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse" />
                   Live Sync
                 </span>
@@ -267,75 +271,71 @@ export default function DispatchClientIntelligence({
             </div>
           </div>
 
-          {/* Segmented Tab Switcher */}
+          {/* Segmented Tab Switcher with Gliding Spring Pill */}
           <div
-            className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-slate-100/90 rounded-2xl w-full lg:w-auto border border-slate-200/60"
+            className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-slate-100/90 rounded-2xl w-full xl:w-auto border border-slate-200/60 shrink-0"
             role="tablist"
             aria-label="Intelligence Views"
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeChartTab === "products"}
-              onClick={() => setActiveChartTab("products")}
-              className={cn(
-                "sm:flex-1 lg:flex-initial h-8 text-center px-2.5 sm:px-3 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap",
-                activeChartTab === "products"
-                  ? "bg-white text-blue-700 shadow-xs font-extrabold border border-slate-200/50"
-                  : "text-slate-600 hover:text-slate-900"
-              )}
-            >
-              <Package size={13.5} className="text-blue-600 shrink-0" aria-hidden="true" />
-              <span>Top Products</span>
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeChartTab === "clients"}
-              onClick={() => setActiveChartTab("clients")}
-              className={cn(
-                "sm:flex-1 lg:flex-initial h-8 text-center px-2.5 sm:px-3 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap",
-                activeChartTab === "clients"
-                  ? "bg-white text-indigo-700 shadow-xs font-extrabold border border-slate-200/50"
-                  : "text-slate-600 hover:text-slate-900"
-              )}
-            >
-              <Store size={13.5} className="text-indigo-600 shrink-0" aria-hidden="true" />
-              <span>Store Share &amp; Dues</span>
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeChartTab === "matrix"}
-              onClick={() => setActiveChartTab("matrix")}
-              className={cn(
-                "sm:flex-1 lg:flex-initial h-8 text-center px-2.5 sm:px-3 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap",
-                activeChartTab === "matrix"
-                  ? "bg-white text-teal-700 shadow-xs font-extrabold border border-slate-200/50"
-                  : "text-slate-600 hover:text-slate-900"
-              )}
-            >
-              <Layers size={13.5} className="text-teal-600 shrink-0" aria-hidden="true" />
-              <span>Items by Store</span>
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeChartTab === "trend"}
-              onClick={() => setActiveChartTab("trend")}
-              className={cn(
-                "sm:flex-1 lg:flex-initial h-8 text-center px-2.5 sm:px-3 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap",
-                activeChartTab === "trend"
-                  ? "bg-white text-emerald-700 shadow-xs font-extrabold border border-slate-200/50"
-                  : "text-slate-600 hover:text-slate-900"
-              )}
-            >
-              <TrendingUp size={13.5} className="text-emerald-600 shrink-0" aria-hidden="true" />
-              <span>Daily Trend</span>
-            </button>
+            {(
+              [
+                {
+                  id: "products" as const,
+                  label: "Top Products",
+                  activeText: "text-blue-700 font-extrabold",
+                  icon: <Package size={13.5} className="text-blue-600 shrink-0" aria-hidden="true" />,
+                },
+                {
+                  id: "clients" as const,
+                  label: "Store Share & Dues",
+                  activeText: "text-indigo-700 font-extrabold",
+                  icon: <Store size={13.5} className="text-indigo-600 shrink-0" aria-hidden="true" />,
+                },
+                {
+                  id: "matrix" as const,
+                  label: "Items by Store",
+                  activeText: "text-teal-700 font-extrabold",
+                  icon: <Layers size={13.5} className="text-teal-600 shrink-0" aria-hidden="true" />,
+                },
+                {
+                  id: "trend" as const,
+                  label: "Daily Trend",
+                  activeText: "text-emerald-700 font-extrabold",
+                  icon: <TrendingUp size={13.5} className="text-emerald-600 shrink-0" aria-hidden="true" />,
+                },
+              ]
+            ).map((tab) => {
+              const isActive = activeChartTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveChartTab(tab.id)}
+                  className={cn(
+                    "relative sm:flex-1 xl:flex-initial h-8 text-center px-2.5 sm:px-3 rounded-xl text-xs font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap",
+                    isActive ? tab.activeText : "text-slate-600 hover:text-slate-900"
+                  )}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="b2b-intel-tab-pill"
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: 0 }
+                          : { type: "spring", stiffness: 420, damping: 32 }
+                      }
+                      className="absolute inset-0 rounded-xl bg-white shadow-xs border border-slate-200/60"
+                    />
+                  )}
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    {tab.icon}
+                    <span>{tab.label}</span>
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -655,7 +655,7 @@ export default function DispatchClientIntelligence({
                   </ResponsiveContainer>
                 </div>
               ) : productsViewMode === "leaderboard" ? (
-                /* 2. HIGH-STANDARD RANKED PROGRESS LEADERBOARD */
+                /* 2. HIGH-STANDARD INTERACTIVE RANKED PROGRESS LEADERBOARD */
                 <div className="space-y-2.5 pt-1">
                   {displayProducts.map((prod, idx) => {
                     const sharePct =
@@ -665,77 +665,173 @@ export default function DispatchClientIntelligence({
                     const maxVal = productMetric === "units" ? maxProductUnits : maxProductRevenue;
                     const curVal = productMetric === "units" ? prod.units : prod.revenue;
                     const fillPct = Math.max(Math.round((curVal / maxVal) * 100), 4);
+                    const isExpanded = expandedProduct === prod.name;
+                    const sortedBuyers = Object.entries(prod.clients || {})
+                      .filter(([, qty]) => qty > 0)
+                      .sort((a, b) => b[1] - a[1]);
 
                     return (
-                      <div
+                      <motion.div
                         key={prod.name}
-                        className="p-3 sm:p-3.5 rounded-xl border border-slate-200/80 hover:border-blue-300 hover:shadow-xs transition-all bg-white group space-y-2"
+                        initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{
+                          duration: prefersReducedMotion ? 0 : 0.2,
+                          delay: prefersReducedMotion ? 0 : Math.min(idx * 0.04, 0.2),
+                        }}
+                        className={cn(
+                          "rounded-xl border transition-all bg-white group overflow-hidden",
+                          isExpanded
+                            ? "border-blue-300 ring-2 ring-blue-500/15 shadow-xs"
+                            : "border-slate-200/80 hover:border-blue-300 hover:shadow-xs"
+                        )}
                       >
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            {/* Rank Badge */}
-                            <span
-                              className={cn(
-                                "w-6 h-6 rounded-lg flex items-center justify-center text-xs font-black shrink-0 border",
-                                idx === 0
-                                  ? "bg-amber-500/10 text-amber-700 border-amber-300"
-                                  : idx === 1
-                                  ? "bg-slate-200/80 text-slate-800 border-slate-300"
-                                  : idx === 2
-                                  ? "bg-orange-500/10 text-orange-700 border-orange-300"
-                                  : "bg-slate-50 text-slate-500 border-slate-200"
-                              )}
-                            >
-                              {idx + 1}
-                            </span>
-                            <div className="min-w-0">
-                              <p className="text-xs sm:text-sm font-extrabold text-slate-800 truncate group-hover:text-blue-600 transition-colors">
-                                {prod.name}
-                              </p>
-                              <p className="text-[10px] text-slate-400 font-medium">
-                                Across {prod.slipsCount} dispatches • Avg{" "}
-                                {(prod.units / Math.max(prod.slipsCount, 1)).toFixed(1)} pcs/dispatch
-                              </p>
+                        <button
+                          type="button"
+                          onClick={() => setExpandedProduct(isExpanded ? null : prod.name)}
+                          aria-expanded={isExpanded}
+                          className="w-full text-left p-3 sm:p-3.5 space-y-2 cursor-pointer"
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              {/* Rank Badge */}
+                              <span
+                                className={cn(
+                                  "w-6 h-6 rounded-lg flex items-center justify-center text-xs font-black shrink-0 border",
+                                  idx === 0
+                                    ? "bg-amber-500/10 text-amber-700 border-amber-300"
+                                    : idx === 1
+                                    ? "bg-slate-200/80 text-slate-800 border-slate-300"
+                                    : idx === 2
+                                    ? "bg-orange-500/10 text-orange-700 border-orange-300"
+                                    : "bg-slate-50 text-slate-500 border-slate-200"
+                                )}
+                              >
+                                {idx + 1}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <p className="text-xs sm:text-sm font-extrabold text-slate-800 truncate group-hover:text-blue-600 transition-colors">
+                                    {prod.name}
+                                  </p>
+                                  {sortedBuyers.length > 0 && (
+                                    <ChevronDown
+                                      size={13}
+                                      className={cn(
+                                        "text-slate-400 group-hover:text-blue-600 transition-transform duration-200 shrink-0",
+                                        isExpanded && "rotate-180 text-blue-600"
+                                      )}
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                </div>
+                                <p className="text-[10px] text-slate-400 font-medium">
+                                  Across {prod.slipsCount} dispatches • Avg{" "}
+                                  {(prod.units / Math.max(prod.slipsCount, 1)).toFixed(1)} pcs/dispatch
+                                  {sortedBuyers.length > 0 && (
+                                    <span className="hidden sm:inline text-blue-600/80 font-semibold">
+                                      {" "}• {sortedBuyers.length} store{sortedBuyers.length === 1 ? "" : "s"}
+                                    </span>
+                                  )}
+                                </p>
+                              </div>
                             </div>
-                          </div>
 
-                          {/* Value Callout */}
-                          <div className="text-right shrink-0">
-                            <span className="text-xs sm:text-sm font-black text-slate-900 tabular-nums">
-                              {productMetric === "units"
-                                ? `${prod.units} pcs`
-                                : `₹${prod.revenue.toLocaleString("en-IN")}`}
-                            </span>
-                            <div className="flex items-center justify-end gap-1.5 text-[10px]">
-                              <span className="text-slate-400">
+                            {/* Value Callout */}
+                            <div className="text-right shrink-0">
+                              <span className="text-xs sm:text-sm font-black text-slate-900 tabular-nums">
                                 {productMetric === "units"
-                                  ? `₹${prod.revenue.toLocaleString("en-IN")}`
-                                  : `${prod.units} pcs`}
+                                  ? `${prod.units} pcs`
+                                  : `₹${prod.revenue.toLocaleString("en-IN")}`}
                               </span>
-                              <span className="font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded whitespace-nowrap">
-                                {sharePct}% share
-                              </span>
+                              <div className="flex items-center justify-end gap-1.5 text-[10px]">
+                                <span className="text-slate-400 tabular-nums">
+                                  {productMetric === "units"
+                                    ? `₹${prod.revenue.toLocaleString("en-IN")}`
+                                    : `${prod.units} pcs`}
+                                </span>
+                                <span className="font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded whitespace-nowrap">
+                                  {sharePct}% share
+                                </span>
+                              </div>
                             </div>
                           </div>
-                        </div>
 
-                        {/* Visual Progress Meter */}
-                        <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                          <div
-                            className={cn(
-                              "h-full rounded-full transition-all duration-500",
-                              productMetric === "units"
-                                ? idx === 0
-                                  ? "bg-gradient-to-r from-blue-600 to-indigo-600"
-                                  : "bg-gradient-to-r from-blue-500 to-blue-400"
-                                : idx === 0
-                                ? "bg-gradient-to-r from-emerald-600 to-teal-600"
-                                : "bg-gradient-to-r from-emerald-500 to-emerald-400"
-                            )}
-                            style={{ width: `${fillPct}%` }}
-                          />
-                        </div>
-                      </div>
+                          {/* Spring-Animated Visual Progress Meter */}
+                          <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                            <motion.div
+                              initial={prefersReducedMotion ? { width: `${fillPct}%` } : { width: 0 }}
+                              animate={{ width: `${fillPct}%` }}
+                              transition={
+                                prefersReducedMotion
+                                  ? { duration: 0 }
+                                  : { type: "spring", stiffness: 130, damping: 22 }
+                              }
+                              className={cn(
+                                "h-full rounded-full",
+                                productMetric === "units"
+                                  ? idx === 0
+                                    ? "bg-gradient-to-r from-blue-600 to-indigo-600"
+                                    : "bg-gradient-to-r from-blue-500 to-blue-400"
+                                  : idx === 0
+                                  ? "bg-gradient-to-r from-emerald-600 to-teal-600"
+                                  : "bg-gradient-to-r from-emerald-500 to-emerald-400"
+                              )}
+                            />
+                          </div>
+                        </button>
+
+                        {/* Expandable Store Buyers Tray */}
+                        <AnimatePresence initial={false}>
+                          {isExpanded && sortedBuyers.length > 0 && (
+                            <motion.div
+                              initial={prefersReducedMotion ? { opacity: 1 } : { height: 0, opacity: 0 }}
+                              animate={{ height: "auto", opacity: 1 }}
+                              exit={prefersReducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+                              transition={
+                                prefersReducedMotion
+                                  ? { duration: 0 }
+                                  : { duration: 0.2, ease: "easeOut" }
+                              }
+                              className="overflow-hidden border-t border-slate-100 bg-slate-50/70"
+                            >
+                              <div className="px-3.5 py-2.5 space-y-2">
+                                <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block">
+                                  Ordered By Partner Stores
+                                </span>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {sortedBuyers.map(([buyerName, buyerQty]) => {
+                                    const buyerShare =
+                                      prod.units > 0 ? Math.round((buyerQty / prod.units) * 100) : 0;
+                                    return (
+                                      <button
+                                        key={buyerName}
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedMatrixClient(buyerName);
+                                          setActiveChartTab("matrix");
+                                        }}
+                                        title={`View all items ordered by ${buyerName}`}
+                                        className="px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-[11px] font-semibold text-slate-700 hover:text-blue-700 transition-all inline-flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                                      >
+                                        <Store size={10.5} className="text-blue-500 shrink-0" aria-hidden="true" />
+                                        <span className="font-bold">{buyerName}</span>
+                                        <span className="text-slate-400">·</span>
+                                        <span className="font-black text-slate-900 tabular-nums">
+                                          {buyerQty} pcs
+                                        </span>
+                                        <span className="text-[9.5px] font-bold text-blue-600 bg-blue-50 px-1 py-0.2 rounded">
+                                          {buyerShare}%
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </motion.div>
                     );
                   })}
                 </div>
@@ -1013,13 +1109,13 @@ export default function DispatchClientIntelligence({
         {/* ========================================================= */}
         {activeChartTab === "matrix" && (
           <div className="space-y-3.5 animate-in fade-in duration-200">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <span className="text-xs font-bold text-slate-600">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+              <span className="text-xs font-bold text-slate-600 shrink-0">
                 Filter by store to analyze item pack distribution &amp; mix
               </span>
 
               {/* Client Selection Chips */}
-              <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-1 w-full sm:w-auto">
+              <div className="flex flex-wrap items-center gap-1.5 w-full lg:w-auto lg:justify-end">
                 <button
                   type="button"
                   onClick={() => setSelectedMatrixClient("all")}

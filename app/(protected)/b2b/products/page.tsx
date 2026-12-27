@@ -141,7 +141,7 @@ export default function BakerProductsPage() {
 
   const syncProductToCloud = async (targetProduct: BakerProduct) => {
     const toSync = normalizeBakerProduct(targetProduct);
-    await saveProductMutation.mutateAsync({
+    return saveProductMutation.mutateAsync({
       id: toSync.id,
       name: toSync.name,
       selling_price: toSync.selling_price,
@@ -247,6 +247,8 @@ export default function BakerProductsPage() {
 
     const targetId = editingProduct?.id || `bp-${Date.now()}`;
 
+    let canonicalProductId = targetId;
+
     try {
       if (editingProduct) {
         const editedProd: BakerProduct = {
@@ -258,8 +260,11 @@ export default function BakerProductsPage() {
           profit_margin_pct: marginPct,
           unit,
         };
-        await syncProductToCloud(editedProd);
-        const updated = products.map((p) => (p.id === editingProduct.id ? editedProd : p));
+        const savedRes = await syncProductToCloud(editedProd);
+        canonicalProductId = String(savedRes?.product?.id || editedProd.id);
+        const updated = products.map((p) =>
+          p.id === editingProduct.id ? { ...editedProd, id: canonicalProductId } : p
+        );
         persistLocalProducts(updated);
       } else {
         const newProd: BakerProduct = {
@@ -272,14 +277,15 @@ export default function BakerProductsPage() {
           unit,
           is_active: true,
         };
-        await syncProductToCloud(newProd);
-        const updated = [newProd, ...products];
+        const savedRes = await syncProductToCloud(newProd);
+        canonicalProductId = String(savedRes?.product?.id || targetId);
+        const updated = [{ ...newProd, id: canonicalProductId }, ...products];
         persistLocalProducts(updated);
       }
 
       if (isInventoryOn) {
         await invActions.saveProductSetup.mutateAsync({
-          product_id: targetId,
+          product_id: canonicalProductId,
           product_name: cleanName,
           product_unit: unit,
           tracking_mode: costDraft.trackingMode,
@@ -337,6 +343,16 @@ export default function BakerProductsPage() {
         }
       } else {
         await deleteProductMutation.mutateAsync(id);
+      }
+      if (isInventoryOn) {
+        const linkedReady = invMaterials.find(
+          (m) => m.kind === "ready_item" && m.linked_product_id === id && m.is_active !== false
+        );
+        if (linkedReady) {
+          invActions.deleteRecord
+            .mutateAsync({ kind: "material", id: linkedReady.id })
+            .catch(() => {});
+        }
       }
       toast({ title: "Product Removed", description: `${prodName} deleted from catalog.` });
     } catch (e: any) {

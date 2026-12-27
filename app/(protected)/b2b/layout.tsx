@@ -72,14 +72,16 @@ export default function BakerLayout({ children }: { children: React.ReactNode })
     }
   }, [activeBizId, isAdmin]);
 
-  // Synchronize cloud state into local storage cache for instant 0ms offline rendering
+  // Synchronize cloud state into local storage cache off the main thread for instant 0ms offline rendering
   useEffect(() => {
-    if (typeof window !== "undefined" && workspaceData && activeBizId && activeBizId !== "default") {
+    if (typeof window === "undefined" || !workspaceData || !activeBizId || activeBizId === "default") return;
+    const persist = () => {
       const hasServerSource = Boolean(workspaceData.source);
       try {
         if (Array.isArray(workspaceData.invoices) && (hasServerSource || workspaceData.invoices.length > 0)) {
-          localStorage.setItem(`bftone_b2b_dispatches_${activeBizId}`, JSON.stringify(workspaceData.invoices));
-          localStorage.setItem(`bftone_invoices_${activeBizId}`, JSON.stringify(workspaceData.invoices));
+          const serializedInvoices = JSON.stringify(workspaceData.invoices);
+          localStorage.setItem(`bftone_b2b_dispatches_${activeBizId}`, serializedInvoices);
+          localStorage.setItem(`bftone_invoices_${activeBizId}`, serializedInvoices);
         }
         if (Array.isArray(workspaceData.products) && (hasServerSource || workspaceData.products.length > 0)) {
           localStorage.setItem(`bftone_baker_products_${activeBizId}`, JSON.stringify(workspaceData.products));
@@ -101,7 +103,15 @@ export default function BakerLayout({ children }: { children: React.ReactNode })
           localStorage.removeItem(`bftone_baker_broadcasts_${activeBizId}`);
         }
       } catch {}
+    };
+
+    const ric = (window as Window & { requestIdleCallback?: (cb: () => void) => number; cancelIdleCallback?: (id: number) => void });
+    if (typeof ric.requestIdleCallback === "function") {
+      const id = ric.requestIdleCallback(persist);
+      return () => ric.cancelIdleCallback?.(id);
     }
+    const timer = window.setTimeout(persist, 0);
+    return () => window.clearTimeout(timer);
   }, [workspaceData, activeBizId, isAdmin]);
 
   useEffect(() => {

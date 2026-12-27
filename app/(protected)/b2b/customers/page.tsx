@@ -170,13 +170,7 @@ export default function BakerCustomersPage() {
       }
     } catch {}
 
-    if (bizId && bizId !== "default") {
-      fetchB2BClients(bizId).then((serverClients) => {
-        if (serverClients && serverClients.length > 0) {
-          setStores(serverClients);
-        }
-      });
-    }
+    // Stores stay warm via useB2BWorkspace cache + B2B_CUSTOMERS_UPDATED_EVENT (zero redundant mount fetch)
 
     const handleStoresUpdated = (e: any) => {
       if (e?.detail?.clients) {

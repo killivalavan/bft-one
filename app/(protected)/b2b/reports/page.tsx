@@ -21,6 +21,7 @@ import {
   getB2BSlipRemainingDue,
 } from "@/lib/utils/bakerUtils";
 import { summarizeB2BSlip } from "@/lib/utils/b2bSlipWhatsapp";
+import { buildB2BFinancialReportCsv } from "@/lib/utils/b2bFinancialExport";
 import { useB2BWorkspace } from "@/lib/hooks/useB2BData";
 import { useChannelInventory } from "@/lib/hooks/useChannelInventory";
 import { resolveProductInventoryMetrics } from "@/lib/services/channelInventoryEngine";
@@ -413,57 +414,66 @@ export default function BakerReportsPage() {
     return "All Time";
   }, [periodMode, selectedMonth, selectedYear]);
 
-  // Export CSV Handler
+  // Export Complete In-Depth Multi-Section Financial Report (CSV)
   const handleExportCSV = () => {
-    if (filteredInvoices.length === 0) {
+    if (filteredInvoices.length === 0 && expenses.length === 0) {
       toast({
         title: "No Data",
-        description: "No dispatches recorded for the selected period.",
+        description: "No dispatches or expenses recorded for the selected period.",
         variant: "error",
       });
       return;
     }
 
-    let csvContent = "\uFEFF"; // UTF-8 BOM for Excel
-
-    if (activeView === "cafe") {
-      // Export Café-wise Profit Breakdown
-      csvContent += `CAFE PROFIT STATEMENT - ${periodLabel.toUpperCase()}\n`;
-      csvContent += `Generated Date: ${format(new Date(), "dd-MMM-yyyy")}\n\n`;
-      csvContent += "Cafe / Store Name,Dispatches,Billed Revenue (INR),Production Cost (INR),Net Profit (INR),Profit Margin (%),Pending Dues (INR)\n";
-
-      cafeProfitData.forEach((c) => {
-        csvContent += `${sanitizeCsvCell(c.cafeName)},${c.slipsCount},${c.revenue},${Math.round(c.cost)},${Math.round(c.profit)},${c.marginPct}%,${c.unpaidDues}\n`;
-      });
-
-      csvContent += `\nTOTAL,${filteredInvoices.length},${periodTotalRevenue},${Math.round(periodTotalCost)},${Math.round(periodTotalProfit)},${periodMarginPct}%,-\n`;
-    } else {
-      // Export Product-wise Profit Breakdown
-      csvContent += `PRODUCT PROFIT STATEMENT - ${periodLabel.toUpperCase()}\n`;
-      csvContent += `Generated Date: ${format(new Date(), "dd-MMM-yyyy")}\n\n`;
-      csvContent += "Product Item,Pieces Dispatched,Unit Selling Price (INR),Unit Making Cost (INR),Total Revenue (INR),Total Cost (INR),Net Profit (INR),Profit Margin (%)\n";
-
-      productProfitData.forEach((p) => {
-        csvContent += `${sanitizeCsvCell(p.productName)},${p.piecesSold},${p.sellingPrice},${p.makingCost},${p.revenue},${Math.round(p.cost)},${Math.round(p.profit)},${p.marginPct}%\n`;
-      });
-
-      csvContent += `\nTOTAL,-,-,-,${periodTotalRevenue},${Math.round(periodTotalCost)},${Math.round(periodTotalProfit)},${periodMarginPct}%\n`;
+    let localPayments: any[] = [];
+    let localStores: any[] = [];
+    if (typeof window !== "undefined" && bizId && bizId !== "default") {
+      try {
+        const rawPay = localStorage.getItem(`bftone_baker_payments_${bizId}`);
+        if (rawPay) localPayments = JSON.parse(rawPay);
+        const rawStores = localStorage.getItem(`bftone_customers_${bizId}`);
+        if (rawStores) localStores = JSON.parse(rawStores);
+      } catch {}
     }
+
+    const paymentsSource =
+      Array.isArray(cloudWorkspace?.payments) && cloudWorkspace.payments.length > 0
+        ? cloudWorkspace.payments
+        : localPayments;
+    const storesSource =
+      Array.isArray(cloudWorkspace?.stores) && cloudWorkspace.stores.length > 0
+        ? cloudWorkspace.stores
+        : localStores;
+
+    const { csvContent, stats } = buildB2BFinancialReportCsv({
+      businessName: business?.name || "B2B Supply Hub",
+      periodLabel,
+      periodMode,
+      selectedMonth,
+      selectedYear,
+      filteredInvoices,
+      expenses,
+      payments: paymentsSource,
+      stores: storesSource,
+      wasteLogs: b2bInv?.wasteLogs || [],
+      isInventoryOn,
+      productCostMap,
+    });
 
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
     const safePeriod = periodLabel.replace(/[^a-zA-Z0-9]/g, "_");
-    link.download = `B2B_${activeView === "cafe" ? "Store" : "Product"}_Profit_${safePeriod}.csv`;
+    link.download = `B2B_Complete_Financial_Report_${safePeriod}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
 
     toast({
-      title: "Excel / CSV Exported! 📊",
-      description: `Downloaded ${activeView === "cafe" ? "Café-wise" : "Product-wise"} profit report for ${periodLabel}.`,
+      title: "Full Financial Report Exported! 📊",
+      description: `Included ${stats.dispatches} dispatches, ${stats.lineItems} item lines, ${stats.stores} stores, ${stats.products} products, ${stats.expenses} expenses & ${stats.payments} payment receipts.`,
       variant: "success",
     });
   };

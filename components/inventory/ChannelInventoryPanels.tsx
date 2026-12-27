@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils/cn";
 import {
   AlertTriangle,
   ArrowRight,
+  Boxes,
   CheckCircle2,
   ChefHat,
   Edit3,
@@ -118,29 +119,55 @@ export function InventoryToggleButton({
       <div className="relative inline-flex">
         <button
           type="button"
+          role="switch"
+          aria-checked={isInventoryOn}
           disabled={actions.toggleMode.isPending}
           onClick={handleToggleClick}
           title={
             isInventoryOn
-              ? "Inventory is ON — tap to turn OFF"
-              : "Optional — tap to track raw materials, recipes & stock"
+              ? "Inventory & Recipes ON — click to turn OFF"
+              : "Click to enable raw materials, recipes & automatic stock tracking"
           }
           className={cn(
-            "h-9 sm:h-10 px-3 rounded-xl text-[11px] sm:text-xs font-extrabold inline-flex items-center gap-1.5 transition-all cursor-pointer shrink-0 border shadow-2xs active:scale-95",
+            "group/inv relative px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[10px] sm:text-xs font-bold inline-flex items-center gap-2 transition-colors duration-100 cursor-pointer shrink-0 border shadow-2xs active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/30 disabled:opacity-60 disabled:pointer-events-none",
             isInventoryOn
-              ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
-              : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+              ? "bg-emerald-50/80 text-emerald-800 border-emerald-200 hover:bg-emerald-50 hover:border-emerald-300"
+              : "bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-800"
           )}
         >
-          {actions.toggleMode.isPending ? (
-            <Loader2 size={13} className="animate-spin" />
-          ) : (
-            <Power size={13} />
-          )}
-          <span className="hidden sm:inline">
-            {isInventoryOn ? "Inventory: ON" : "Track Stock & Recipes: OFF"}
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            {actions.toggleMode.isPending ? (
+              <Loader2 size={13} className="animate-spin text-emerald-600 shrink-0" aria-hidden="true" />
+            ) : isInventoryOn ? (
+              <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+              </span>
+            ) : (
+              <Boxes
+                size={14}
+                className="text-slate-400 group-hover/inv:text-emerald-600 shrink-0 transition-colors"
+                aria-hidden="true"
+              />
+            )}
+            <span>Inventory</span>
           </span>
-          <span className="sm:hidden">{isInventoryOn ? "Stock ON" : "Stock OFF"}</span>
+
+          {/* Compact Sliding Switch matching header button proportions */}
+          <span
+            aria-hidden="true"
+            className={cn(
+              "relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors duration-150",
+              isInventoryOn ? "bg-emerald-500" : "bg-slate-300 group-hover/inv:bg-emerald-400"
+            )}
+          >
+            <span
+              className={cn(
+                "inline-block h-3 w-3 rounded-full bg-white shadow-2xs transition-transform duration-200 ease-out",
+                isInventoryOn ? "translate-x-[14px]" : "translate-x-[2px]"
+              )}
+            />
+          </span>
         </button>
 
         {!isInventoryOn && isAdmin && !popoverDismissed && !confirmOnOpen && (
@@ -406,6 +433,7 @@ export function QuickRestockModal({
   const actions = useChannelInventoryActions(bizId, channel);
   const [qty, setQty] = useState("");
   const [bill, setBill] = useState("");
+  const [recordExpense, setRecordExpense] = useState(true);
 
   if (!target) return null;
 
@@ -417,14 +445,22 @@ export function QuickRestockModal({
       return;
     }
     try {
-      await actions.restockMaterial.mutateAsync({
+      const res = await actions.restockMaterial.mutateAsync({
         material_id: target.id,
         added_qty: added,
         total_bill: bill.trim() ? Number(bill) : undefined,
+        record_expense: channel === "b2b" ? recordExpense : false,
       });
-      toast({ title: `Restocked ${target.name}`, variant: "success" });
+      toast({
+        title: `Restocked ${target.name}`,
+        description: res?.loggedExpense
+          ? `Logged ${currencySymbol}${Number(res.loggedExpense.amount || 0).toLocaleString("en-IN")} in Operating Expenses`
+          : undefined,
+        variant: "success",
+      });
       setQty("");
       setBill("");
+      setRecordExpense(true);
       onClose();
     } catch (err: unknown) {
       toast({ title: "Restock failed", description: getErrorMessage(err), variant: "error" });
@@ -483,6 +519,22 @@ export function QuickRestockModal({
               className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
             />
           </div>
+          {channel === "b2b" && (
+            <label className="flex items-start gap-2 rounded-xl bg-blue-50/70 border border-blue-200/80 px-3 py-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={recordExpense}
+                onChange={(e) => setRecordExpense(e.target.checked)}
+                className="mt-0.5 rounded border-blue-300 text-blue-600 focus:ring-blue-500"
+              />
+              <span className="text-[11px] font-semibold text-blue-900 leading-snug">
+                Log purchase in Operating Expenses
+                <span className="block text-[10px] font-normal text-blue-700">
+                  Uncheck if you&apos;re only adjusting stock count
+                </span>
+              </span>
+            </label>
+          )}
           <button
             type="submit"
             disabled={actions.restockMaterial.isPending}
@@ -526,6 +578,7 @@ export function RawMaterialsPanel({
   const [matTotalBill, setMatTotalBill] = useState("");
   const [matUnitCost, setMatUnitCost] = useState("");
   const [matLowLevel, setMatLowLevel] = useState("5");
+  const [recordOpeningExpense, setRecordOpeningExpense] = useState(true);
 
   // Keep finished Ready Item Stock products strictly on the Products tab
   const rawMaterials = useMemo(
@@ -573,6 +626,7 @@ export function RawMaterialsPanel({
       setMatTotalBill("");
       setMatUnitCost("");
       setMatLowLevel("5");
+      setRecordOpeningExpense(true);
     }
     setModalOpen(true);
   };
@@ -592,7 +646,7 @@ export function RawMaterialsPanel({
     e.preventDefault();
     if (!matName.trim()) return;
     try {
-      await actions.saveMaterial.mutateAsync({
+      const res = await actions.saveMaterial.mutateAsync({
         id: editingMat?.id,
         name: matName.trim(),
         kind: matKind,
@@ -600,8 +654,15 @@ export function RawMaterialsPanel({
         current_stock: Math.max(0, Number(matStock) || 0),
         cost_per_unit: Math.max(0, Number(matUnitCost) || 0),
         low_stock_level: Math.max(0, Number(matLowLevel) || 0),
+        record_expense: channel === "b2b" && !editingMat ? recordOpeningExpense : false,
       });
-      toast({ title: editingMat ? "Material updated" : "Material added", variant: "success" });
+      toast({
+        title: editingMat ? "Material updated" : "Material added",
+        description: res?.loggedExpense
+          ? `Logged ${currencySymbol}${Number(res.loggedExpense.amount || 0).toLocaleString("en-IN")} in Operating Expenses`
+          : undefined,
+        variant: "success",
+      });
       setModalOpen(false);
     } catch (err: unknown) {
       toast({ title: "Save failed", description: getErrorMessage(err), variant: "error" });
@@ -877,6 +938,21 @@ export function RawMaterialsPanel({
                   </div>
                 </div>
               </div>
+
+              {channel === "b2b" && !editingMat && Number(matStock) > 0 && Number(matUnitCost) > 0 && (
+                <label className="flex items-start gap-2 rounded-xl bg-blue-50/70 border border-blue-200/80 px-3 py-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={recordOpeningExpense}
+                    onChange={(e) => setRecordOpeningExpense(e.target.checked)}
+                    className="mt-0.5 rounded border-blue-300 text-blue-600 focus:ring-blue-500"
+                  />
+                  <span className="text-[11px] font-semibold text-blue-900 leading-snug">
+                    Also log opening stock in Operating Expenses ({currencySymbol}
+                    {Math.round(Number(matStock) * Number(matUnitCost)).toLocaleString("en-IN")})
+                  </span>
+                </label>
+              )}
 
               <div className="flex gap-2 pt-1">
                 <button

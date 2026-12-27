@@ -51,7 +51,7 @@ export function useChannelInventory(
       return res.json();
     },
     enabled: isValid,
-    staleTime: 60 * 1000,
+    staleTime: 5 * 60 * 1000,
     gcTime: 15 * 60 * 1000,
     refetchOnWindowFocus: false,
   });
@@ -79,6 +79,10 @@ export function useChannelInventoryActions(
   const invalidate = () => {
     if (bizId) {
       qc.invalidateQueries({ queryKey: ["channel-inventory", bizId, channel] });
+      if (channel === "b2b") {
+        qc.invalidateQueries({ queryKey: ["b2b", bizId, "expenses"] });
+        qc.invalidateQueries({ queryKey: ["b2b", bizId, "workspace"] });
+      }
     }
   };
 
@@ -89,8 +93,10 @@ export function useChannelInventoryActions(
   });
 
   const saveMaterial = useMutation({
-    mutationFn: (material: Partial<ChannelMaterial>) =>
-      postInventoryAction({ action: "upsert_material", channel, material }),
+    mutationFn: (payload: Partial<ChannelMaterial> & { record_expense?: boolean }) => {
+      const { record_expense, ...material } = payload;
+      return postInventoryAction({ action: "upsert_material", channel, material, record_expense });
+    },
     onSuccess: invalidate,
   });
 
@@ -100,6 +106,7 @@ export function useChannelInventoryActions(
       added_qty: number;
       total_bill?: number;
       unit_cost?: number;
+      record_expense?: boolean;
     }) => postInventoryAction({ action: "restock_material", channel, ...payload }),
     onSuccess: invalidate,
   });

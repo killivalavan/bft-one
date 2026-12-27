@@ -137,18 +137,18 @@ export function AdminSidebar({
   );
   const b2bStockAlertCount = isB2BInventoryOn
     ? (b2bInvData?.materials || []).filter(
-        (m) => m.is_active !== false && (m.current_stock <= 0 || m.current_stock <= m.low_stock_level)
-      ).length
+      (m) => m.is_active !== false && (m.current_stock <= 0 || m.current_stock <= m.low_stock_level)
+    ).length
     : 0;
   const b2cStockAlertCount = isB2CInventoryOn
     ? (b2cInvData?.materials || []).filter(
-        (m) => m.is_active !== false && (m.current_stock <= 0 || m.current_stock <= m.low_stock_level)
-      ).length
+      (m) => m.is_active !== false && (m.current_stock <= 0 || m.current_stock <= m.low_stock_level)
+    ).length
     : 0;
   const posStockAlertCount = isPosInventoryOn
     ? (posInvData?.materials || []).filter(
-        (m) => m.is_active !== false && (m.current_stock <= 0 || m.current_stock <= m.low_stock_level)
-      ).length
+      (m) => m.is_active !== false && (m.current_stock <= 0 || m.current_stock <= m.low_stock_level)
+    ).length
     : 0;
 
   const [isHoverExpanded, setIsHoverExpanded] = useState(false);
@@ -411,12 +411,12 @@ export function AdminSidebar({
       adminOnly: true,
       ...(posStockAlertCount > 0
         ? {
-            alertBadge: {
-              count: posStockAlertCount,
-              href: "/products?tab=materials&filter=low",
-              title: `${posStockAlertCount} low or out-of-stock item${posStockAlertCount === 1 ? "" : "s"} — view alerts`,
-            },
-          }
+          alertBadge: {
+            count: posStockAlertCount,
+            href: "/products?tab=materials&filter=low",
+            title: `${posStockAlertCount} low or out-of-stock item${posStockAlertCount === 1 ? "" : "s"} — view alerts`,
+          },
+        }
         : {}),
       colorScheme: "blue",
     },
@@ -632,12 +632,12 @@ export function AdminSidebar({
       adminOnly: true,
       ...(isServerAdmin && b2bStockAlertCount > 0
         ? {
-            alertBadge: {
-              count: b2bStockAlertCount,
-              href: "/b2b/products?tab=materials&filter=low",
-              title: `${b2bStockAlertCount} low or out-of-stock item${b2bStockAlertCount === 1 ? "" : "s"} — view alerts`,
-            },
-          }
+          alertBadge: {
+            count: b2bStockAlertCount,
+            href: "/b2b/products?tab=materials&filter=low",
+            title: `${b2bStockAlertCount} low or out-of-stock item${b2bStockAlertCount === 1 ? "" : "s"} — view alerts`,
+          },
+        }
         : {}),
       colorScheme: "emerald",
     },
@@ -812,12 +812,12 @@ export function AdminSidebar({
       adminOnly: true,
       ...(isServerAdmin && b2cStockAlertCount > 0
         ? {
-            alertBadge: {
-              count: b2cStockAlertCount,
-              href: "/b2c/products?tab=materials&filter=low",
-              title: `${b2cStockAlertCount} low or out-of-stock item${b2cStockAlertCount === 1 ? "" : "s"} — view alerts`,
-            },
-          }
+          alertBadge: {
+            count: b2cStockAlertCount,
+            href: "/b2c/products?tab=materials&filter=low",
+            title: `${b2cStockAlertCount} low or out-of-stock item${b2cStockAlertCount === 1 ? "" : "s"} — view alerts`,
+          },
+        }
         : {}),
       colorScheme: "blue",
     },
@@ -1536,7 +1536,7 @@ export function AdminSidebar({
         )}
 
         {/* Navigation Links Area - Completely Scroll-Free / Hidden Scrollbar */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden py-2 px-1.5 space-y-2 scrollbar-none pb-8 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden py-2 px-1.5 space-y-2 scrollbar-none pb-2 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
           {renderDesktopNavCategories(isCollapsed)}
         </div>
         {/* Bottom Switcher: Compact view switch */}

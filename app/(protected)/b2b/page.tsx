@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useSyncExternalStore } from "react";
 import Link from "next/link";
+import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { useTenant } from "@/lib/context/TenantContext";
 import { useIsStoreAdmin } from "@/lib/hooks/useIsStoreAdmin";
 import { cn } from "@/lib/utils/cn";
@@ -13,7 +14,8 @@ import {
   Clock, TrendingUp, TrendingDown, Package,
   BarChart3, Calendar, Table,
   Search,
-  ChevronDown, ChevronUp
+  ChevronDown, ChevronUp,
+  X, Eye
 } from "lucide-react";
 import {
   seedRoyalBakerLocalStorage,
@@ -32,6 +34,8 @@ import { summarizeB2BSlip, formatDispatchNumber } from "@/lib/utils/b2bSlipWhats
 import { fetchB2BClients, B2B_CUSTOMERS_UPDATED_EVENT } from "@/lib/services/b2bClients";
 import StoreActivityMonitor, { MonitorStoreRecord } from "@/components/baker/StoreActivityMonitor";
 import DispatchClientIntelligence from "@/components/baker/DispatchClientIntelligence";
+import { AnimatedNumber, CollectionRing } from "@/components/baker/B2BMotionPrimitives";
+import DispatchQuickPreviewModal from "@/components/baker/DispatchQuickPreviewModal";
 import dynamic from "next/dynamic";
 import { B2BCitySkeleton } from "@/components/baker/city/B2BCitySkeleton";
 
@@ -146,10 +150,23 @@ export default function HomeBakerDashboardPage() {
   const [activeChartTab, setActiveChartTab] = useState<"products" | "clients" | "matrix" | "trend">("products");
   const [selectedMatrixClient, setSelectedMatrixClient] = useState<string>("all");
 
-  // Operational Section Filters & Expansion
+  // Operational Section Filters, Cross-Zone Store Spotlight & Slip Quick-Inspector
+  const prefersReducedMotion = useReducedMotion();
   const [slipsStatusFilter, setSlipsStatusFilter] = useState<"all" | "pending" | "paid">("all");
   const [slipsSearchQuery, setSlipsSearchQuery] = useState("");
   const [showAllInvoices, setShowAllInvoices] = useState(false);
+  const [focusedStore, setFocusedStore] = useState<string | null>(null);
+  const [previewSlip, setPreviewSlip] = useState<InvoiceRecord | null>(null);
+
+  const handleToggleStoreFocus = (storeName: string) => {
+    const formatted = formatCafeName(storeName);
+    setFocusedStore((prev) => {
+      const isSame = prev && prev.trim().toLowerCase() === formatted.trim().toLowerCase();
+      const next = isSame ? null : formatted;
+      setSelectedMatrixClient(next || "all");
+      return next;
+    });
+  };
 
   // Authoritative Cloud Data via TanStack Query (2-minute freshness, zero redundant network calls)
   const { data: cloudData } = useB2BWorkspace(bizId);
@@ -204,16 +221,8 @@ export default function HomeBakerDashboardPage() {
     return new Date();
   };
 
-  // 1. Synchronize Stores from Server & Remote Services
+  // 1. Synchronize Stores from client update events (useB2BWorkspace cache stays warm)
   useEffect(() => {
-    // Fetch latest B2B clients from server
-    if (bizId && bizId !== "default") {
-      fetchB2BClients(bizId).then((serverClients) => {
-        if (serverClients && serverClients.length > 0) {
-          setStores(serverClients);
-        }
-      });
-    }
 
     const handleStoresUpdated = (e: Event) => {
       const customEv = e as CustomEvent<{ clients?: MonitorStoreRecord[] }>;
@@ -512,9 +521,17 @@ export default function HomeBakerDashboardPage() {
       .filter((it) => it.units > 0);
   }, [productAnalytics, selectedMatrixClient]);
 
-  // 6. Filtered Slips
+  // 6. Filtered Slips (cross-filtered by focusedStore when Store Spotlight is active)
+  const storeScopedInvoices = useMemo(() => {
+    if (!focusedStore) return currentInvoices;
+    const target = focusedStore.trim().toLowerCase();
+    return currentInvoices.filter(
+      (inv) => formatCafeName(inv.customerName || "").trim().toLowerCase() === target
+    );
+  }, [currentInvoices, focusedStore]);
+
   const filteredInvoicesList = useMemo(() => {
-    return currentInvoices.filter((inv) => {
+    return storeScopedInvoices.filter((inv) => {
       // Status filter
       if (slipsStatusFilter === "pending" && inv.status !== "unpaid") return false;
       if (slipsStatusFilter === "paid" && inv.status !== "paid") return false;
@@ -530,7 +547,7 @@ export default function HomeBakerDashboardPage() {
       }
       return true;
     });
-  }, [currentInvoices, slipsStatusFilter, slipsSearchQuery]);
+  }, [storeScopedInvoices, slipsStatusFilter, slipsSearchQuery]);
 
   const displayedInvoices = showAllInvoices ? filteredInvoicesList : filteredInvoicesList.slice(0, 6);
 
@@ -583,7 +600,7 @@ export default function HomeBakerDashboardPage() {
 
         {/* Card Container (Transparent background so corners never bleed grey) */}
         <div className="w-full px-1 sm:px-2 md:px-0">
-          <div className="w-full px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3 sm:gap-3.5 bg-white rounded-2xl sm:rounded-3xl border border-[#E2E8F0] shadow-xs">
+          <div className="w-full px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 bg-white rounded-2xl sm:rounded-3xl border border-[#E2E8F0] shadow-xs">
           {/* Store Identity & Welcome Message */}
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-blue-600 text-white flex items-center justify-center font-black text-lg sm:text-xl shadow-xs shrink-0 ring-4 ring-blue-50">
@@ -613,7 +630,7 @@ export default function HomeBakerDashboardPage() {
           </div>
 
           {/* Primary Action Buttons (Period Switcher, Low Stock Pill, 3D Toggle & New Dispatch) */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-2.5 w-full md:w-auto shrink-0">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between xl:justify-end gap-2 sm:gap-2.5 w-full xl:w-auto shrink-0">
             {isAdmin && (
               <div
                 className="grid grid-cols-4 sm:inline-flex items-center gap-0.5 p-1 bg-slate-100 rounded-xl border border-slate-200/80 text-xs font-bold text-slate-600 w-full sm:w-auto"
@@ -628,23 +645,35 @@ export default function HomeBakerDashboardPage() {
                     { id: "last_7_days", label: "7d", shortLabel: "7d", title: "Last 7 days" },
                     { id: "all_time", label: "All", shortLabel: "All", title: "All time records" },
                   ] as const
-                ).map((period) => (
-                  <button
-                    key={period.id}
-                    type="button"
-                    onClick={() => setReportingPeriod(period.id)}
-                    title={period.title}
-                    className={cn(
-                      "h-7 px-2 sm:px-2.5 rounded-lg inline-flex items-center justify-center transition-all cursor-pointer text-[11px] font-bold whitespace-nowrap",
-                      reportingPeriod === period.id
-                        ? "bg-white text-blue-700 shadow-2xs font-extrabold"
-                        : "hover:text-slate-900"
-                    )}
-                  >
-                    <span className="sm:hidden">{period.shortLabel}</span>
-                    <span className="hidden sm:inline">{period.label}</span>
-                  </button>
-                ))}
+                ).map((period) => {
+                  const isActive = reportingPeriod === period.id;
+                  return (
+                    <button
+                      key={period.id}
+                      type="button"
+                      onClick={() => setReportingPeriod(period.id)}
+                      title={period.title}
+                      className={cn(
+                        "relative h-7 px-2 sm:px-2.5 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer text-[11px] font-bold whitespace-nowrap",
+                        isActive ? "text-blue-700 font-extrabold" : "hover:text-slate-900"
+                      )}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="b2b-period-pill"
+                          transition={
+                            prefersReducedMotion
+                              ? { duration: 0 }
+                              : { type: "spring", stiffness: 440, damping: 32 }
+                          }
+                          className="absolute inset-0 rounded-lg bg-white shadow-2xs"
+                        />
+                      )}
+                      <span className="relative z-10 sm:hidden">{period.shortLabel}</span>
+                      <span className="relative z-10 hidden sm:inline">{period.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
 
@@ -667,15 +696,28 @@ export default function HomeBakerDashboardPage() {
                   type="button"
                   onClick={handleToggle3D}
                   className={cn(
-                    "w-full sm:w-auto h-9 px-3 sm:px-3.5 rounded-xl text-xs font-extrabold transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer border",
+                    "relative w-full sm:w-auto h-9 px-3 sm:px-3.5 rounded-xl text-xs font-extrabold transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer border active:scale-95 group",
                     show3DCity
-                      ? "bg-slate-900 text-white border-slate-900 shadow-xs"
-                      : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                      ? "bg-slate-900 text-white border-slate-900 shadow-sm"
+                      : "bg-gradient-to-r from-indigo-50 via-blue-50 to-violet-50 text-indigo-800 border-indigo-200/90 hover:border-indigo-400 hover:shadow-xs"
                   )}
-                  title="Toggle interactive 3D View"
+                  title="Explore your partner stores in interactive 3D"
                 >
-                  <Layers size={14} className="shrink-0" aria-hidden="true" />
-                  <span>{show3DCity ? "Hide 3D View" : "3D View"}</span>
+                  {!show3DCity && (
+                    <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                    </span>
+                  )}
+                  <Layers
+                    size={14}
+                    className={cn(
+                      "shrink-0 transition-transform duration-200 group-hover:scale-110",
+                      show3DCity ? "text-emerald-400" : "text-indigo-600"
+                    )}
+                    aria-hidden="true"
+                  />
+                  <span>{show3DCity ? "Hide 3D City" : "3D City"}</span>
                 </button>
               )}
 
@@ -695,17 +737,25 @@ export default function HomeBakerDashboardPage() {
 
       <div className="w-full px-1 sm:px-2 md:px-0 pt-2.5 sm:pt-3 pb-6 space-y-5 sm:space-y-6">
         {/* Interactive Three.js 3D Supply City Dashboard (Admin Only) */}
-        {isAdmin && hasActivated3D && (
-          <div className={cn("w-full transition-opacity duration-300", !show3DCity && "hidden")}>
-            <React.Suspense fallback={<B2BCitySkeleton />}>
-              <B2BCityDashboard
-                bizId={bizId}
-                businessName={business?.name || "B2B Supply Hub"}
-                isVisible={show3DCity}
-              />
-            </React.Suspense>
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {isAdmin && show3DCity && (
+            <motion.div
+              initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: -8, scale: 0.99 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.99 }}
+              transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.22, ease: "easeOut" }}
+              className="w-full"
+            >
+              <React.Suspense fallback={<B2BCitySkeleton />}>
+                <B2BCityDashboard
+                  bizId={bizId}
+                  businessName={business?.name || "B2B Supply Hub"}
+                  isVisible={show3DCity}
+                />
+              </React.Suspense>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {!isAdmin && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -861,203 +911,236 @@ export default function HomeBakerDashboardPage() {
         </div>
 
         {/* ========================================================= */}
-        {/* 3. BUSINESS KPI CARDS (NO TEXT OVERLAP OR CLIPPING)       */}
+        {/* 3. BUSINESS KPI CARDS (ANIMATED & TACTILE)                */}
         {/* ========================================================= */}
         <div className="grid grid-cols-2 max-[359px]:grid-cols-1 xl:grid-cols-4 gap-2.5 sm:gap-4">
           {/* Card 1: Gross Billed Sales */}
-          <Link
-            href="/b2b/dispatch?tab=history"
-            className="p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border border-[#E2E8F0] hover:border-blue-300 shadow-2xs hover:shadow-xs transition-all flex flex-col justify-between group"
+          <motion.div
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.25, delay: 0 }}
           >
-            <div className="flex items-center justify-between gap-1 sm:gap-1.5">
-              <p className="text-[10px] sm:text-[11px] font-bold text-[#64748B] uppercase tracking-wider leading-tight">
-                <span className="sm:hidden">Gross Sales</span>
-                <span className="hidden sm:inline">Gross Billed Sales</span>
-              </p>
-              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold shrink-0 border border-blue-100">
-                <TrendingUp size={14} className="sm:hidden" aria-hidden="true" />
-                <TrendingUp size={16} className="hidden sm:block" aria-hidden="true" />
+            <Link
+              href="/b2b/dispatch?tab=history"
+              className="h-full p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border border-[#E2E8F0] hover:border-blue-300 shadow-2xs hover:shadow-sm hover:-translate-y-0.5 transition-all flex flex-col justify-between group"
+            >
+              <div className="flex items-center justify-between gap-1 sm:gap-1.5">
+                <p className="text-[10px] sm:text-[11px] font-bold text-[#64748B] uppercase tracking-wider leading-tight">
+                  <span className="sm:hidden">Gross Sales</span>
+                  <span className="hidden sm:inline">Gross Billed Sales</span>
+                </p>
+                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold shrink-0 border border-blue-100 group-hover:scale-105 transition-transform">
+                  <TrendingUp size={14} className="sm:hidden" aria-hidden="true" />
+                  <TrendingUp size={16} className="hidden sm:block" aria-hidden="true" />
+                </div>
               </div>
-            </div>
-            <div className="mt-2 sm:mt-2.5">
-              <h3 className="text-lg sm:text-2xl font-black text-[#0F172A] tabular-nums tracking-tight">
-                ₹{grossSales.toLocaleString("en-IN")}
-              </h3>
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mt-1 sm:mt-1.5 gap-0.5 sm:gap-1 text-xs">
-                <span className="text-[#64748B] font-semibold text-[10.5px] sm:text-xs truncate">
-                  {currentInvoices.length} dispatch{currentInvoices.length === 1 ? "" : "es"}
-                </span>
-                {salesDeltaPct !== null ? (
-                  <span
-                    className={cn(
-                      "text-[9.5px] sm:text-[10px] font-extrabold px-1.5 py-0.5 rounded-md whitespace-nowrap shrink-0 w-fit",
-                      salesDeltaPct >= 0
-                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                        : "bg-rose-50 text-rose-700 border border-rose-200"
-                    )}
-                  >
-                    {salesDeltaPct >= 0 ? "+" : ""}{salesDeltaPct}% vs {periodDateRanges.prevLabel}
+              <div className="mt-2 sm:mt-2.5">
+                <h3 className="text-lg sm:text-2xl font-black text-[#0F172A] tabular-nums tracking-tight">
+                  <AnimatedNumber value={grossSales} prefix="₹" />
+                </h3>
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mt-1 sm:mt-1.5 gap-0.5 sm:gap-1 text-xs">
+                  <span className="text-[#64748B] font-semibold text-[10.5px] sm:text-xs truncate">
+                    {currentInvoices.length} dispatch{currentInvoices.length === 1 ? "" : "es"}
                   </span>
-                ) : (
-                  <span className="text-[9.5px] sm:text-[10px] text-blue-600 font-bold whitespace-nowrap shrink-0">
-                    {periodDateRanges.shortLabel}
-                  </span>
+                  {salesDeltaPct !== null ? (
+                    <span
+                      className={cn(
+                        "text-[9.5px] sm:text-[10px] font-extrabold px-1.5 py-0.5 rounded-md whitespace-nowrap shrink-0 w-fit",
+                        salesDeltaPct >= 0
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : "bg-rose-50 text-rose-700 border border-rose-200"
+                      )}
+                    >
+                      {salesDeltaPct >= 0 ? "+" : ""}{salesDeltaPct}% vs {periodDateRanges.prevLabel}
+                    </span>
+                  ) : (
+                    <span className="text-[9.5px] sm:text-[10px] text-blue-600 font-bold whitespace-nowrap shrink-0">
+                      {periodDateRanges.shortLabel}
+                    </span>
+                  )}
+                </div>
+                {grossSales > 0 && (
+                  <div className="mt-2 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden" title={`${collectionRate}% collected in this period`}>
+                    <motion.div
+                      initial={prefersReducedMotion ? { width: `${Math.min(100, Math.max(0, collectionRate))}%` } : { width: 0 }}
+                      animate={{ width: `${Math.min(100, Math.max(0, collectionRate))}%` }}
+                      transition={prefersReducedMotion ? { duration: 0 } : { type: "spring", stiffness: 120, damping: 20 }}
+                      className="h-full rounded-full bg-emerald-500"
+                    />
+                  </div>
                 )}
               </div>
-              {grossSales > 0 && (
-                <div className="mt-2 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden" title={`${collectionRate}% collected in this period`}>
-                  <div
-                    className="h-full rounded-full bg-emerald-500 transition-all duration-300"
-                    style={{ width: `${Math.min(100, Math.max(0, collectionRate))}%` }}
-                  />
-                </div>
-              )}
-            </div>
-          </Link>
+            </Link>
+          </motion.div>
 
           {/* Card 2: Take-Home Profit (Honest zero-expense state) */}
-          <Link
-            href="/b2b/expenses"
-            className={cn(
-              "p-3 sm:p-4 rounded-xl sm:rounded-2xl border shadow-2xs hover:shadow-xs transition-all flex flex-col justify-between group",
-              !hasLoggedExpenses && grossSales > 0
-                ? "bg-amber-50/45 border-amber-200/90 hover:border-amber-400"
-                : isProfitPositive
-                ? "bg-emerald-50/70 border-emerald-200/90 hover:border-emerald-400"
-                : "bg-rose-50/80 border-rose-200/90 hover:border-rose-400"
-            )}
+          <motion.div
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.25, delay: prefersReducedMotion ? 0 : 0.045 }}
           >
-            <div className="flex items-center justify-between gap-1 sm:gap-1.5">
-              <p className={cn(
-                "text-[10px] sm:text-[11px] font-bold uppercase tracking-wider leading-tight",
+            <Link
+              href="/b2b/expenses"
+              className={cn(
+                "h-full p-3 sm:p-4 rounded-xl sm:rounded-2xl border shadow-2xs hover:shadow-sm hover:-translate-y-0.5 transition-all flex flex-col justify-between group",
                 !hasLoggedExpenses && grossSales > 0
-                  ? "text-amber-800"
+                  ? "bg-amber-50/45 border-amber-200/90 hover:border-amber-400"
                   : isProfitPositive
-                  ? "text-emerald-800"
-                  : "text-rose-800"
-              )}>
-                <span className="sm:hidden">Net Profit</span>
-                <span className="hidden sm:inline">Take-Home Profit</span>
-              </p>
-              <div className={cn(
-                "w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl flex items-center justify-center font-bold shadow-2xs shrink-0 text-white",
-                !hasLoggedExpenses && grossSales > 0
-                  ? "bg-amber-500"
-                  : isProfitPositive
-                  ? "bg-emerald-600"
-                  : "bg-rose-600"
-              )}>
-                {isProfitPositive ? (
-                  <>
-                    <TrendingUp size={14} className="sm:hidden" aria-hidden="true" />
-                    <TrendingUp size={16} className="hidden sm:block" aria-hidden="true" />
-                  </>
-                ) : (
-                  <>
-                    <TrendingDown size={14} className="sm:hidden" aria-hidden="true" />
-                    <TrendingDown size={16} className="hidden sm:block" aria-hidden="true" />
-                  </>
-                )}
+                  ? "bg-emerald-50/70 border-emerald-200/90 hover:border-emerald-400"
+                  : "bg-rose-50/80 border-rose-200/90 hover:border-rose-400"
+              )}
+            >
+              <div className="flex items-center justify-between gap-1 sm:gap-1.5">
+                <p className={cn(
+                  "text-[10px] sm:text-[11px] font-bold uppercase tracking-wider leading-tight",
+                  !hasLoggedExpenses && grossSales > 0
+                    ? "text-amber-800"
+                    : isProfitPositive
+                    ? "text-emerald-800"
+                    : "text-rose-800"
+                )}>
+                  <span className="sm:hidden">Net Profit</span>
+                  <span className="hidden sm:inline">Take-Home Profit</span>
+                </p>
+                <div className={cn(
+                  "w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl flex items-center justify-center font-bold shadow-2xs shrink-0 text-white group-hover:scale-105 transition-transform",
+                  !hasLoggedExpenses && grossSales > 0
+                    ? "bg-amber-500"
+                    : isProfitPositive
+                    ? "bg-emerald-600"
+                    : "bg-rose-600"
+                )}>
+                  {isProfitPositive ? (
+                    <>
+                      <TrendingUp size={14} className="sm:hidden" aria-hidden="true" />
+                      <TrendingUp size={16} className="hidden sm:block" aria-hidden="true" />
+                    </>
+                  ) : (
+                    <>
+                      <TrendingDown size={14} className="sm:hidden" aria-hidden="true" />
+                      <TrendingDown size={16} className="hidden sm:block" aria-hidden="true" />
+                    </>
+                  )}
+                </div>
               </div>
-            </div>
-            <div className="mt-2 sm:mt-2.5">
-              <h3 className={cn(
-                "text-lg sm:text-2xl font-black tabular-nums tracking-tight",
-                !hasLoggedExpenses && grossSales > 0
-                  ? "text-slate-900"
-                  : isProfitPositive
-                  ? "text-emerald-700"
-                  : "text-rose-600"
-              )}>
-                {hasLoggedExpenses && isProfitPositive ? "+" : ""}₹{Math.round(netProfit).toLocaleString("en-IN")}
-              </h3>
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mt-1 sm:mt-1.5 gap-0.5 sm:gap-1 text-xs">
-                {!hasLoggedExpenses && grossSales > 0 ? (
-                  <>
-                    <span className="font-bold text-[10.5px] sm:text-xs text-amber-800 truncate">
-                      No costs logged
-                    </span>
-                    <span className="text-[9.5px] sm:text-[10px] font-extrabold text-blue-700 whitespace-nowrap shrink-0">
-                      + Add Expense →
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span className={cn(
-                      "font-bold text-[10.5px] sm:text-xs truncate",
-                      isProfitPositive ? "text-emerald-700" : "text-rose-600"
-                    )}>
-                      {netMargin}% profit margin
-                    </span>
-                    <span className="text-[9.5px] sm:text-[10px] text-slate-500 font-semibold truncate" title="Total operating expenses and spoilage">
-                      {isInventoryOn && periodWastageLoss > 0
-                        ? `Cost+Waste: ₹${Math.round(totalRawCost + periodWastageLoss).toLocaleString("en-IN")}`
-                        : `Cost: ₹${Math.round(totalRawCost).toLocaleString("en-IN")}`}
-                    </span>
-                  </>
-                )}
+              <div className="mt-2 sm:mt-2.5">
+                <h3 className={cn(
+                  "text-lg sm:text-2xl font-black tabular-nums tracking-tight",
+                  !hasLoggedExpenses && grossSales > 0
+                    ? "text-slate-900"
+                    : isProfitPositive
+                    ? "text-emerald-700"
+                    : "text-rose-600"
+                )}>
+                  <AnimatedNumber
+                    value={Math.round(netProfit)}
+                    prefix={hasLoggedExpenses && isProfitPositive ? "+₹" : "₹"}
+                  />
+                </h3>
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mt-1 sm:mt-1.5 gap-0.5 sm:gap-1 text-xs">
+                  {!hasLoggedExpenses && grossSales > 0 ? (
+                    <>
+                      <span className="font-bold text-[10.5px] sm:text-xs text-amber-800 truncate">
+                        No costs logged
+                      </span>
+                      <span className="text-[9.5px] sm:text-[10px] font-extrabold text-blue-700 whitespace-nowrap shrink-0 group-hover:translate-x-0.5 transition-transform">
+                        + Add Expense →
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className={cn(
+                        "font-bold text-[10.5px] sm:text-xs truncate",
+                        isProfitPositive ? "text-emerald-700" : "text-rose-600"
+                      )}>
+                        {netMargin}% profit margin
+                      </span>
+                      <span className="text-[9.5px] sm:text-[10px] text-slate-500 font-semibold truncate" title="Total operating expenses and spoilage">
+                        {isInventoryOn && periodWastageLoss > 0
+                          ? `Cost+Waste: ₹${Math.round(totalRawCost + periodWastageLoss).toLocaleString("en-IN")}`
+                          : `Cost: ₹${Math.round(totalRawCost).toLocaleString("en-IN")}`}
+                      </span>
+                    </>
+                  )}
+                </div>
               </div>
-            </div>
-          </Link>
+            </Link>
+          </motion.div>
 
-          {/* Card 3: Pending Client Dues (All-Time Unsettled Receivables) */}
-          <Link
-            href="/b2b/customers"
-            className="p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border border-[#E2E8F0] hover:border-rose-300 shadow-2xs hover:shadow-xs transition-all flex flex-col justify-between group"
+          {/* Card 3: Pending Client Dues (All-Time Unsettled Receivables + Animated Collection Ring) */}
+          <motion.div
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.25, delay: prefersReducedMotion ? 0 : 0.09 }}
           >
-            <div className="flex items-center justify-between gap-1 sm:gap-1.5">
-              <p className="text-[10px] sm:text-[11px] font-bold text-[#64748B] uppercase tracking-wider leading-tight">
-                <span className="sm:hidden">Pending Dues</span>
-                <span className="hidden sm:inline">Pending Client Dues</span>
-              </p>
-              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold shrink-0 border border-rose-100">
-                <AlertCircle size={14} className="sm:hidden" aria-hidden="true" />
-                <AlertCircle size={16} className="hidden sm:block" aria-hidden="true" />
+            <Link
+              href="/b2b/customers"
+              className="h-full p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border border-[#E2E8F0] hover:border-rose-300 shadow-2xs hover:shadow-sm hover:-translate-y-0.5 transition-all flex flex-col justify-between group"
+            >
+              <div className="flex items-center justify-between gap-1 sm:gap-1.5">
+                <p className="text-[10px] sm:text-[11px] font-bold text-[#64748B] uppercase tracking-wider leading-tight">
+                  <span className="sm:hidden">Pending Dues</span>
+                  <span className="hidden sm:inline">Pending Client Dues</span>
+                </p>
+                {grossSales > 0 ? (
+                  <CollectionRing percentage={collectionRate} size={32} strokeWidth={3.2} />
+                ) : (
+                  <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold shrink-0 border border-rose-100">
+                    <AlertCircle size={14} className="sm:hidden" aria-hidden="true" />
+                    <AlertCircle size={16} className="hidden sm:block" aria-hidden="true" />
+                  </div>
+                )}
               </div>
-            </div>
-            <div className="mt-2.5">
-              <h3 className="text-lg sm:text-2xl font-black text-rose-600 tabular-nums tracking-tight">
-                ₹{allTimePendingDues.toLocaleString("en-IN")}
-              </h3>
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mt-1 sm:mt-1.5 gap-0.5 sm:gap-1 text-xs">
-                <span className="text-[#64748B] font-semibold text-[10.5px] sm:text-xs truncate">
-                  {allTimeOwingStoresCount} store{allTimeOwingStoresCount === 1 ? "" : "s"} owing · all time
-                </span>
-                <span className="text-[9.5px] sm:text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-200 whitespace-nowrap shrink-0 w-fit">
-                  {collectionRate}% Collected
-                </span>
+              <div className="mt-2.5">
+                <h3 className="text-lg sm:text-2xl font-black text-rose-600 tabular-nums tracking-tight">
+                  <AnimatedNumber value={allTimePendingDues} prefix="₹" />
+                </h3>
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mt-1 sm:mt-1.5 gap-0.5 sm:gap-1 text-xs">
+                  <span className="text-[#64748B] font-semibold text-[10.5px] sm:text-xs truncate">
+                    {allTimeOwingStoresCount} store{allTimeOwingStoresCount === 1 ? "" : "s"} owing · all time
+                  </span>
+                  <span className="text-[9.5px] sm:text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-200 whitespace-nowrap shrink-0 w-fit">
+                    {collectionRate}% Collected
+                  </span>
+                </div>
               </div>
-            </div>
-          </Link>
+            </Link>
+          </motion.div>
 
           {/* Card 4: Dispatched Volume */}
-          <Link
-            href="/b2b/dispatch?tab=history"
-            className="p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border border-[#E2E8F0] hover:border-blue-300 shadow-2xs hover:shadow-xs transition-all flex flex-col justify-between group"
+          <motion.div
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.25, delay: prefersReducedMotion ? 0 : 0.135 }}
           >
-            <div className="flex items-center justify-between gap-1 sm:gap-1.5">
-              <p className="text-[10px] sm:text-[11px] font-bold text-[#64748B] uppercase tracking-wider leading-tight">
-                Dispatched Units
-              </p>
-              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold shrink-0 border border-blue-100">
-                <Boxes size={14} className="sm:hidden" aria-hidden="true" />
-                <Boxes size={16} className="hidden sm:block" aria-hidden="true" />
+            <Link
+              href="/b2b/dispatch?tab=history"
+              className="h-full p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border border-[#E2E8F0] hover:border-blue-300 shadow-2xs hover:shadow-sm hover:-translate-y-0.5 transition-all flex flex-col justify-between group"
+            >
+              <div className="flex items-center justify-between gap-1 sm:gap-1.5">
+                <p className="text-[10px] sm:text-[11px] font-bold text-[#64748B] uppercase tracking-wider leading-tight">
+                  Dispatched Units
+                </p>
+                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold shrink-0 border border-blue-100 group-hover:scale-105 transition-transform">
+                  <Boxes size={14} className="sm:hidden" aria-hidden="true" />
+                  <Boxes size={16} className="hidden sm:block" aria-hidden="true" />
+                </div>
               </div>
-            </div>
-            <div className="mt-2.5">
-              <h3 className="text-lg sm:text-2xl font-black text-[#0F172A] tabular-nums tracking-tight">
-                {totalDeliveredPieces.toLocaleString("en-IN")} pcs
-              </h3>
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mt-1 sm:mt-1.5 gap-0.5 sm:gap-1 text-xs">
-                <span className="text-blue-600 font-semibold text-[10.5px] sm:text-xs truncate">
-                  {clientAnalytics.length} active store{clientAnalytics.length === 1 ? "" : "s"}
-                </span>
-                <span className="text-[9.5px] sm:text-[10px] text-slate-500 font-bold truncate">
-                  Avg {avgPiecesPerSlip} pcs/slip
-                </span>
+              <div className="mt-2.5">
+                <h3 className="text-lg sm:text-2xl font-black text-[#0F172A] tabular-nums tracking-tight">
+                  <AnimatedNumber value={totalDeliveredPieces} suffix=" pcs" />
+                </h3>
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mt-1 sm:mt-1.5 gap-0.5 sm:gap-1 text-xs">
+                  <span className="text-blue-600 font-semibold text-[10.5px] sm:text-xs truncate">
+                    {clientAnalytics.length} active store{clientAnalytics.length === 1 ? "" : "s"}
+                  </span>
+                  <span className="text-[9.5px] sm:text-[10px] text-slate-500 font-bold truncate">
+                    Avg {avgPiecesPerSlip} pcs/slip
+                  </span>
+                </div>
               </div>
-            </div>
-          </Link>
+            </Link>
+          </motion.div>
         </div>
 
         {/* ========================================================= */}
@@ -1088,6 +1171,8 @@ export default function HomeBakerDashboardPage() {
               <StoreActivityMonitor
                 invoices={invoices}
                 stores={stores}
+                focusedStore={focusedStore}
+                onToggleStoreFocus={handleToggleStoreFocus}
                 onSelectClient={(cName) => {
                   setSelectedMatrixClient(cName);
                   setActiveChartTab("matrix");
@@ -1098,16 +1183,18 @@ export default function HomeBakerDashboardPage() {
             </div>
           )}
 
-          {/* Right Column: Recent Delivery Slips with Item Previews */}
+          {/* Right Column: Recent Delivery Slips with Quick-Inspector Modal */}
           <div className={cn("bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-[#E2E8F0] shadow-xs flex flex-col", isAdmin && "lg:col-span-5")}>
             <div className="flex items-center justify-between gap-2 border-b border-[#F1F5F9] pb-3">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0">
                   <Clock size={16} aria-hidden="true" />
                 </div>
-                <h3 className="font-extrabold text-sm sm:text-[15px] text-[#0F172A] tracking-tight whitespace-nowrap">
-                  Recent Dispatches
-                </h3>
+                <div className="min-w-0">
+                  <h3 className="font-extrabold text-sm sm:text-[15px] text-[#0F172A] tracking-tight whitespace-nowrap">
+                    Recent Dispatches
+                  </h3>
+                </div>
               </div>
               <Link
                 href="/b2b/dispatch?tab=history"
@@ -1117,45 +1204,87 @@ export default function HomeBakerDashboardPage() {
               </Link>
             </div>
 
+            {/* Active Store Spotlight Banner (Animated Cross-Filter Chip) */}
+            <AnimatePresence initial={false}>
+              {focusedStore && (
+                <motion.div
+                  initial={prefersReducedMotion ? { opacity: 1 } : { height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={prefersReducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+                  transition={{ duration: prefersReducedMotion ? 0 : 0.18 }}
+                  className="overflow-hidden"
+                >
+                  <div className="mt-2.5 px-2.5 py-1.5 rounded-xl bg-blue-50/90 border border-blue-200 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-blue-900 font-semibold truncate flex items-center gap-1.5">
+                      <Store size={12} className="text-blue-600 shrink-0" aria-hidden="true" />
+                      <span>
+                        Spotlight: <strong className="font-extrabold">{focusedStore}</strong> ({storeScopedInvoices.length})
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFocusedStore(null);
+                        setSelectedMatrixClient("all");
+                      }}
+                      className="inline-flex items-center gap-0.5 text-[10.5px] font-extrabold text-blue-700 hover:text-blue-900 px-1.5 py-0.5 rounded-md hover:bg-blue-100 transition-colors cursor-pointer shrink-0"
+                    >
+                      <span>Clear</span>
+                      <X size={11} aria-hidden="true" />
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
             {/* Quick Filter Tabs + Search */}
             <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row sm:items-center lg:items-stretch xl:items-center justify-between gap-2 pt-3 pb-2">
               <div className="inline-flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-lg text-[11px] font-bold overflow-x-auto scrollbar-none w-full sm:w-auto lg:w-full xl:w-auto">
-                <button
-                  type="button"
-                  onClick={() => setSlipsStatusFilter("all")}
-                  className={cn(
-                    "flex-1 sm:flex-initial text-center px-2 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap",
-                    slipsStatusFilter === "all"
-                      ? "bg-white text-slate-900 shadow-2xs font-extrabold"
-                      : "text-slate-600 hover:text-slate-900"
-                  )}
-                >
-                  All ({currentInvoices.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSlipsStatusFilter("pending")}
-                  className={cn(
-                    "flex-1 sm:flex-initial text-center px-2 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap",
-                    slipsStatusFilter === "pending"
-                      ? "bg-white text-rose-700 shadow-2xs font-extrabold"
-                      : "text-slate-600 hover:text-slate-900"
-                  )}
-                >
-                  Pending ({currentInvoices.filter((i) => i.status === "unpaid").length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSlipsStatusFilter("paid")}
-                  className={cn(
-                    "flex-1 sm:flex-initial text-center px-2 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap",
-                    slipsStatusFilter === "paid"
-                      ? "bg-white text-emerald-700 shadow-2xs font-extrabold"
-                      : "text-slate-600 hover:text-slate-900"
-                  )}
-                >
-                  Paid ({currentInvoices.filter((i) => i.status === "paid").length})
-                </button>
+                {(
+                  [
+                    {
+                      id: "all" as const,
+                      label: `All (${storeScopedInvoices.length})`,
+                      activeText: "text-slate-900 font-extrabold",
+                    },
+                    {
+                      id: "pending" as const,
+                      label: `Pending (${storeScopedInvoices.filter((i) => i.status === "unpaid").length})`,
+                      activeText: "text-rose-700 font-extrabold",
+                    },
+                    {
+                      id: "paid" as const,
+                      label: `Paid (${storeScopedInvoices.filter((i) => i.status === "paid").length})`,
+                      activeText: "text-emerald-700 font-extrabold",
+                    },
+                  ]
+                ).map((tab) => {
+                  const isActive = slipsStatusFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setSlipsStatusFilter(tab.id)}
+                      className={cn(
+                        "relative flex-1 sm:flex-initial text-center px-2 py-1 rounded-md transition-colors cursor-pointer whitespace-nowrap",
+                        isActive ? tab.activeText : "text-slate-600 hover:text-slate-900"
+                      )}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="b2b-slips-status-pill"
+                          transition={
+                            prefersReducedMotion
+                              ? { duration: 0 }
+                              : { type: "spring", stiffness: 440, damping: 32 }
+                          }
+                          className="absolute inset-0 rounded-md bg-white shadow-2xs"
+                        />
+                      )}
+                      <span className="relative z-10">{tab.label}</span>
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="relative w-full sm:w-40 lg:w-full xl:w-36 shrink-0">
@@ -1171,9 +1300,14 @@ export default function HomeBakerDashboardPage() {
               </div>
             </div>
 
-            {/* Slips List */}
-            <div className="divide-y divide-slate-100 flex-1 max-h-[470px] overflow-y-auto overflow-x-hidden pr-1">
-              {displayedInvoices.map((inv) => {
+            {/* Slips List (Click any row to open Quick-Inspector Modal) */}
+            <div
+              className={cn(
+                "divide-y divide-slate-100 flex-1 overflow-x-hidden pr-0.5",
+                showAllInvoices ? "max-h-[470px] overflow-y-auto" : "overflow-y-visible"
+              )}
+            >
+              {displayedInvoices.map((inv, idx) => {
                 const remainingDue = getB2BSlipRemainingDue(inv);
                 const isPartiallyPaid =
                   inv.status !== "paid" &&
@@ -1181,10 +1315,17 @@ export default function HomeBakerDashboardPage() {
                   remainingDue < Math.abs(Number(inv.totalAmount || 0));
 
                 return (
-                  <Link
+                  <motion.button
                     key={inv.id}
-                    href="/b2b/dispatch?tab=history"
-                    className="py-2.5 px-2 rounded-xl hover:bg-slate-50 transition-colors flex items-start justify-between gap-2.5 group block"
+                    type="button"
+                    onClick={() => setPreviewSlip(inv)}
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 5 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      duration: prefersReducedMotion ? 0 : 0.16,
+                      delay: prefersReducedMotion ? 0 : Math.min(idx * 0.025, 0.12),
+                    }}
+                    className="w-full text-left py-2.5 px-2 rounded-xl hover:bg-blue-50/45 transition-colors flex items-start justify-between gap-2.5 group cursor-pointer"
                   >
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex items-center gap-1.5 min-w-0">
@@ -1195,6 +1336,11 @@ export default function HomeBakerDashboardPage() {
                         <span className="font-extrabold text-xs sm:text-[13px] text-[#0F172A] tracking-tight truncate">
                           {formatCafeName(inv.customerName)}
                         </span>
+                        <Eye
+                          size={11.5}
+                          className="text-blue-500 opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
+                          aria-hidden="true"
+                        />
                       </div>
                       <p className="text-[11px] text-slate-600 font-medium truncate">
                         {getSlipItemsPreview(inv)}
@@ -1225,7 +1371,7 @@ export default function HomeBakerDashboardPage() {
                           : "Pending"}
                       </span>
                     </div>
-                  </Link>
+                  </motion.button>
                 );
               })}
               {displayedInvoices.length === 0 && (
@@ -1280,7 +1426,10 @@ export default function HomeBakerDashboardPage() {
               clientNames={clientNames}
               matrixData={matrixData}
               selectedMatrixClient={selectedMatrixClient}
-              setSelectedMatrixClient={setSelectedMatrixClient}
+              setSelectedMatrixClient={(client) => {
+                setSelectedMatrixClient(client);
+                setFocusedStore(client === "all" ? null : client);
+              }}
               periodDateRanges={periodDateRanges}
               totalDeliveredPieces={totalDeliveredPieces}
               grossSales={grossSales}
@@ -1289,6 +1438,18 @@ export default function HomeBakerDashboardPage() {
           </div>
         )}
       </div>
+
+      {/* In-Place Dispatch Slip Quick-Inspector Modal */}
+      <DispatchQuickPreviewModal
+        slip={previewSlip}
+        onClose={() => setPreviewSlip(null)}
+        business={business}
+        isAdmin={isAdmin}
+        onFocusStore={(storeName) => {
+          setFocusedStore(storeName);
+          setSelectedMatrixClient(storeName);
+        }}
+      />
     </div>
   );
 }

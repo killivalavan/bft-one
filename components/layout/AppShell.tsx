@@ -565,7 +565,7 @@ function AppShellContent({
               ? "h-dvh max-h-dvh overflow-hidden"
               : "min-h-screen",
             isMobileDrawerOpen &&
-            "transition-transform duration-250 ease-out will-change-transform md:transform-none transform scale-[0.97] origin-left rounded-2xl md:rounded-none overflow-hidden shadow-2xl"
+            "transition-transform duration-250 ease-out will-change-transform md:transform-none transform scale-[0.97] translate-y-2.5 origin-top-left rounded-2xl md:rounded-none overflow-hidden shadow-2xl"
           )}
         >
           {impersonationBanner}

@@ -264,12 +264,25 @@ export function useCreateDispatchMutation(bizId: string | undefined) {
         return [slip, ...old.filter((inv) => inv.id !== slip.id)];
       });
     },
-    onSuccess: () => {
-      if (bizId) {
-        queryClient.invalidateQueries({ queryKey: ["b2b", bizId, "dispatches"] });
-        queryClient.invalidateQueries({ queryKey: ["b2b", bizId, "recent-bills"] });
-        queryClient.invalidateQueries({ queryKey: ["b2b", bizId, "workspace"] });
-        queryClient.invalidateQueries({ queryKey: ["invoices", bizId] });
+    onSuccess: (serverData, slip: any) => {
+      if (!bizId) return;
+      const savedSlip = serverData?.dispatch || serverData?.data || slip;
+      queryClient.setQueryData<B2BWorkspaceData>(["b2b", bizId, "workspace"], (old) => {
+        if (!old) return old;
+        const prev = Array.isArray(old.invoices) ? old.invoices : [];
+        return {
+          ...old,
+          invoices: [savedSlip, ...prev.filter((inv) => inv.id !== slip.id && inv.id !== savedSlip.id)],
+        };
+      });
+      queryClient.setQueryData<any[]>(["b2b", bizId, "dispatches"], (old) => {
+        if (!Array.isArray(old)) return old;
+        return [savedSlip, ...old.filter((inv) => inv.id !== slip.id && inv.id !== savedSlip.id)];
+      });
+      // Only refetch paginated history + inventory counts (no full workspace download!)
+      queryClient.invalidateQueries({ queryKey: ["b2b", bizId, "recent-bills"] });
+      const invCache = queryClient.getQueryData<{ enabled?: boolean }>(["channel-inventory", bizId, "b2b"]);
+      if (invCache?.enabled) {
         queryClient.invalidateQueries({ queryKey: ["channel-inventory", bizId, "b2b"] });
       }
     },

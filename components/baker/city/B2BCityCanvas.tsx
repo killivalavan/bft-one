@@ -3438,6 +3438,8 @@ export function B2BCityCanvas({
       ONE: undefined as unknown as THREE.TOUCH,
       TWO: THREE.TOUCH.DOLLY_ROTATE,
     };
+    // OrbitControls constructor forces touchAction="none" on the canvas, which blocks vertical page scrolling
+    renderer.domElement.style.touchAction = "pan-y";
     controlsRef.current = controls;
 
     // Seasonal Sun / Moonlight & Sky Hemisphere Fill

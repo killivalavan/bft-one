@@ -59,9 +59,63 @@ export default function BakerPaymentsPage() {
   const { data: cloudWorkspace } = useB2BWorkspace(bizId);
   const recordPaymentMutation = useRecordPaymentMutation(bizId);
 
-  const [invoices, setInvoices] = useState<any[]>([]);
-  const [stores, setStores] = useState<any[]>([]);
-  const [paymentsHistory, setPaymentsHistory] = useState<BakerPaymentRecord[]>([]);
+  const [invoices, setInvoices] = useState<any[]>(() => {
+    if (Array.isArray(cloudWorkspace?.invoices) && cloudWorkspace.invoices.length > 0) {
+      return cloudWorkspace.invoices;
+    }
+    if (typeof window !== "undefined" && bizId && bizId !== "default") {
+      try {
+        const raw = localStorage.getItem(`bftone_b2b_dispatches_${bizId}`) || localStorage.getItem(`bftone_invoices_${bizId}`);
+        if (raw) return JSON.parse(raw);
+      } catch {}
+    }
+    return [];
+  });
+  const [stores, setStores] = useState<any[]>(() => {
+    if (Array.isArray(cloudWorkspace?.stores) && cloudWorkspace.stores.length > 0) {
+      return cloudWorkspace.stores;
+    }
+    if (typeof window !== "undefined" && bizId && bizId !== "default") {
+      try {
+        const raw = localStorage.getItem(`bftone_customers_${bizId}`);
+        if (raw) return JSON.parse(raw);
+      } catch {}
+    }
+    return [];
+  });
+  const [paymentsHistory, setPaymentsHistory] = useState<BakerPaymentRecord[]>(() => {
+    if (Array.isArray(cloudWorkspace?.payments) && cloudWorkspace.payments.length > 0) {
+      return cloudWorkspace.payments.map((p: any) => ({
+        id: String(p.id || `pay-${Date.now()}`),
+        storeName: String(p.storeName || p.client_name || "Partner Store"),
+        amount: Number(p.amount || 0),
+        paymentMode: String(p.paymentMode || p.payment_method || "UPI"),
+        date: String(p.date || ""),
+        invoiceNumber: p.invoiceNumber || p.reference_no || undefined,
+        notes: p.notes || "",
+      }));
+    }
+    if (typeof window !== "undefined" && bizId && bizId !== "default") {
+      try {
+        const raw = localStorage.getItem(`bftone_baker_payments_${bizId}`);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            return parsed.map((p: any) => ({
+              id: String(p.id || `pay-${Date.now()}`),
+              storeName: String(p.storeName || p.client_name || "Partner Store"),
+              amount: Number(p.amount || 0),
+              paymentMode: String(p.paymentMode || p.payment_method || "UPI"),
+              date: String(p.date || ""),
+              invoiceNumber: p.invoiceNumber || p.reference_no || undefined,
+              notes: p.notes || "",
+            }));
+          }
+        }
+      } catch {}
+    }
+    return [];
+  });
 
   // Main Tracking Filters
   const [selectedStoreFilter, setSelectedStoreFilter] = useState<string>(initialStore || "all");
@@ -121,14 +175,7 @@ export default function BakerPaymentsPage() {
       }
     }
 
-    // Fetch live B2B clients from server
-    if (bizId && bizId !== "default") {
-      fetchB2BClients(bizId).then((serverClients) => {
-        if (serverClients && serverClients.length > 0) {
-          setStores(serverClients);
-        }
-      });
-    }
+    // Stores stay warm via useB2BWorkspace cache + B2B_CUSTOMERS_UPDATED_EVENT (zero redundant mount fetch)
 
     const handleStoresUpdated = (e: any) => {
       if (e?.detail?.clients) {

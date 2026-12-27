@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
 import { redactCost, redactMaterials } from "@/lib/auth/financialRedaction";
+import { readPrivateStoreKey } from "@/lib/auth/serverCostSheet";
+import { toLocalIsoDate } from "@/lib/utils/bakerUtils";
 import {
   applyMaterialRestock,
   computeWasteDeductions,
@@ -24,6 +26,74 @@ export const dynamic = "force-dynamic";
 function parseChannel(raw: string | null | undefined): InventoryChannel {
   if (raw === "pos") return "pos";
   return raw === "b2c" ? "b2c" : "b2b";
+}
+
+async function recordB2BInventoryExpense(params: {
+  supa: any;
+  businessId: string;
+  name: string;
+  category: "Raw Materials & Supplies" | "Packaging & Boxes";
+  amount: number;
+  notes: string;
+}) {
+  const safeAmount = Math.round(Number(params.amount) * 100) / 100;
+  if (!Number.isFinite(safeAmount) || safeAmount <= 0) return null;
+
+  const expensePayload = {
+    id: `exp-inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    business_id: params.businessId,
+    date: toLocalIsoDate(new Date()),
+    name: params.name.trim(),
+    category: params.category,
+    amount: safeAmount,
+    notes: params.notes,
+    created_at: new Date().toISOString(),
+  };
+
+  try {
+    const { data: tableData, error: tableError } = await params.supa
+      .from("b2b_expenses")
+      .upsert(expensePayload, { onConflict: "id" })
+      .select()
+      .maybeSingle();
+
+    if (!tableError) {
+      return tableData || expensePayload;
+    }
+
+    const { data: biz } = await params.supa
+      .from("businesses")
+      .select("enabled_modules")
+      .eq("id", params.businessId)
+      .maybeSingle();
+
+    const b2bData =
+      (await readPrivateStoreKey<any>(
+        params.supa,
+        params.businessId,
+        "_b2b_data",
+        biz?.enabled_modules?._b2b_data
+      )) || {};
+    const existing: any[] = Array.isArray(b2bData.expenses) ? b2bData.expenses : [];
+    const updated = [expensePayload, ...existing];
+
+    await params.supa.from("business_private_store").upsert(
+      {
+        business_id: params.businessId,
+        key: "_b2b_data",
+        data: {
+          ...b2bData,
+          expenses: updated,
+          lastUpdated: new Date().toISOString(),
+        },
+      },
+      { onConflict: "business_id,key" }
+    );
+    return expensePayload;
+  } catch (err) {
+    console.warn("recordB2BInventoryExpense note:", err);
+    return null;
+  }
 }
 
 export async function GET(req: Request) {
@@ -94,7 +164,17 @@ export async function POST(req: Request) {
 
     // Helper for JSONB fallback writes (prefers admin-only business_private_store)
     const saveFallbackSection = async (patch: Record<string, any>) => {
-      const prevSection = snapshot.enabledModules[fallbackKey] || {};
+      const prevSection =
+        (await readPrivateStoreKey<any>(
+          supa,
+          businessId,
+          fallbackKey,
+          snapshot.enabledModules[fallbackKey]
+        )) || {
+          materials: snapshot.materials,
+          recipes: snapshot.recipes,
+          wasteLogs: snapshot.wasteLogs,
+        };
       const nextBlob = {
         ...prevSection,
         ...patch,
@@ -125,6 +205,8 @@ export async function POST(req: Request) {
 
     // 2. Create or update a raw material / packaging / ready_item
     if (action === "upsert_material") {
+      const isNewMaterial =
+        !body.material?.id || !snapshot.materials.some((m) => m.id === body.material.id);
       const material = normalizeChannelMaterial(
         {
           ...body.material,
@@ -139,6 +221,17 @@ export async function POST(req: Request) {
       if (!material.name) {
         return NextResponse.json({ error: "Material name is required" }, { status: 400 });
       }
+
+      let loggedExpense: any = null;
+      const shouldLogOpeningExpense =
+        channel === "b2b" &&
+        isNewMaterial &&
+        body.record_expense === true &&
+        material.current_stock > 0 &&
+        material.cost_per_unit > 0;
+      const openingPurchaseAmount = shouldLogOpeningExpense
+        ? Math.round(material.current_stock * material.cost_per_unit * 100) / 100
+        : 0;
 
       if (snapshot.source === "relational_tables") {
         const { data, error } = await supa
@@ -164,19 +257,40 @@ export async function POST(req: Request) {
           .maybeSingle();
 
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+        if (openingPurchaseAmount > 0) {
+          loggedExpense = await recordB2BInventoryExpense({
+            supa,
+            businessId,
+            name: `Opening Stock: ${material.name} (${material.current_stock} ${material.unit})`,
+            category: material.kind === "packaging" ? "Packaging & Boxes" : "Raw Materials & Supplies",
+            amount: openingPurchaseAmount,
+            notes: "Auto-logged from B2B Inventory opening stock",
+          });
+        }
         return NextResponse.json({
           ok: true,
           material: normalizeChannelMaterial(data || material, channel),
+          loggedExpense,
         });
       }
 
-      const prevList: ChannelMaterial[] = snapshot.enabledModules[fallbackKey]?.materials || [];
+      const prevList: ChannelMaterial[] = snapshot.materials || [];
       const exists = prevList.some((m) => m.id === material.id);
       const nextList = exists
         ? prevList.map((m) => (m.id === material.id ? material : m))
         : [material, ...prevList];
       await saveFallbackSection({ materials: nextList });
-      return NextResponse.json({ ok: true, material });
+      if (openingPurchaseAmount > 0) {
+        loggedExpense = await recordB2BInventoryExpense({
+          supa,
+          businessId,
+          name: `Opening Stock: ${material.name} (${material.current_stock} ${material.unit})`,
+          category: material.kind === "packaging" ? "Packaging & Boxes" : "Raw Materials & Supplies",
+          amount: openingPurchaseAmount,
+          notes: "Auto-logged from B2B Inventory opening stock",
+        });
+      }
+      return NextResponse.json({ ok: true, material, loggedExpense });
     }
 
     // 3. Restock a material (adds qty + updates weighted-average unit cost if bill/cost given)
@@ -187,12 +301,21 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Material not found" }, { status: 404 });
       }
 
+      const addedQty = Number(body.added_qty) || 0;
+      const totalBillVal =
+        body.total_bill !== undefined && body.total_bill !== null
+          ? Number(body.total_bill)
+          : undefined;
+      const unitCostVal =
+        body.unit_cost !== undefined && body.unit_cost !== null
+          ? Number(body.unit_cost)
+          : undefined;
+
       const updated = applyMaterialRestock({
         material: target,
-        addedQty: Number(body.added_qty) || 0,
-        totalBillPaid: body.total_bill !== undefined ? Number(body.total_bill) : undefined,
-        unitCostOverride:
-          body.unit_cost !== undefined ? Number(body.unit_cost) : undefined,
+        addedQty,
+        totalBillPaid: totalBillVal,
+        unitCostOverride: unitCostVal,
       });
 
       await persistUpdatedMaterials({
@@ -204,7 +327,28 @@ export async function POST(req: Request) {
         changedIds: [updated.id],
       });
 
-      return NextResponse.json({ ok: true, material: updated });
+      let loggedExpense: any = null;
+      if (channel === "b2b" && body.record_expense !== false && addedQty > 0) {
+        const purchaseAmount =
+          totalBillVal !== undefined && Number.isFinite(totalBillVal) && totalBillVal > 0
+            ? totalBillVal
+            : addedQty *
+              (unitCostVal !== undefined && Number.isFinite(unitCostVal) && unitCostVal > 0
+                ? unitCostVal
+                : target.cost_per_unit);
+        if (purchaseAmount > 0) {
+          loggedExpense = await recordB2BInventoryExpense({
+            supa,
+            businessId,
+            name: `Restock: ${updated.name} (+${addedQty} ${updated.unit})`,
+            category: updated.kind === "packaging" ? "Packaging & Boxes" : "Raw Materials & Supplies",
+            amount: purchaseAmount,
+            notes: "Auto-logged from B2B Inventory restock",
+          });
+        }
+      }
+
+      return NextResponse.json({ ok: true, material: updated, loggedExpense });
     }
 
     // 4. Save per-product inventory setup (none | recipe | ready_stock)
@@ -300,25 +444,39 @@ export async function POST(req: Request) {
               { onConflict: "id" }
             );
           if (matErr) return NextResponse.json({ error: matErr.message }, { status: 500 });
+        } else {
+          // Deactivate any previously linked ready_item when switching off ready_stock mode
+          await supa
+            .from("channel_inventory_materials")
+            .update({ is_active: false, updated_at: new Date().toISOString() })
+            .eq("business_id", businessId)
+            .eq("channel", channel)
+            .eq("kind", "ready_item")
+            .eq("linked_product_id", productId);
         }
 
         return NextResponse.json({ ok: true, recipe, readyMaterial: savedReadyMaterial });
       }
 
-      const prevRecipes: ChannelProductRecipe[] =
-        snapshot.enabledModules[fallbackKey]?.recipes || [];
+      const prevRecipes: ChannelProductRecipe[] = snapshot.recipes || [];
       const nextRecipes = prevRecipes.some((r) => r.product_id === productId)
         ? prevRecipes.map((r) => (r.product_id === productId ? recipe : r))
         : [recipe, ...prevRecipes];
 
-      let nextMaterials: ChannelMaterial[] =
-        snapshot.enabledModules[fallbackKey]?.materials || [];
+      let nextMaterials: ChannelMaterial[] = snapshot.materials || [];
       if (savedReadyMaterial) {
         const idx = nextMaterials.findIndex((m) => m.id === savedReadyMaterial!.id);
         nextMaterials =
           idx >= 0
             ? nextMaterials.map((m) => (m.id === savedReadyMaterial!.id ? savedReadyMaterial! : m))
             : [savedReadyMaterial, ...nextMaterials];
+      } else {
+        // Deactivate any orphaned ready_item when switching off ready_stock mode
+        nextMaterials = nextMaterials.map((m) =>
+          m.kind === "ready_item" && m.linked_product_id === productId
+            ? { ...m, is_active: false }
+            : m
+        );
       }
 
       await saveFallbackSection({ recipes: nextRecipes, materials: nextMaterials });
@@ -384,10 +542,9 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, wasteLog: wasteEntry });
       }
 
-      const prevWaste: ChannelWasteLog[] =
-        snapshot.enabledModules[fallbackKey]?.wasteLogs || [];
+      const prevWaste: ChannelWasteLog[] = snapshot.wasteLogs || [];
       const updatedMap = new Map(updatedMaterials.map((m) => [m.id, m]));
-      const rawMats: any[] = snapshot.enabledModules[fallbackKey]?.materials || [];
+      const rawMats: any[] = snapshot.materials || [];
       await saveFallbackSection({
         materials: rawMats.map((m: any) => updatedMap.get(m.id) || m),
         wasteLogs: [wasteEntry, ...prevWaste],
@@ -418,7 +575,7 @@ export async function DELETE(req: Request) {
     }
 
     const businessId = user.businessId;
-    const snapshot = await loadChannelInventorySnapshot(supa, businessId, channel);
+    const snapshot = await loadChannelInventorySnapshot(supa, businessId, channel, true);
     const fallbackKey = getChannelInventoryFallbackKey(channel);
 
     if (snapshot.source === "relational_tables") {
@@ -442,33 +599,56 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    const prev = snapshot.enabledModules[fallbackKey] || {};
+    const prev =
+      (await readPrivateStoreKey<any>(
+        supa,
+        businessId,
+        fallbackKey,
+        snapshot.enabledModules[fallbackKey]
+      )) || {
+        materials: snapshot.materials,
+        recipes: snapshot.recipes,
+        wasteLogs: snapshot.wasteLogs,
+      };
     const nextPatch =
       kind === "material"
         ? {
-            materials: (prev.materials || []).map((m: any) =>
+            materials: (prev.materials || snapshot.materials || []).map((m: any) =>
               m.id === id ? { ...m, is_active: false } : m
             ),
           }
         : {
-            wasteLogs: (prev.wasteLogs || []).filter((w: any) => w.id !== id),
+            wasteLogs: (prev.wasteLogs || snapshot.wasteLogs || []).filter((w: any) => w.id !== id),
           };
 
-    const { error } = await supa
-      .from("businesses")
-      .update({
-        enabled_modules: {
-          ...snapshot.enabledModules,
-          [fallbackKey]: {
-            ...prev,
-            ...nextPatch,
-            updatedAt: new Date().toISOString(),
-          },
-        },
-      })
-      .eq("id", businessId);
+    const nextBlob = {
+      ...prev,
+      ...nextPatch,
+      updatedAt: new Date().toISOString(),
+    };
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    const { error: privateErr } = await supa.from("business_private_store").upsert(
+      {
+        business_id: businessId,
+        key: fallbackKey,
+        data: nextBlob,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "business_id,key" }
+    );
+
+    if (privateErr) {
+      const { error } = await supa
+        .from("businesses")
+        .update({
+          enabled_modules: {
+            ...snapshot.enabledModules,
+            [fallbackKey]: nextBlob,
+          },
+        })
+        .eq("id", businessId);
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    }
     return NextResponse.json({ ok: true });
   } catch (err: any) {
     console.error("DELETE /api/channel-inventory error:", err);

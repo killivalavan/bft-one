@@ -34,10 +34,10 @@ import {
   DEFAULT_BAKER_SAMPLE_STORES,
   sanitizeBakerStores,
 } from "@/lib/utils/bakerUtils";
-import { fetchB2BClients, B2B_CUSTOMERS_UPDATED_EVENT } from "@/lib/services/b2bClients";
+import { B2B_CUSTOMERS_UPDATED_EVENT } from "@/lib/services/b2bClients";
 import { getAuthHeaders } from "@/lib/auth/clientAuth";
 import { SelectDropdown } from "@/components/ui/SelectDropdown";
-import { useB2BBroadcasts, usePublishBroadcastMutation } from "@/lib/hooks/useB2BData";
+import { useB2BWorkspace, useB2BBroadcasts, usePublishBroadcastMutation } from "@/lib/hooks/useB2BData";
 import { resolveStoreWhatsAppConfig } from "@/lib/whatsapp/whatsappConfig";
 import { openWhatsAppDeepLink } from "@/lib/whatsapp/deepLink";
 
@@ -70,7 +70,37 @@ export default function BakerBroadcastsPage() {
   const { toast } = useToast();
   const bizId = business?.id || "default";
 
-  const [stores, setStores] = useState<ClientStore[]>([]);
+  // Authoritative cloud workspace & broadcasts via TanStack Query
+  const { data: cloudWorkspace } = useB2BWorkspace(bizId);
+  const { data: cloudBroadcasts } = useB2BBroadcasts(bizId);
+  const publishBroadcastMutation = usePublishBroadcastMutation(bizId);
+
+  const [stores, setStores] = useState<ClientStore[]>(() => {
+    if (Array.isArray(cloudWorkspace?.stores) && cloudWorkspace.stores.length > 0) {
+      return sanitizeBakerStores(cloudWorkspace.stores).map((c: any) => ({
+        id: c.id,
+        name: c.name,
+        phone: c.phone || "",
+        address: c.address || "",
+        business_id: c.business_id,
+      }));
+    }
+    if (typeof window !== "undefined" && bizId && bizId !== "default") {
+      try {
+        const raw = localStorage.getItem(`bftone_customers_${bizId}`);
+        if (raw) {
+          return sanitizeBakerStores(JSON.parse(raw)).map((c: any) => ({
+            id: c.id,
+            name: c.name,
+            phone: c.phone || "",
+            address: c.address || "",
+            business_id: c.business_id,
+          }));
+        }
+      } catch {}
+    }
+    return [];
+  });
   const [products, setProducts] = useState<BakerProduct[]>([]);
   const [broadcasts, setBroadcasts] = useState<BakerBroadcast[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -88,9 +118,20 @@ export default function BakerBroadcastsPage() {
   const [discountRate, setDiscountRate] = useState("");
   const [isSending, setIsSending] = useState(false);
 
-  // Authoritative cloud broadcasts via TanStack Query
-  const { data: cloudBroadcasts } = useB2BBroadcasts(bizId);
-  const publishBroadcastMutation = usePublishBroadcastMutation(bizId);
+  // Sync stores reactively from cached workspace
+  useEffect(() => {
+    if (Array.isArray(cloudWorkspace?.stores) && cloudWorkspace.stores.length > 0) {
+      setStores(
+        sanitizeBakerStores(cloudWorkspace.stores).map((c: any) => ({
+          id: c.id,
+          name: c.name,
+          phone: c.phone || "",
+          address: c.address || "",
+          business_id: c.business_id,
+        }))
+      );
+    }
+  }, [cloudWorkspace?.stores]);
 
   // Synchronize cloud broadcasts from TanStack Query
   useEffect(() => {
@@ -121,22 +162,7 @@ export default function BakerBroadcastsPage() {
       }
     } catch {}
 
-    // Fetch live B2B clients from server
-    if (bizId && bizId !== "default") {
-      fetchB2BClients(bizId).then((serverClients) => {
-        if (serverClients && serverClients.length > 0) {
-          setStores(
-            serverClients.map((c: any) => ({
-              id: c.id,
-              name: c.name,
-              phone: c.phone || "",
-              address: c.address || "",
-              business_id: c.business_id,
-            }))
-          );
-        }
-      });
-    }
+    // Stores stay warm via useB2BWorkspace cache + B2B_CUSTOMERS_UPDATED_EVENT (zero redundant mount fetch)
 
     const handleStoresUpdated = (e: any) => {
       if (e?.detail?.clients) {

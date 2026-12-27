@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from "react";
 import Link from "next/link";
+import { motion, useReducedMotion } from "motion/react";
 import {
   analyzeStoreReorderActivity,
   StoreActivityAnalysis,
@@ -21,6 +22,7 @@ import {
   BadgeAlert,
   BarChart2,
   Sparkles,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { formatCafeName, getB2BSlipRemainingDue } from "@/lib/utils/bakerUtils";
@@ -50,6 +52,8 @@ export interface MonitorStoreRecord {
 export interface StoreActivityMonitorProps {
   invoices: MonitorInvoiceRecord[];
   stores: MonitorStoreRecord[];
+  focusedStore?: string | null;
+  onToggleStoreFocus?: (clientName: string) => void;
   onSelectClient?: (clientName: string) => void;
 }
 
@@ -64,8 +68,11 @@ export type ActionFilterTab =
 export default function StoreActivityMonitor({
   invoices,
   stores,
+  focusedStore = null,
+  onToggleStoreFocus,
   onSelectClient,
 }: StoreActivityMonitorProps) {
+  const prefersReducedMotion = useReducedMotion();
   const [activeTab, setActiveTab] = useState<ActionFilterTab>("actions_needed");
   const [searchQuery, setSearchQuery] = useState("");
   const [showAll, setShowAll] = useState(false);
@@ -283,137 +290,114 @@ export default function StoreActivityMonitor({
           role="tablist"
           aria-label="Partner store filters"
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "actions_needed"}
-            onClick={() => setActiveTab("actions_needed")}
-            className={cn(
-              "px-2.5 h-7 rounded-lg border transition-all cursor-pointer inline-flex items-center gap-1 shrink-0 whitespace-nowrap text-[11px] font-semibold",
-              activeTab === "actions_needed"
-                ? "bg-rose-50 border-rose-300 text-rose-800 font-bold"
-                : "bg-white hover:bg-slate-50 border-slate-200 text-slate-600"
-            )}
-          >
-            <BadgeAlert
-              size={11}
-              className={cn("shrink-0", actionsNeededStores.length > 0 ? "text-rose-600" : "text-slate-400")}
-              aria-hidden="true"
-            />
-            <span>Action</span>
-            <span
-              className={cn(
-                "text-[9.5px] font-black px-1.5 py-0.5 leading-none rounded-full",
-                actionsNeededStores.length > 0 ? "bg-rose-600 text-white" : "bg-slate-100 text-slate-500"
-              )}
-            >
-              {actionsNeededStores.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "unpaid_dues"}
-            onClick={() => setActiveTab("unpaid_dues")}
-            className={cn(
-              "px-2.5 h-7 rounded-lg border transition-all cursor-pointer inline-flex items-center gap-1 shrink-0 whitespace-nowrap text-[11px] font-semibold",
-              activeTab === "unpaid_dues"
-                ? "bg-purple-50 border-purple-300 text-purple-800 font-bold"
-                : "bg-white hover:bg-slate-50 border-slate-200 text-slate-600"
-            )}
-          >
-            <CreditCard size={11} className="text-purple-600 shrink-0" aria-hidden="true" />
-            <span>Unpaid</span>
-            <span
-              className={cn(
-                "text-[9.5px] font-black px-1.5 py-0.5 leading-none rounded-full",
-                unpaidDuesStores.length > 0 ? "bg-purple-600 text-white" : "bg-slate-100 text-slate-500"
-              )}
-            >
-              {unpaidDuesStores.length}
-            </span>
-          </button>
-
-          {(overdueStores.length > 0 || activeTab === "not_ordering") && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "not_ordering"}
-              onClick={() => setActiveTab("not_ordering")}
-              className={cn(
-                "px-2.5 h-7 rounded-lg border transition-all cursor-pointer inline-flex items-center gap-1 shrink-0 whitespace-nowrap text-[11px] font-semibold",
-                activeTab === "not_ordering"
-                  ? "bg-rose-50 border-rose-300 text-rose-800 font-bold"
-                  : "bg-white hover:bg-slate-50 border-slate-200 text-slate-600"
-              )}
-            >
-              <Clock size={11} className="text-rose-600 shrink-0" aria-hidden="true" />
-              <span>Overdue</span>
-              <span className="text-[9.5px] font-black px-1.5 py-0.5 leading-none rounded-full bg-rose-600 text-white">
-                {overdueStores.length}
-              </span>
-            </button>
-          )}
-
-          {(reducedStores.length > 0 || activeTab === "reduced_orders") && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "reduced_orders"}
-              onClick={() => setActiveTab("reduced_orders")}
-              className={cn(
-                "px-2.5 h-7 rounded-lg border transition-all cursor-pointer inline-flex items-center gap-1 shrink-0 whitespace-nowrap text-[11px] font-semibold",
-                activeTab === "reduced_orders"
-                  ? "bg-amber-50 border-amber-300 text-amber-800 font-bold"
-                  : "bg-white hover:bg-slate-50 border-slate-200 text-slate-600"
-              )}
-            >
-              <TrendingDown size={11} className="text-amber-600 shrink-0" aria-hidden="true" />
-              <span>Drops</span>
-              <span className="text-[9.5px] font-black px-1.5 py-0.5 leading-none rounded-full bg-amber-500 text-white">
-                {reducedStores.length}
-              </span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "normal"}
-            onClick={() => setActiveTab("normal")}
-            className={cn(
-              "px-2.5 h-7 rounded-lg border transition-all cursor-pointer inline-flex items-center gap-1 shrink-0 whitespace-nowrap text-[11px] font-semibold",
-              activeTab === "normal"
-                ? "bg-emerald-50 border-emerald-300 text-emerald-800 font-bold"
-                : "bg-white hover:bg-slate-50 border-slate-200 text-slate-600"
-            )}
-          >
-            <CheckCircle2 size={11} className="text-emerald-600 shrink-0" aria-hidden="true" />
-            <span>Healthy</span>
-            <span className="text-[9.5px] font-black px-1.5 py-0.5 leading-none rounded-full bg-emerald-600 text-white">
-              {normalStores.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "all"}
-            onClick={() => setActiveTab("all")}
-            className={cn(
-              "px-2.5 h-7 rounded-lg border transition-all cursor-pointer inline-flex items-center gap-1 shrink-0 whitespace-nowrap text-[11px] font-semibold",
-              activeTab === "all"
-                ? "bg-blue-50 border-blue-300 text-blue-800 font-bold"
-                : "bg-white hover:bg-slate-50 border-slate-200 text-slate-600"
-            )}
-          >
-            <Store size={11} className="text-blue-600 shrink-0" aria-hidden="true" />
-            <span>All</span>
-            <span className="text-[9.5px] font-black px-1.5 py-0.5 leading-none rounded-full bg-slate-200 text-slate-700">
-              {cadenceSummary.totalStoresCount}
-            </span>
-          </button>
+          {(
+            [
+              {
+                id: "actions_needed" as const,
+                label: "Action",
+                count: actionsNeededStores.length,
+                show: true,
+                activeBg: "bg-rose-50 border-rose-300",
+                activeText: "text-rose-800 font-bold",
+                badgeActive: actionsNeededStores.length > 0 ? "bg-rose-600 text-white" : "bg-slate-100 text-slate-500",
+                icon: (
+                  <BadgeAlert
+                    size={11}
+                    className={cn("shrink-0", actionsNeededStores.length > 0 ? "text-rose-600" : "text-slate-400")}
+                    aria-hidden="true"
+                  />
+                ),
+              },
+              {
+                id: "unpaid_dues" as const,
+                label: "Unpaid",
+                count: unpaidDuesStores.length,
+                show: true,
+                activeBg: "bg-purple-50 border-purple-300",
+                activeText: "text-purple-800 font-bold",
+                badgeActive: unpaidDuesStores.length > 0 ? "bg-purple-600 text-white" : "bg-slate-100 text-slate-500",
+                icon: <CreditCard size={11} className="text-purple-600 shrink-0" aria-hidden="true" />,
+              },
+              {
+                id: "not_ordering" as const,
+                label: "Overdue",
+                count: overdueStores.length,
+                show: overdueStores.length > 0 || activeTab === "not_ordering",
+                activeBg: "bg-rose-50 border-rose-300",
+                activeText: "text-rose-800 font-bold",
+                badgeActive: "bg-rose-600 text-white",
+                icon: <Clock size={11} className="text-rose-600 shrink-0" aria-hidden="true" />,
+              },
+              {
+                id: "reduced_orders" as const,
+                label: "Drops",
+                count: reducedStores.length,
+                show: reducedStores.length > 0 || activeTab === "reduced_orders",
+                activeBg: "bg-amber-50 border-amber-300",
+                activeText: "text-amber-800 font-bold",
+                badgeActive: "bg-amber-500 text-white",
+                icon: <TrendingDown size={11} className="text-amber-600 shrink-0" aria-hidden="true" />,
+              },
+              {
+                id: "normal" as const,
+                label: "Healthy",
+                count: normalStores.length,
+                show: true,
+                activeBg: "bg-emerald-50 border-emerald-300",
+                activeText: "text-emerald-800 font-bold",
+                badgeActive: "bg-emerald-600 text-white",
+                icon: <CheckCircle2 size={11} className="text-emerald-600 shrink-0" aria-hidden="true" />,
+              },
+              {
+                id: "all" as const,
+                label: "All",
+                count: cadenceSummary.totalStoresCount,
+                show: true,
+                activeBg: "bg-blue-50 border-blue-300",
+                activeText: "text-blue-800 font-bold",
+                badgeActive: "bg-slate-200 text-slate-700",
+                icon: <Store size={11} className="text-blue-600 shrink-0" aria-hidden="true" />,
+              },
+            ]
+          )
+            .filter((t) => t.show)
+            .map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={cn(
+                    "relative px-2.5 h-7 rounded-lg border transition-colors cursor-pointer inline-flex items-center gap-1 shrink-0 whitespace-nowrap text-[11px] font-semibold overflow-hidden",
+                    isActive
+                      ? cn("border-transparent", tab.activeText)
+                      : "bg-white hover:bg-slate-50 border-slate-200 text-slate-600"
+                  )}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="b2b-store-filter-pill"
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: 0 }
+                          : { type: "spring", stiffness: 420, damping: 32 }
+                      }
+                      className={cn("absolute inset-0 rounded-lg border", tab.activeBg)}
+                    />
+                  )}
+                  <span className="relative z-10 inline-flex items-center gap-1">
+                    {tab.icon}
+                    <span>{tab.label}</span>
+                    <span className={cn("text-[9.5px] font-black px-1.5 py-0.5 leading-none rounded-full", tab.badgeActive)}>
+                      {tab.count}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
         </div>
 
         {/* Search Input */}
@@ -451,23 +435,35 @@ export default function StoreActivityMonitor({
             </p>
           </div>
         ) : (
-          displayedStores.map((store) => {
+          displayedStores.map((store, idx) => {
             const isNotOrdering = store.status === "not_ordering";
             const isReduced = store.status === "reduced_orders";
             const isNormal = store.status === "normal";
+            const formattedName = formatCafeName(store.storeName);
+            const isFocused =
+              Boolean(focusedStore) &&
+              focusedStore!.trim().toLowerCase() === formattedName.trim().toLowerCase();
 
             return (
-              <div
+              <motion.div
                 key={store.storeId}
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{
+                  duration: prefersReducedMotion ? 0 : 0.18,
+                  delay: prefersReducedMotion ? 0 : Math.min(idx * 0.03, 0.15),
+                }}
                 className={cn(
                   "p-3 rounded-xl border transition-all space-y-1.5",
-                  isNotOrdering
+                  isFocused
+                    ? "bg-blue-50/35 border-blue-400 ring-2 ring-blue-500/20 shadow-2xs"
+                    : isNotOrdering
                     ? "bg-rose-50/35 border-rose-200 hover:border-rose-300"
                     : isReduced
                     ? "bg-amber-50/35 border-amber-200 hover:border-amber-300"
                     : store.hasDues
-                    ? "bg-white border-slate-200 hover:border-purple-300"
-                    : "bg-white border-slate-200/90 hover:border-slate-300"
+                    ? "bg-white border-slate-200 hover:border-blue-300 hover:shadow-2xs"
+                    : "bg-white border-slate-200/90 hover:border-slate-300 hover:shadow-2xs"
                 )}
               >
                 {/* Line 1: Store Name (Left) + Status/Due Pill (Right) + Desktop Actions */}
@@ -475,14 +471,39 @@ export default function StoreActivityMonitor({
                   <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0 flex-1">
                     <button
                       type="button"
-                      onClick={() => onSelectClient?.(store.storeName)}
-                      className="text-[13px] font-extrabold text-[#0F172A] hover:text-blue-600 transition-colors truncate text-left cursor-pointer"
-                      title="Filter product mix to this store"
+                      onClick={() => {
+                        if (onToggleStoreFocus) {
+                          onToggleStoreFocus(formattedName);
+                        } else {
+                          onSelectClient?.(store.storeName);
+                        }
+                      }}
+                      className={cn(
+                        "text-[13px] font-extrabold transition-colors truncate text-left cursor-pointer inline-flex items-center gap-1.5",
+                        isFocused ? "text-blue-700" : "text-[#0F172A] hover:text-blue-600"
+                      )}
+                      title={
+                        isFocused
+                          ? "Click to clear store filter"
+                          : "Click to filter Recent Dispatches & analytics to this store"
+                      }
                     >
-                      {formatCafeName(store.storeName)}
+                      <span className="truncate">{formattedName}</span>
                     </button>
 
                     <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
+                      {isFocused && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleStoreFocus?.(formattedName)}
+                          className="inline-flex items-center gap-0.5 text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-full bg-blue-600 text-white whitespace-nowrap shrink-0 cursor-pointer hover:bg-blue-700"
+                          title="Clear store spotlight"
+                        >
+                          <span>Focused</span>
+                          <X size={9.5} aria-hidden="true" />
+                        </button>
+                      )}
+
                       {isNotOrdering && (
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200 whitespace-nowrap shrink-0">
                           <Clock size={9.5} className="shrink-0 text-rose-600" aria-hidden="true" />
@@ -624,7 +645,7 @@ export default function StoreActivityMonitor({
                     <ArrowRight size={11} className="text-slate-400 shrink-0" aria-hidden="true" />
                   </Link>
                 </div>
-              </div>
+              </motion.div>
             );
           })
         )}

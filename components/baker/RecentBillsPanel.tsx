@@ -184,7 +184,7 @@ const MobileBillCard = memo(function MobileBillCard({
           )}
           {summary.returnedQty > 0 && (
             <span className="px-1.5 py-0.5 rounded-md font-extrabold text-[10px] border bg-amber-50 text-amber-800 border-amber-200/60">
-              ↺ {summary.returnedQty} ret
+              ↺ {summary.returnedQty} returned
             </span>
           )}
         </div>
@@ -338,7 +338,7 @@ const DesktopBillRow = memo(function DesktopBillRow({
             )}
             {summary.returnedQty > 0 && (
               <span className="font-bold text-amber-700 whitespace-nowrap">
-                {summary.deliveredQty > 0 ? "· " : ""}↺ {summary.returnedQty} ret
+                {summary.deliveredQty > 0 ? "· " : ""}↺ {summary.returnedQty} returned
               </span>
             )}
           </div>
@@ -361,7 +361,7 @@ const DesktopBillRow = memo(function DesktopBillRow({
           </span>
           {isMixed && (
             <span className="text-[10px] font-bold text-amber-700 mt-0.5 leading-snug">
-              Gross ₹{summary.grossDelivered.toLocaleString("en-IN")} · Ret -₹
+              Gross ₹{summary.grossDelivered.toLocaleString("en-IN")} · Return -₹
               {summary.returnDeduction.toLocaleString("en-IN")}
             </span>
           )}
@@ -1232,7 +1232,7 @@ export default function RecentBillsPanel({
               {filters.productKey && (
                 <span className="text-indigo-700 font-bold tabular-nums">
                   {selectedProductOption?.label}: {summary.matchedProductDeliveredQty} pcs
-                  {summary.matchedProductReturnedQty > 0 ? ` · ↺ ${summary.matchedProductReturnedQty} ret` : ""}
+                  {summary.matchedProductReturnedQty > 0 ? ` · ↺ ${summary.matchedProductReturnedQty} returned` : ""}
                 </span>
               )}
             </div>

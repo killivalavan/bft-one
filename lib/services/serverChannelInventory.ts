@@ -90,9 +90,8 @@ export async function loadChannelInventorySnapshot(
   }
 
   const fallback =
-    (isAdmin
-      ? await readPrivateStoreKey<any>(supa, businessId, fallbackKey, enabledModules[fallbackKey])
-      : enabledModules[fallbackKey]) || {};
+    (await readPrivateStoreKey<any>(supa, businessId, fallbackKey, enabledModules[fallbackKey])) ||
+    {};
   const materials = Array.isArray(fallback.materials)
     ? fallback.materials
         .map((m: any) => normalizeChannelMaterial(m, channel))
@@ -160,10 +159,14 @@ export async function loadChannelProductsForInventory(
     }));
   }
 
-  const fallbackList =
-    channel === "b2b"
-      ? enabledModules?._b2b_data?.products
-      : enabledModules?._b2c_data?.products;
+  const fallbackDataKey = channel === "b2b" ? "_b2b_data" : "_b2c_data";
+  const privateData = await readPrivateStoreKey<any>(
+    supa,
+    businessId,
+    fallbackDataKey,
+    enabledModules?.[fallbackDataKey]
+  );
+  const fallbackList = privateData?.products;
 
   if (Array.isArray(fallbackList)) {
     return fallbackList.map((p: any) => ({
@@ -201,6 +204,7 @@ export async function persistUpdatedMaterials(params: {
             .from("channel_inventory_materials")
             .update({
               current_stock: m.current_stock,
+              cost_per_unit: m.cost_per_unit,
               updated_at: new Date().toISOString(),
             })
             .eq("id", m.id)

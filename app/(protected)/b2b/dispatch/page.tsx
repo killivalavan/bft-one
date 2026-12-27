@@ -15,7 +15,7 @@ import {
   ArrowRight, Search, FileText, History, Eye, RotateCcw, X,
   LayoutGrid, List, ChevronDown, UserRound, Printer
 } from "lucide-react";
-import { generateBillPdf, BillPdfData } from "@/lib/utils/billPdf";
+import type { BillPdfData } from "@/lib/utils/billPdf";
 import {
   printB2BSlip,
   PRINT_PAPER_SIZES,
@@ -259,14 +259,7 @@ export default function BakerDispatchPage() {
       }
     } catch { }
 
-    // Fetch authoritative partner stores from /api/b2b/clients (with localStorage auto-sync)
-    if (bizId && bizId !== "default") {
-      fetchB2BClients(bizId).then((serverClients) => {
-        if (Array.isArray(serverClients) && serverClients.length > 0) {
-          setStores(serverClients);
-        }
-      });
-    }
+    // Stores stay warm via useB2BWorkspace cache + B2B_CUSTOMERS_UPDATED_EVENT (zero redundant mount fetch)
 
     // Synchronize cloud data from TanStack Query
     if (cloudWorkspace) {
@@ -1329,6 +1322,7 @@ export default function BakerDispatchPage() {
                 : "Pending Settlement (Credit Ledger)",
     };
 
+    const { generateBillPdf } = await import("@/lib/utils/billPdf");
     generateBillPdf(pdfData);
     toast({
       title: isMixed
@@ -2326,7 +2320,7 @@ export default function BakerDispatchPage() {
                           </button>
                         ) : (
                           <span className="text-[10.5px] font-bold text-amber-700 px-1">
-                            {retQty > 0 ? `↺ ${retQty} ret` : "Return open"}
+                            {retQty > 0 ? `↺ ${retQty} returned` : "Return open"}
                           </span>
                         )}
 
@@ -2540,9 +2534,9 @@ export default function BakerDispatchPage() {
               />
             </div>
 
-            {/* MOBILE FLOATING QUICK-DISPATCH BAR (< lg) */}
+            {/* MOBILE & TABLET FLOATING QUICK-DISPATCH BAR (< lg) */}
             {hasAnyItems && !createdSlipModal && !viewingSlipDetails && !isAddStoreOpen && (
-              <div className="lg:hidden fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] inset-x-3 z-30 animate-in fade-in slide-in-from-bottom-2 duration-150">
+              <div className="lg:hidden fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-4 left-3 right-3 md:left-[262px] md:group-data-[sidebar-collapsed=true]:left-[76px] z-30 animate-in fade-in slide-in-from-bottom-2 duration-150">
                 <div className="bg-[#0F172A] text-white rounded-2xl px-3.5 py-2.5 shadow-xl border border-slate-700/80 flex items-center justify-between gap-2.5">
                   <button
                     type="button"
@@ -2553,9 +2547,9 @@ export default function BakerDispatchPage() {
                     className="min-w-0 text-left cursor-pointer"
                   >
                     <p className="text-[10.5px] font-bold text-slate-300 leading-tight truncate tabular-nums">
-                      {totalUnitsDelivered > 0 ? `${totalUnitsDelivered} del` : ""}
+                      {totalUnitsDelivered > 0 ? `${totalUnitsDelivered} delivered` : ""}
                       {totalUnitsDelivered > 0 && totalUnitsReturned > 0 ? " · " : ""}
-                      {totalUnitsReturned > 0 ? `↺ ${totalUnitsReturned} ret` : ""}
+                      {totalUnitsReturned > 0 ? `↺ ${totalUnitsReturned} returned` : ""}
                       {selectedStore ? ` · ${isWalkinSelected ? "Walk-in" : formatCafeName(selectedStore.name)}` : " · Pick Store"}
                     </p>
                     <p className="text-sm font-black tracking-tight tabular-nums leading-snug">
