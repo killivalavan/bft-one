@@ -11,14 +11,7 @@ import {
   Table,
   IndianRupee,
   Trophy,
-  Sparkles,
-  BarChart2,
   LayoutList,
-  CheckCircle2,
-  AlertCircle,
-  Eye,
-  ArrowUpRight,
-  TrendingDown,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -136,15 +129,16 @@ export default function DispatchClientIntelligence({
   setSelectedMatrixClient,
   periodDateRanges,
   totalDeliveredPieces,
-  grossSales = 0,
-  pendingDues = 0,
 }: DispatchClientIntelligenceProps) {
   // Metric toggle for Products tab: pieces vs revenue
   const [productMetric, setProductMetric] = useState<"units" | "revenue">("units");
 
   // Presentation view modes:
-  // "columns" (Vertical Bar Chart) | "leaderboard" (Ranked Progress Cards) | "table" (Data Table)
-  const [productsViewMode, setProductsViewMode] = useState<"columns" | "leaderboard" | "table">("columns");
+  // "leaderboard" (Ranked Progress Cards - shows Pieces + Revenue + Share together)
+  // "columns" (Vertical Bar Chart) | "table" (Data Table)
+  const [productsViewMode, setProductsViewMode] = useState<"columns" | "leaderboard" | "table">(
+    productAnalytics.length <= 6 ? "leaderboard" : "columns"
+  );
   const [clientsViewMode, setClientsViewMode] = useState<"chart" | "table">("chart");
   const [isCompactViewport, setIsCompactViewport] = useState(false);
 
@@ -308,7 +302,7 @@ export default function DispatchClientIntelligence({
               )}
             >
               <Store size={13.5} className="text-indigo-600 shrink-0" aria-hidden="true" />
-              <span>Client Share</span>
+              <span>Store Share &amp; Dues</span>
             </button>
 
             <button
@@ -324,7 +318,7 @@ export default function DispatchClientIntelligence({
               )}
             >
               <Layers size={13.5} className="text-teal-600 shrink-0" aria-hidden="true" />
-              <span>Store Mix</span>
+              <span>Items by Store</span>
             </button>
 
             <button
@@ -340,126 +334,47 @@ export default function DispatchClientIntelligence({
               )}
             >
               <TrendingUp size={13.5} className="text-emerald-600 shrink-0" aria-hidden="true" />
-              <span>Velocity</span>
+              <span>Daily Trend</span>
             </button>
           </div>
         </div>
 
         {/* ========================================================= */}
-        {/* EXECUTIVE KPI INSIGHTS STRIP (Contextual per tab)         */}
+        {/* COMPACT INSIGHT CALLOUT STRIP (No duplicated top KPIs)    */}
         {/* ========================================================= */}
-        {activeChartTab === "products" && productAnalytics.length > 0 && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 bg-gradient-to-br from-slate-50 to-blue-50/30 p-2.5 sm:p-3 rounded-2xl border border-slate-200/70">
-            <div className="space-y-0.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
-                <Trophy size={11} className="text-amber-500" />
-                #1 Velocity Leader
+        {activeChartTab === "products" && productAnalytics.length > 0 && topProduct && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/70 text-[11px] sm:text-xs text-slate-600">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+              <Trophy size={12} className="text-amber-500 shrink-0" aria-hidden="true" />
+              Top Seller: <strong className="text-slate-900 font-black">{topProduct.name}</strong>
+              <span className="text-blue-700 font-bold">
+                ({topProduct.units} pcs · {topProductShare}% of volume)
               </span>
-              <p className="text-xs sm:text-sm font-black text-slate-800 truncate" title={topProduct?.name}>
-                {topProduct?.name || "-"}
-              </p>
-              <span className="text-[10px] font-bold text-blue-600">
-                {topProduct ? `${topProduct.units} pcs (${topProductShare}%)` : "-"}
-              </span>
-            </div>
-
-            <div className="space-y-0.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
-                <Package size={11} className="text-blue-500" />
-                Active Catalog
-              </span>
-              <p className="text-xs sm:text-sm font-black text-slate-800">
-                {productAnalytics.length} Products
-              </p>
-              <span className="text-[10px] font-semibold text-slate-500">
-                In period dispatches
-              </span>
-            </div>
-
-            <div className="space-y-0.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
-                <Sparkles size={11} className="text-emerald-500" />
-                Total Volume
-              </span>
-              <p className="text-xs sm:text-sm font-black text-slate-800 tabular-nums">
-                {totalDeliveredPieces.toLocaleString("en-IN")} pcs
-              </p>
-              <span className="text-[10px] font-semibold text-emerald-600">
-                ₹{grossSales.toLocaleString("en-IN")} gross billed
-              </span>
-            </div>
-
-            <div className="space-y-0.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
-                <BarChart2 size={11} className="text-indigo-500" />
-                Avg. Volume / Item
-              </span>
-              <p className="text-xs sm:text-sm font-black text-slate-800 tabular-nums">
-                {productAnalytics.length > 0
-                  ? Math.round(totalDeliveredPieces / productAnalytics.length)
-                  : 0}{" "}
-                pcs
-              </p>
-              <span className="text-[10px] font-semibold text-slate-500">
-                Per active SKU
-              </span>
-            </div>
+            </span>
+            <span className="text-slate-300 hidden sm:inline">·</span>
+            <span className="font-medium">
+              {productAnalytics.length} active SKU{productAnalytics.length === 1 ? "" : "s"}
+            </span>
+            <span className="text-slate-300 hidden sm:inline">·</span>
+            <span className="font-medium tabular-nums">
+              Avg {Math.round(totalDeliveredPieces / productAnalytics.length)} pcs/item
+            </span>
           </div>
         )}
 
-        {activeChartTab === "clients" && clientAnalytics.length > 0 && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 bg-gradient-to-br from-slate-50 to-indigo-50/30 p-2.5 sm:p-3 rounded-2xl border border-slate-200/70">
-            <div className="space-y-0.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
-                <Trophy size={11} className="text-amber-500" />
-                Top Store Partner
+        {activeChartTab === "clients" && clientAnalytics.length > 0 && topClient && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/70 text-[11px] sm:text-xs text-slate-600">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+              <Trophy size={12} className="text-amber-500 shrink-0" aria-hidden="true" />
+              Top Store: <strong className="text-slate-900 font-black">{topClient.name}</strong>
+              <span className="text-indigo-700 font-bold tabular-nums">
+                (₹{topClient.billed.toLocaleString("en-IN")} {periodDateRanges.shortLabel.toLowerCase()} billed)
               </span>
-              <p className="text-xs sm:text-sm font-black text-slate-800 truncate" title={topClient?.name}>
-                {topClient?.name || "-"}
-              </p>
-              <span className="text-[10px] font-bold text-indigo-600 tabular-nums">
-                ₹{topClient?.billed.toLocaleString("en-IN")} lifetime
-              </span>
-            </div>
-
-            <div className="space-y-0.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
-                <Store size={11} className="text-indigo-500" />
-                Partner Stores
-              </span>
-              <p className="text-xs sm:text-sm font-black text-slate-800">
-                {clientAnalytics.length} Stores Active
-              </p>
-              <span className="text-[10px] font-semibold text-slate-500">
-                B2B clients onboarded
-              </span>
-            </div>
-
-            <div className="space-y-0.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
-                <AlertCircle size={11} className="text-rose-500" />
-                Outstanding Dues
-              </span>
-              <p className="text-xs sm:text-sm font-black text-rose-600 tabular-nums">
-                ₹{pendingDues.toLocaleString("en-IN")}
-              </p>
-              <span className="text-[10px] font-semibold text-slate-500">
-                Across unpaid dispatches
-              </span>
-            </div>
-
-            <div className="space-y-0.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
-                <CheckCircle2 size={11} className="text-emerald-500" />
-                Total Settled
-              </span>
-              <p className="text-xs sm:text-sm font-black text-emerald-700 tabular-nums">
-                ₹{(grossSales - pendingDues).toLocaleString("en-IN")}
-              </p>
-              <span className="text-[10px] font-bold text-emerald-600">
-                {grossSales > 0 ? Math.round(((grossSales - pendingDues) / grossSales) * 100) : 100}% collected
-              </span>
-            </div>
+            </span>
+            <span className="text-slate-300 hidden sm:inline">·</span>
+            <span className="font-medium">
+              {clientAnalytics.length} active partner{clientAnalytics.length === 1 ? "" : "s"}
+            </span>
           </div>
         )}
 
@@ -908,7 +823,7 @@ export default function DispatchClientIntelligence({
           <div className="space-y-3.5 animate-in fade-in duration-200">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <span className="text-xs font-bold text-slate-600">
-                Client volume, lifetime billed vs unsettled pending balances
+                Store volume, {periodDateRanges.shortLabel.toLowerCase()} billed vs unsettled dues
               </span>
 
               <div className="flex items-center gap-3 text-xs font-semibold justify-between sm:justify-start">
@@ -1019,7 +934,7 @@ export default function DispatchClientIntelligence({
 
                       <Bar
                         dataKey="billed"
-                        name="Lifetime Billed"
+                        name={`${periodDateRanges.shortLabel} Billed`}
                         radius={[8, 8, 0, 0]}
                         barSize={clientBarSize}
                         fill="url(#clientBilledGrad)"

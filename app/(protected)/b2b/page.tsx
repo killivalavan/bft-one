@@ -148,10 +148,8 @@ export default function HomeBakerDashboardPage() {
 
   // Operational Section Filters & Expansion
   const [slipsStatusFilter, setSlipsStatusFilter] = useState<"all" | "pending" | "paid">("all");
-  const [duesSearchQuery, setDuesSearchQuery] = useState("");
   const [slipsSearchQuery, setSlipsSearchQuery] = useState("");
   const [showAllInvoices, setShowAllInvoices] = useState(false);
-  const [showAllDues, setShowAllDues] = useState(false);
 
   // Authoritative Cloud Data via TanStack Query (2-minute freshness, zero redundant network calls)
   const { data: cloudData } = useB2BWorkspace(bizId);
@@ -368,7 +366,28 @@ export default function HomeBakerDashboardPage() {
     [currentInvoices]
   );
   const collectedPayments = periodLedgerTotals.collectedAmount;
-  const pendingDues = periodLedgerTotals.unpaidDues;
+
+  // All-Time Unsettled Receivables (so date filters never hide older unpaid client bills)
+  const allTimeLedgerTotals = useMemo(
+    () => computeB2BLedgerTotals(invoices),
+    [invoices]
+  );
+  const allTimePendingDues = allTimeLedgerTotals.unpaidDues;
+  const allTimeOwingStoresCount = useMemo(() => {
+    const dueMap = new Map<string, number>();
+    invoices.forEach((inv) => {
+      const name = formatCafeName(inv.customerName || "").trim().toLowerCase();
+      if (!name) return;
+      dueMap.set(name, (dueMap.get(name) || 0) + getB2BSlipRemainingDue(inv));
+    });
+    let count = 0;
+    dueMap.forEach((due) => {
+      if (due > 0) count += 1;
+    });
+    return count;
+  }, [invoices]);
+
+  const hasLoggedExpenses = totalRawCost + periodWastageLoss > 0;
 
   const collectionRate = grossSales > 0 ? Math.round(((Number.isFinite(collectedPayments) ? collectedPayments : 0) / grossSales) * 100) : 0;
 
@@ -493,17 +512,7 @@ export default function HomeBakerDashboardPage() {
       .filter((it) => it.units > 0);
   }, [productAnalytics, selectedMatrixClient]);
 
-  // 6. Filtered Customer Dues & Slips
-  const cafeDuesBreakdown = useMemo(() => {
-    return clientAnalytics.filter((c) => c.unpaid > 0 || c.billed > 0).sort((a, b) => b.unpaid - a.unpaid);
-  }, [clientAnalytics]);
-
-  const filteredCafeDues = useMemo(() => {
-    if (!duesSearchQuery.trim()) return cafeDuesBreakdown;
-    const q = duesSearchQuery.toLowerCase().trim();
-    return cafeDuesBreakdown.filter((c) => c.name.toLowerCase().includes(q));
-  }, [cafeDuesBreakdown, duesSearchQuery]);
-
+  // 6. Filtered Slips
   const filteredInvoicesList = useMemo(() => {
     return currentInvoices.filter((inv) => {
       // Status filter
@@ -514,8 +523,8 @@ export default function HomeBakerDashboardPage() {
       if (slipsSearchQuery.trim()) {
         const q = slipsSearchQuery.toLowerCase().trim();
         const matchesNumber =
-        (inv.invoiceNumber || "").toLowerCase().includes(q) ||
-        formatDispatchNumber(inv.invoiceNumber).toLowerCase().includes(q);
+          (inv.invoiceNumber || "").toLowerCase().includes(q) ||
+          formatDispatchNumber(inv.invoiceNumber).toLowerCase().includes(q);
         const matchesName = (inv.customerName || "").toLowerCase().includes(q);
         return matchesNumber || matchesName;
       }
@@ -523,8 +532,26 @@ export default function HomeBakerDashboardPage() {
     });
   }, [currentInvoices, slipsStatusFilter, slipsSearchQuery]);
 
-  const displayedInvoices = showAllInvoices ? filteredInvoicesList : filteredInvoicesList.slice(0, 5);
-  const displayedCafeDues = showAllDues ? filteredCafeDues : filteredCafeDues.slice(0, 5);
+  const displayedInvoices = showAllInvoices ? filteredInvoicesList : filteredInvoicesList.slice(0, 6);
+
+  const formatShortDispatchDate = (inv: InvoiceRecord) => {
+    const d = parseRecordDate(inv);
+    return isNaN(d.getTime()) ? inv.date : format(d, "dd MMM");
+  };
+
+  const getSlipItemsPreview = (inv: InvoiceRecord) => {
+    const summary = summarizeB2BSlip(inv);
+    if (summary.allItems.length === 0) return "No items listed";
+    const delivered = summary.deliveredItems;
+    const targetItems = delivered.length > 0 ? delivered : summary.returnedItems;
+    const previewParts = targetItems.slice(0, 2).map((it) => `${capitalizeWords(it.name)} × ${it.qty}`);
+    const extraCount = targetItems.length - 2;
+    const prefix =
+      summary.deliveredQty > 0
+        ? `${summary.deliveredQty} pcs`
+        : `${summary.returnedQty} returned`;
+    return `${prefix} · ${previewParts.join(", ")}${extraCount > 0 ? ` +${extraCount} more` : ""}`;
+  };
 
   // Time-of-day greeting
   const greeting = useMemo(() => {
@@ -585,35 +612,82 @@ export default function HomeBakerDashboardPage() {
             </div>
           </div>
 
-          {/* Primary Action Buttons (3D Toggle & New Dispatch Slip) */}
-          <div className={cn(isAdmin ? "grid grid-cols-2 sm:flex" : "flex", "items-center gap-2 sm:gap-2.5 w-full md:w-auto shrink-0")}>
-            {/* 3D City View Toggle (Admin Only) */}
+          {/* Primary Action Buttons (Period Switcher, Low Stock Pill, 3D Toggle & New Dispatch) */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-2.5 w-full md:w-auto shrink-0">
             {isAdmin && (
-              <button
-                type="button"
-                onClick={handleToggle3D}
-                className={cn(
-                  "w-full sm:w-auto h-9 px-3 sm:px-3.5 rounded-xl text-xs font-extrabold transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer border",
-                  show3DCity
-                    ? "bg-slate-900 text-white border-slate-900 shadow-xs"
-                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                )}
-                title="Toggle interactive 3D View"
+              <div
+                className="grid grid-cols-4 sm:inline-flex items-center gap-0.5 p-1 bg-slate-100 rounded-xl border border-slate-200/80 text-xs font-bold text-slate-600 w-full sm:w-auto"
+                role="group"
+                aria-label="Reporting period selector"
               >
-                <Layers size={14} className="shrink-0" aria-hidden="true" />
-                <span>{show3DCity ? "Hide 3D View" : "3D View"}</span>
-              </button>
+                <Calendar size={12} className="text-slate-400 ml-1 mr-0.5 shrink-0 hidden sm:inline" aria-hidden="true" />
+                {(
+                  [
+                    { id: "this_month", label: "This Month", shortLabel: "Month", title: "Current calendar month" },
+                    { id: "last_30_days", label: "30d", shortLabel: "30d", title: "Last 30 days" },
+                    { id: "last_7_days", label: "7d", shortLabel: "7d", title: "Last 7 days" },
+                    { id: "all_time", label: "All", shortLabel: "All", title: "All time records" },
+                  ] as const
+                ).map((period) => (
+                  <button
+                    key={period.id}
+                    type="button"
+                    onClick={() => setReportingPeriod(period.id)}
+                    title={period.title}
+                    className={cn(
+                      "h-7 px-2 sm:px-2.5 rounded-lg inline-flex items-center justify-center transition-all cursor-pointer text-[11px] font-bold whitespace-nowrap",
+                      reportingPeriod === period.id
+                        ? "bg-white text-blue-700 shadow-2xs font-extrabold"
+                        : "hover:text-slate-900"
+                    )}
+                  >
+                    <span className="sm:hidden">{period.shortLabel}</span>
+                    <span className="hidden sm:inline">{period.label}</span>
+                  </button>
+                ))}
+              </div>
             )}
 
-            {/* Quick Action Button: New Dispatch Slip */}
-            <Link
-              href="/b2b/dispatch"
-              className="w-full sm:w-auto h-9 justify-center px-3 sm:px-3.5 rounded-xl text-xs font-black bg-[#2563EB] hover:bg-blue-700 text-white transition-all shadow-xs inline-flex items-center gap-1.5 whitespace-nowrap active:scale-95 cursor-pointer ring-2 ring-blue-600/20"
-            >
-              <Plus size={15} className="shrink-0" aria-hidden="true" />
-              <span className="xs:hidden">New Dispatch</span>
-              <span className="hidden xs:inline">New Dispatch</span>
-            </Link>
+            <div className={cn(isAdmin ? "grid grid-cols-2 sm:flex" : "flex", "items-center gap-2 w-full sm:w-auto shrink-0")}>
+              {/* Low Stock Alert Pill (Admin, Desktop) */}
+              {isAdmin && lowStockAlertsCount > 0 && (
+                <Link
+                  href="/b2b/products?tab=materials&filter=low"
+                  className="hidden lg:inline-flex h-9 px-2.5 rounded-xl text-[11px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition-all items-center gap-1 whitespace-nowrap"
+                  title="Review low stock materials"
+                >
+                  <AlertCircle size={13} className="text-amber-600 shrink-0" aria-hidden="true" />
+                  <span>{lowStockAlertsCount} Low Stock</span>
+                </Link>
+              )}
+
+              {/* 3D City View Toggle (Admin Only) */}
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={handleToggle3D}
+                  className={cn(
+                    "w-full sm:w-auto h-9 px-3 sm:px-3.5 rounded-xl text-xs font-extrabold transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer border",
+                    show3DCity
+                      ? "bg-slate-900 text-white border-slate-900 shadow-xs"
+                      : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                  )}
+                  title="Toggle interactive 3D View"
+                >
+                  <Layers size={14} className="shrink-0" aria-hidden="true" />
+                  <span>{show3DCity ? "Hide 3D View" : "3D View"}</span>
+                </button>
+              )}
+
+              {/* Quick Action Button: New Dispatch Slip */}
+              <Link
+                href="/b2b/dispatch"
+                className="w-full sm:w-auto h-9 justify-center px-3 sm:px-3.5 rounded-xl text-xs font-black bg-[#2563EB] hover:bg-blue-700 text-white transition-all shadow-xs inline-flex items-center gap-1.5 whitespace-nowrap active:scale-95 cursor-pointer ring-2 ring-blue-600/20"
+              >
+                <Plus size={15} className="shrink-0" aria-hidden="true" />
+                <span>New Dispatch</span>
+              </Link>
+            </div>
           </div>
         </div>
       </div>
@@ -672,96 +746,23 @@ export default function HomeBakerDashboardPage() {
 
         {isAdmin && (
           <>
-        {/* Active Reporting Period Sub-Bar with Period Switcher Pills */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs text-slate-500 bg-white px-3.5 sm:px-4 py-2.5 rounded-xl sm:rounded-2xl border border-slate-200 shadow-2xs">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between lg:justify-start gap-2.5 sm:gap-3 w-full lg:w-auto">
-            <div className="flex items-center justify-between lg:justify-start gap-2 w-full sm:w-auto min-w-0">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="font-bold text-slate-800 text-[11px] sm:text-xs whitespace-nowrap">Active Window:</span>
-                <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-extrabold text-[10.5px] sm:text-[11px] border border-blue-200 whitespace-nowrap truncate">
-                  {periodDateRanges.dateBadge}
-                </span>
-              </div>
-              <div className="flex lg:hidden items-center gap-1.5 text-[10.5px] sm:text-[11px] text-slate-500 font-semibold whitespace-nowrap shrink-0 tabular-nums">
-                <span>{currentInvoices.length} dispatch{currentInvoices.length === 1 ? "" : "es"}</span>
-                <span className="text-slate-300">·</span>
-                <span>{totalDeliveredPieces} pcs</span>
-              </div>
-            </div>
-
-            {/* Period Filter Dropdown / Pill Group */}
-            <div
-              className="grid grid-cols-4 sm:inline-flex items-center gap-0.5 p-1 bg-slate-100 rounded-xl border border-slate-200/80 text-xs font-bold text-slate-600 w-full sm:w-auto"
-              role="group"
-              aria-label="Reporting period selector"
-            >
-              <Calendar size={12} className="text-slate-400 ml-1.5 mr-1 shrink-0 hidden sm:inline" aria-hidden="true" />
-              <button
-                type="button"
-                onClick={() => setReportingPeriod("this_month")}
-                className={cn(
-                  "h-7 px-2 sm:px-2.5 rounded-lg inline-flex items-center justify-center transition-all cursor-pointer text-[11px] font-bold whitespace-nowrap",
-                  reportingPeriod === "this_month"
-                    ? "bg-white text-blue-700 shadow-2xs font-extrabold"
-                    : "hover:text-slate-900"
-                )}
-                title="Filter by current calendar month"
-              >
-                This Month
-              </button>
-              <button
-                type="button"
-                onClick={() => setReportingPeriod("last_30_days")}
-                className={cn(
-                  "h-7 px-2 sm:px-2.5 rounded-lg inline-flex items-center justify-center transition-all cursor-pointer text-[11px] font-bold whitespace-nowrap",
-                  reportingPeriod === "last_30_days"
-                    ? "bg-white text-blue-700 shadow-2xs font-extrabold"
-                    : "hover:text-slate-900"
-                )}
-                title="Filter by last 30 days"
-              >
-                30 Days
-              </button>
-              <button
-                type="button"
-                onClick={() => setReportingPeriod("last_7_days")}
-                className={cn(
-                  "h-7 px-2 sm:px-2.5 rounded-lg inline-flex items-center justify-center transition-all cursor-pointer text-[11px] font-bold whitespace-nowrap",
-                  reportingPeriod === "last_7_days"
-                    ? "bg-white text-blue-700 shadow-2xs font-extrabold"
-                    : "hover:text-slate-900"
-                )}
-                title="Filter by last 7 days"
-              >
-                7 Days
-              </button>
-              <button
-                type="button"
-                onClick={() => setReportingPeriod("all_time")}
-                className={cn(
-                  "h-7 px-2 sm:px-2.5 rounded-lg inline-flex items-center justify-center transition-all cursor-pointer text-[11px] font-bold whitespace-nowrap",
-                  reportingPeriod === "all_time"
-                    ? "bg-white text-blue-700 shadow-2xs font-extrabold"
-                    : "hover:text-slate-900"
-                )}
-                title="View lifetime records"
-              >
-                All Time
-              </button>
-            </div>
+        {/* Active Period Summary Line (compact, zero duplicate box) */}
+        <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-slate-500 font-medium">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="font-bold text-slate-700">Showing:</span>
+            <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-extrabold border border-blue-200/80 whitespace-nowrap">
+              {periodDateRanges.dateBadge}
+            </span>
           </div>
-
-          <div className="hidden lg:flex items-center gap-2 text-[11px] text-slate-500 font-medium whitespace-nowrap shrink-0 tabular-nums">
-            <span>{currentInvoices.length} slip{currentInvoices.length === 1 ? "" : "s"}</span>
-            <span className="text-slate-300">·</span>
-            <span>{totalDeliveredPieces} units dispatched</span>
-          </div>
+          <span className="tabular-nums whitespace-nowrap shrink-0">
+            {currentInvoices.length} dispatch{currentInvoices.length === 1 ? "" : "es"} · {totalDeliveredPieces.toLocaleString("en-IN")} pcs
+          </span>
         </div>
 
         {/* ========================================================= */}
-        {/* 2. OPERATIONAL QUICK ACTION CARDS (NO TEXT WRAPPING)      */}
+        {/* 2. MOBILE-ONLY QUICK ACTION CARDS (Sidebar covers desktop) */}
         {/* ========================================================= */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-3">
+        <div className="grid grid-cols-2 md:hidden gap-2">
           <Link
             href="/b2b/dispatch"
             className="p-2.5 sm:p-3.5 rounded-xl sm:rounded-2xl bg-white border border-[#E2E8F0] hover:border-blue-400 hover:shadow-xs transition-all flex items-center gap-2 sm:gap-3 group"
@@ -903,15 +904,25 @@ export default function HomeBakerDashboardPage() {
                   </span>
                 )}
               </div>
+              {grossSales > 0 && (
+                <div className="mt-2 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden" title={`${collectionRate}% collected in this period`}>
+                  <div
+                    className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                    style={{ width: `${Math.min(100, Math.max(0, collectionRate))}%` }}
+                  />
+                </div>
+              )}
             </div>
           </Link>
 
-          {/* Card 2: Take-Home Profit */}
+          {/* Card 2: Take-Home Profit (Honest zero-expense state) */}
           <Link
             href="/b2b/expenses"
             className={cn(
               "p-3 sm:p-4 rounded-xl sm:rounded-2xl border shadow-2xs hover:shadow-xs transition-all flex flex-col justify-between group",
-              isProfitPositive
+              !hasLoggedExpenses && grossSales > 0
+                ? "bg-amber-50/45 border-amber-200/90 hover:border-amber-400"
+                : isProfitPositive
                 ? "bg-emerald-50/70 border-emerald-200/90 hover:border-emerald-400"
                 : "bg-rose-50/80 border-rose-200/90 hover:border-rose-400"
             )}
@@ -919,14 +930,22 @@ export default function HomeBakerDashboardPage() {
             <div className="flex items-center justify-between gap-1 sm:gap-1.5">
               <p className={cn(
                 "text-[10px] sm:text-[11px] font-bold uppercase tracking-wider leading-tight",
-                isProfitPositive ? "text-emerald-800" : "text-rose-800"
+                !hasLoggedExpenses && grossSales > 0
+                  ? "text-amber-800"
+                  : isProfitPositive
+                  ? "text-emerald-800"
+                  : "text-rose-800"
               )}>
                 <span className="sm:hidden">Net Profit</span>
                 <span className="hidden sm:inline">Take-Home Profit</span>
               </p>
               <div className={cn(
                 "w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl flex items-center justify-center font-bold shadow-2xs shrink-0 text-white",
-                isProfitPositive ? "bg-emerald-600" : "bg-rose-600"
+                !hasLoggedExpenses && grossSales > 0
+                  ? "bg-amber-500"
+                  : isProfitPositive
+                  ? "bg-emerald-600"
+                  : "bg-rose-600"
               )}>
                 {isProfitPositive ? (
                   <>
@@ -944,27 +963,44 @@ export default function HomeBakerDashboardPage() {
             <div className="mt-2 sm:mt-2.5">
               <h3 className={cn(
                 "text-lg sm:text-2xl font-black tabular-nums tracking-tight",
-                isProfitPositive ? "text-emerald-700" : "text-rose-600"
+                !hasLoggedExpenses && grossSales > 0
+                  ? "text-slate-900"
+                  : isProfitPositive
+                  ? "text-emerald-700"
+                  : "text-rose-600"
               )}>
-                {isProfitPositive ? "+" : ""}₹{Math.round(netProfit).toLocaleString("en-IN")}
+                {hasLoggedExpenses && isProfitPositive ? "+" : ""}₹{Math.round(netProfit).toLocaleString("en-IN")}
               </h3>
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mt-1 sm:mt-1.5 gap-0.5 sm:gap-1 text-xs">
-                <span className={cn(
-                  "font-bold text-[10.5px] sm:text-xs truncate",
-                  isProfitPositive ? "text-emerald-700" : "text-rose-600"
-                )}>
-                  {netMargin}% profit margin
-                </span>
-                <span className="text-[9.5px] sm:text-[10px] text-slate-500 font-semibold truncate" title="Total operating expenses and spoilage">
-                  {isInventoryOn && periodWastageLoss > 0
-                    ? `Cost+Waste: ₹${Math.round(totalRawCost + periodWastageLoss).toLocaleString("en-IN")}`
-                    : `Cost: ₹${Math.round(totalRawCost).toLocaleString("en-IN")}`}
-                </span>
+                {!hasLoggedExpenses && grossSales > 0 ? (
+                  <>
+                    <span className="font-bold text-[10.5px] sm:text-xs text-amber-800 truncate">
+                      No costs logged
+                    </span>
+                    <span className="text-[9.5px] sm:text-[10px] font-extrabold text-blue-700 whitespace-nowrap shrink-0">
+                      + Add Expense →
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className={cn(
+                      "font-bold text-[10.5px] sm:text-xs truncate",
+                      isProfitPositive ? "text-emerald-700" : "text-rose-600"
+                    )}>
+                      {netMargin}% profit margin
+                    </span>
+                    <span className="text-[9.5px] sm:text-[10px] text-slate-500 font-semibold truncate" title="Total operating expenses and spoilage">
+                      {isInventoryOn && periodWastageLoss > 0
+                        ? `Cost+Waste: ₹${Math.round(totalRawCost + periodWastageLoss).toLocaleString("en-IN")}`
+                        : `Cost: ₹${Math.round(totalRawCost).toLocaleString("en-IN")}`}
+                    </span>
+                  </>
+                )}
               </div>
             </div>
           </Link>
 
-          {/* Card 3: Pending Client Dues */}
+          {/* Card 3: Pending Client Dues (All-Time Unsettled Receivables) */}
           <Link
             href="/b2b/customers"
             className="p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border border-[#E2E8F0] hover:border-rose-300 shadow-2xs hover:shadow-xs transition-all flex flex-col justify-between group"
@@ -981,11 +1017,11 @@ export default function HomeBakerDashboardPage() {
             </div>
             <div className="mt-2.5">
               <h3 className="text-lg sm:text-2xl font-black text-rose-600 tabular-nums tracking-tight">
-                ₹{pendingDues.toLocaleString("en-IN")}
+                ₹{allTimePendingDues.toLocaleString("en-IN")}
               </h3>
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mt-1 sm:mt-1.5 gap-0.5 sm:gap-1 text-xs">
                 <span className="text-[#64748B] font-semibold text-[10.5px] sm:text-xs truncate">
-                  {cafeDuesBreakdown.filter((c) => c.unpaid > 0).length} store{cafeDuesBreakdown.filter((c) => c.unpaid > 0).length === 1 ? "" : "s"} with dues
+                  {allTimeOwingStoresCount} store{allTimeOwingStoresCount === 1 ? "" : "s"} owing · all time
                 </span>
                 <span className="text-[9.5px] sm:text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-200 whitespace-nowrap shrink-0 w-fit">
                   {collectionRate}% Collected
@@ -994,7 +1030,7 @@ export default function HomeBakerDashboardPage() {
             </div>
           </Link>
 
-          {/* Card 4: Dispatched Units */}
+          {/* Card 4: Dispatched Volume */}
           <Link
             href="/b2b/dispatch?tab=history"
             className="p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border border-[#E2E8F0] hover:border-blue-300 shadow-2xs hover:shadow-xs transition-all flex flex-col justify-between group"
@@ -1014,10 +1050,10 @@ export default function HomeBakerDashboardPage() {
               </h3>
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mt-1 sm:mt-1.5 gap-0.5 sm:gap-1 text-xs">
                 <span className="text-blue-600 font-semibold text-[10.5px] sm:text-xs truncate">
-                  Across all partner dispatches
+                  {clientAnalytics.length} active store{clientAnalytics.length === 1 ? "" : "s"}
                 </span>
                 <span className="text-[9.5px] sm:text-[10px] text-slate-500 font-bold truncate">
-                  Avg {avgPiecesPerSlip} pcs/dispatch
+                  Avg {avgPiecesPerSlip} pcs/slip
                 </span>
               </div>
             </div>
@@ -1038,184 +1074,57 @@ export default function HomeBakerDashboardPage() {
           manageHref="/b2b/products?tab=materials&filter=low"
           catalogHref="/b2b/products"
         />
-
-        {/* ========================================================= */}
-        {/* 4. SEYALPRO INTELLIGENCE & ACTION CENTER                  */}
-        {/* ========================================================= */}
-        <StoreActivityMonitor
-          invoices={invoices}
-          stores={stores}
-          onSelectClient={(cName) => {
-            setSelectedMatrixClient(cName);
-            setActiveChartTab("matrix");
-          }}
-        />
-
-        {/* ========================================================= */}
-        {/* 5. INTERACTIVE PRODUCT & DISPATCH ANALYTICS               */}
-        {/* ========================================================= */}
-        <DispatchClientIntelligence
-          activeChartTab={activeChartTab}
-          setActiveChartTab={setActiveChartTab}
-          productAnalytics={productAnalytics}
-          clientAnalytics={clientAnalytics}
-          timelineAnalytics={timelineAnalytics}
-          clientNames={clientNames}
-          matrixData={matrixData}
-          selectedMatrixClient={selectedMatrixClient}
-          setSelectedMatrixClient={setSelectedMatrixClient}
-          periodDateRanges={periodDateRanges}
-          totalDeliveredPieces={totalDeliveredPieces}
-          grossSales={grossSales}
-          pendingDues={pendingDues}
-        />
           </>
         )}
 
         {/* ========================================================= */}
-        {/* 6. OPERATIONAL SECTION: PENDING BALANCES & RECENT SLIPS   */}
+        {/* ZONE 2: DAILY OPERATIONS SPLIT                            */}
+        {/* Left (7 cols): Unified Partner Stores & Dues              */}
+        {/* Right (5 cols): Recent Dispatches with Item Previews      */}
         {/* ========================================================= */}
-        <div className={cn("grid grid-cols-1 gap-4 sm:gap-6", isAdmin && "lg:grid-cols-2")}>
-          {/* Left Column: Pending Client Balances (Admin Only) */}
+        <div className={cn("grid grid-cols-1 gap-4 sm:gap-5", isAdmin && "lg:grid-cols-12 items-stretch")}>
           {isAdmin && (
-          <div className="bg-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-[#E2E8F0] shadow-xs space-y-3">
-            <div className="flex items-center justify-between gap-2 border-b border-[#F1F5F9] pb-2.5 sm:pb-3">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <AlertCircle size={16} className="text-rose-600 shrink-0" aria-hidden="true" />
-                <h3 className="font-extrabold text-xs sm:text-sm text-[#0F172A] tracking-tight whitespace-nowrap">
-                  <span className="sm:hidden">Balances</span>
-                  <span className="hidden sm:inline">Pending Client Balances</span>
+            <div className="lg:col-span-7 min-w-0">
+              <StoreActivityMonitor
+                invoices={invoices}
+                stores={stores}
+                onSelectClient={(cName) => {
+                  setSelectedMatrixClient(cName);
+                  setActiveChartTab("matrix");
+                  const el = document.getElementById("b2b-visual-intelligence");
+                  el?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}
+              />
+            </div>
+          )}
+
+          {/* Right Column: Recent Delivery Slips with Item Previews */}
+          <div className={cn("bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-[#E2E8F0] shadow-xs flex flex-col", isAdmin && "lg:col-span-5")}>
+            <div className="flex items-center justify-between gap-2 border-b border-[#F1F5F9] pb-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0">
+                  <Clock size={16} aria-hidden="true" />
+                </div>
+                <h3 className="font-extrabold text-sm sm:text-[15px] text-[#0F172A] tracking-tight whitespace-nowrap">
+                  Recent Dispatches
                 </h3>
-                <span className="text-[9.5px] sm:text-[10px] font-black px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-800 whitespace-nowrap shrink-0">
-                  ₹{pendingDues.toLocaleString("en-IN")}
-                </span>
               </div>
               <Link
-                href="/b2b/customers"
-                className="text-[11px] sm:text-xs font-bold text-blue-600 hover:underline shrink-0 whitespace-nowrap ml-auto"
+                href="/b2b/dispatch?tab=history"
+                className="text-[11px] sm:text-xs font-bold text-blue-600 hover:underline whitespace-nowrap shrink-0"
               >
-                All Ledgers →
+                History ({currentInvoices.length}) →
               </Link>
             </div>
 
-            {/* Quick Search for Balances */}
-            {cafeDuesBreakdown.length > 3 && (
-              <div className="relative">
-                <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-                <input
-                  type="text"
-                  value={duesSearchQuery}
-                  onChange={(e) => setDuesSearchQuery(e.target.value)}
-                  placeholder="Filter store accounts..."
-                  aria-label="Filter store accounts"
-                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all placeholder:text-slate-400"
-                />
-              </div>
-            )}
-
-            {/* Balances List */}
-            <div className="divide-y divide-slate-100 max-h-[460px] overflow-y-auto pr-1">
-              {displayedCafeDues.map((cafe) => (
-                <div key={cafe.name} className="py-2.5 sm:py-3 flex items-center justify-between text-xs gap-2 sm:gap-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="font-extrabold text-xs sm:text-sm text-[#0F172A] tracking-tight font-sans truncate">
-                      {formatCafeName(cafe.name)}
-                    </p>
-                    <span className="text-[10px] sm:text-[11px] text-[#64748B] block truncate mt-0.5">
-                      <span className="sm:hidden">₹{cafe.billed.toLocaleString("en-IN")} billed · {cafe.units} pcs</span>
-                      <span className="hidden sm:inline">₹{cafe.billed.toLocaleString("en-IN")} lifetime billed · {cafe.units} units</span>
-                    </span>
-                  </div>
-                  <div className="text-right flex items-center gap-1.5 sm:gap-2 shrink-0">
-                    <div>
-                      {cafe.unpaid > 0 ? (
-                        <span className="font-black text-rose-600 text-xs sm:text-sm block whitespace-nowrap tabular-nums">
-                          ₹{cafe.unpaid.toLocaleString("en-IN")} Due
-                        </span>
-                      ) : (
-                        <span className="font-bold text-emerald-600 text-xs block whitespace-nowrap">
-                          ✓ Settled
-                        </span>
-                      )}
-                    </div>
-                    {cafe.unpaid > 0 && (
-                      <Link
-                        href={`/b2b/payments?store=${encodeURIComponent(cafe.name)}`}
-                        className="h-7 px-2.5 rounded-lg sm:rounded-xl text-[10.5px] sm:text-[11px] font-extrabold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 transition-all inline-flex items-center justify-center whitespace-nowrap shrink-0 active:scale-95 cursor-pointer"
-                      >
-                        Record
-                      </Link>
-                    )}
-                  </div>
-                </div>
-              ))}
-              {displayedCafeDues.length === 0 && (
-                <div className="py-8 px-2 text-center text-slate-400 text-xs font-semibold">
-                  No matching client balances found.
-                </div>
-              )}
-            </div>
-
-            {cafeDuesBreakdown.length > 5 && (
-              <div className="pt-2 text-center border-t border-slate-100 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
-                <button
-                  type="button"
-                  onClick={() => setShowAllDues(!showAllDues)}
-                  className="text-xs font-bold text-blue-600 hover:underline cursor-pointer inline-flex items-center gap-1 whitespace-nowrap"
-                >
-                  {showAllDues ? (
-                    <>
-                      <span>Show Top 5 Only</span>
-                      <ChevronUp size={13} aria-hidden="true" />
-                    </>
-                  ) : (
-                    <>
-                      <span>+{cafeDuesBreakdown.length - 5} more clients · Expand All</span>
-                      <ChevronDown size={13} aria-hidden="true" />
-                    </>
-                  )}
-                </button>
-                <span className="text-slate-300">·</span>
-                <Link
-                  href="/b2b/customers"
-                  className="text-xs font-bold text-slate-600 hover:text-blue-600 hover:underline inline-flex items-center gap-1 whitespace-nowrap"
-                >
-                  Full Ledger →
-                </Link>
-              </div>
-            )}
-          </div>
-          )}
-
-          {/* Right Column: Recent Delivery Slips */}
-          <div className="bg-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-[#E2E8F0] shadow-xs space-y-3">
-            <div className="flex items-center justify-between gap-2 border-b border-[#F1F5F9] pb-2.5 sm:pb-3">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <Clock size={16} className="text-blue-600 shrink-0" aria-hidden="true" />
-                <h3 className="font-extrabold text-xs sm:text-sm text-[#0F172A] tracking-tight whitespace-nowrap">
-                  <span className="sm:hidden">Recent Dispatches</span>
-                  <span className="hidden sm:inline">Recent Dispatches</span>
-                </h3>
-              </div>
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 text-xs font-bold whitespace-nowrap ml-auto">
-                <Link href="/b2b/dispatch" className="text-blue-600 hover:underline">
-                  New Dispatch
-                </Link>
-                <span className="text-slate-300">·</span>
-                <Link href="/b2b/dispatch?tab=history" className="text-blue-600 hover:underline">
-                  History ({currentInvoices.length}) →
-                </Link>
-              </div>
-            </div>
-
-            {/* Quick Filter Tabs: All, Pending, Paid + Search on mobile */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1 p-0.5 bg-slate-100 rounded-lg text-xs font-bold overflow-x-auto scrollbar-none w-full sm:w-auto">
+            {/* Quick Filter Tabs + Search */}
+            <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row sm:items-center lg:items-stretch xl:items-center justify-between gap-2 pt-3 pb-2">
+              <div className="inline-flex items-center gap-0.5 p-0.5 bg-slate-100 rounded-lg text-[11px] font-bold overflow-x-auto scrollbar-none w-full sm:w-auto lg:w-full xl:w-auto">
                 <button
                   type="button"
                   onClick={() => setSlipsStatusFilter("all")}
                   className={cn(
-                    "flex-1 sm:flex-initial text-center px-2 sm:px-2.5 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap",
+                    "flex-1 sm:flex-initial text-center px-2 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap",
                     slipsStatusFilter === "all"
                       ? "bg-white text-slate-900 shadow-2xs font-extrabold"
                       : "text-slate-600 hover:text-slate-900"
@@ -1227,7 +1136,7 @@ export default function HomeBakerDashboardPage() {
                   type="button"
                   onClick={() => setSlipsStatusFilter("pending")}
                   className={cn(
-                    "flex-1 sm:flex-initial text-center px-2 sm:px-2.5 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap",
+                    "flex-1 sm:flex-initial text-center px-2 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap",
                     slipsStatusFilter === "pending"
                       ? "bg-white text-rose-700 shadow-2xs font-extrabold"
                       : "text-slate-600 hover:text-slate-900"
@@ -1239,7 +1148,7 @@ export default function HomeBakerDashboardPage() {
                   type="button"
                   onClick={() => setSlipsStatusFilter("paid")}
                   className={cn(
-                    "flex-1 sm:flex-initial text-center px-2 sm:px-2.5 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap",
+                    "flex-1 sm:flex-initial text-center px-2 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap",
                     slipsStatusFilter === "paid"
                       ? "bg-white text-emerald-700 shadow-2xs font-extrabold"
                       : "text-slate-600 hover:text-slate-900"
@@ -1249,87 +1158,76 @@ export default function HomeBakerDashboardPage() {
                 </button>
               </div>
 
-              {/* Slips search input */}
-              <div className="relative w-full sm:w-44 shrink-0">
+              <div className="relative w-full sm:w-40 lg:w-full xl:w-36 shrink-0">
                 <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
                 <input
                   type="text"
                   value={slipsSearchQuery}
                   onChange={(e) => setSlipsSearchQuery(e.target.value)}
-                  placeholder="Dispatch # or store..."
+                  placeholder="Slip # or store..."
                   aria-label="Filter dispatches by dispatch number or store name"
-                  className="w-full pl-7 pr-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 placeholder:text-slate-400"
+                  className="w-full pl-7 pr-2 py-1 text-[11px] bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 placeholder:text-slate-400"
                 />
               </div>
             </div>
 
             {/* Slips List */}
-            <div className="divide-y divide-slate-100 max-h-[460px] overflow-y-auto pr-1">
-              {displayedInvoices.map((inv) => (
-                <div key={inv.id} className="py-2.5 sm:py-3 border-b border-slate-100 last:border-b-0">
-                  {/* Mobile View: High readability 2-line layout (No store name truncation) */}
-                  <div className="sm:hidden space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="font-extrabold text-xs text-[#0F172A] tracking-tight truncate flex-1">
-                        {formatCafeName(inv.customerName)}
-                      </p>
-                      <span className="font-black text-[#0F172A] text-xs shrink-0 tabular-nums">
-                        ₹{inv.totalAmount.toLocaleString("en-IN")}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 text-[10px]">
-                      <div className="flex items-center gap-1.5 text-slate-500 font-medium truncate">
-                        <span className="font-mono font-bold text-blue-600">{formatDispatchNumber(inv.invoiceNumber)}</span>
-                        <span className="text-slate-300">·</span>
-                        <span>{inv.date}</span>
-                        <span className="text-slate-300">·</span>
-                        <span>{(inv.items || []).length} items</span>
-                      </div>
-                      <span
-                        className={cn(
-                          "text-[9px] font-extrabold px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0",
-                          inv.status === "paid"
-                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                            : "bg-rose-50 text-rose-700 border border-rose-200"
-                        )}
-                      >
-                        {inv.status === "paid" ? "Paid" : "Pending"}
-                      </span>
-                    </div>
-                  </div>
+            <div className="divide-y divide-slate-100 flex-1 max-h-[470px] overflow-y-auto overflow-x-hidden pr-1">
+              {displayedInvoices.map((inv) => {
+                const remainingDue = getB2BSlipRemainingDue(inv);
+                const isPartiallyPaid =
+                  inv.status !== "paid" &&
+                  remainingDue > 0 &&
+                  remainingDue < Math.abs(Number(inv.totalAmount || 0));
 
-                  {/* Desktop View: Exact Approved Layout */}
-                  <div className="hidden sm:flex items-center justify-between text-xs gap-3">
-                    <div className="min-w-0 flex-1">
+                return (
+                  <Link
+                    key={inv.id}
+                    href="/b2b/dispatch?tab=history"
+                    className="py-2.5 px-2 rounded-xl hover:bg-slate-50 transition-colors flex items-start justify-between gap-2.5 group block"
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-mono font-bold text-blue-600 whitespace-nowrap text-xs">{formatDispatchNumber(inv.invoiceNumber)}</span>
-                        <span className="text-slate-400">·</span>
-                        <span className="font-extrabold text-sm text-[#0F172A] tracking-tight font-sans truncate">
+                        <span className="font-mono font-bold text-blue-600 whitespace-nowrap text-[11px] group-hover:underline">
+                          {formatDispatchNumber(inv.invoiceNumber)}
+                        </span>
+                        <span className="text-slate-300">·</span>
+                        <span className="font-extrabold text-xs sm:text-[13px] text-[#0F172A] tracking-tight truncate">
                           {formatCafeName(inv.customerName)}
                         </span>
                       </div>
-                      <span className="text-[11px] text-[#64748B] block truncate mt-0.5">
-                        {inv.date} · {(inv.items || []).length} line items
+                      <p className="text-[11px] text-slate-600 font-medium truncate">
+                        {getSlipItemsPreview(inv)}
+                      </p>
+                      <span className="text-[10px] text-slate-400 font-medium block">
+                        {formatShortDispatchDate(inv)}
                       </span>
                     </div>
+
                     <div className="text-right shrink-0">
-                      <span className="font-black text-[#0F172A] text-sm block whitespace-nowrap tabular-nums">
+                      <span className="font-black text-[#0F172A] text-xs sm:text-[13px] block whitespace-nowrap tabular-nums">
                         ₹{inv.totalAmount.toLocaleString("en-IN")}
                       </span>
                       <span
                         className={cn(
-                          "text-[10px] font-extrabold px-2 py-0.5 rounded-full inline-block mt-0.5 whitespace-nowrap",
+                          "text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-full inline-block mt-0.5 whitespace-nowrap tabular-nums",
                           inv.status === "paid"
                             ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            : isPartiallyPaid
+                            ? "bg-amber-50 text-amber-800 border border-amber-200"
                             : "bg-rose-50 text-rose-700 border border-rose-200"
                         )}
                       >
-                        {inv.status === "paid" ? "Paid" : "Pending"}
+                        {inv.status === "paid"
+                          ? "Paid"
+                          : isPartiallyPaid
+                          ? `₹${Math.round(remainingDue).toLocaleString("en-IN")} Due`
+                          : "Pending"}
                       </span>
                     </div>
-                  </div>
-                </div>
-              ))}
+                  </Link>
+                );
+              })}
               {displayedInvoices.length === 0 && (
                 <div className="py-8 px-2 text-center text-slate-400 text-xs font-semibold">
                   No dispatches found matching your filters.
@@ -1337,8 +1235,8 @@ export default function HomeBakerDashboardPage() {
               )}
             </div>
 
-            {filteredInvoicesList.length > 5 && (
-              <div className="pt-2 text-center border-t border-slate-100 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+            {filteredInvoicesList.length > 6 && (
+              <div className="pt-2.5 mt-2 text-center border-t border-slate-100 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
                 <button
                   type="button"
                   onClick={() => setShowAllInvoices(!showAllInvoices)}
@@ -1346,12 +1244,12 @@ export default function HomeBakerDashboardPage() {
                 >
                   {showAllInvoices ? (
                     <>
-                      <span>Show Recent 5 Dispatches</span>
+                      <span>Show Recent 6</span>
                       <ChevronUp size={13} aria-hidden="true" />
                     </>
                   ) : (
                     <>
-                      <span>+{filteredInvoicesList.length - 5} more dispatches · Expand All</span>
+                      <span>+{filteredInvoicesList.length - 6} more · Expand</span>
                       <ChevronDown size={13} aria-hidden="true" />
                     </>
                   )}
@@ -1367,6 +1265,29 @@ export default function HomeBakerDashboardPage() {
             )}
           </div>
         </div>
+
+        {/* ========================================================= */}
+        {/* ZONE 3: CRISP PRODUCT & CLIENT INTELLIGENCE               */}
+        {/* ========================================================= */}
+        {isAdmin && (
+          <div id="b2b-visual-intelligence" className="scroll-mt-24">
+            <DispatchClientIntelligence
+              activeChartTab={activeChartTab}
+              setActiveChartTab={setActiveChartTab}
+              productAnalytics={productAnalytics}
+              clientAnalytics={clientAnalytics}
+              timelineAnalytics={timelineAnalytics}
+              clientNames={clientNames}
+              matrixData={matrixData}
+              selectedMatrixClient={selectedMatrixClient}
+              setSelectedMatrixClient={setSelectedMatrixClient}
+              periodDateRanges={periodDateRanges}
+              totalDeliveredPieces={totalDeliveredPieces}
+              grossSales={grossSales}
+              pendingDues={allTimePendingDues}
+            />
+          </div>
+        )}
       </div>
     </div>
   );

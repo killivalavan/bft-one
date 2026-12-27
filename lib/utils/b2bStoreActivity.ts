@@ -1,3 +1,4 @@
+import { format } from "date-fns";
 import { getSlipDate } from "./bakerUtils.ts";
 import { summarizeB2BSlip } from "./b2bSlipWhatsapp.ts";
 
@@ -135,7 +136,7 @@ export function analyzeStoreReorderActivity(
     const lastOrderDate = getSlipDate(lastSlip);
     const lastOrderDateMs = lastOrderDate.getTime();
     const daysSinceLastOrder = Math.max(0, Math.floor((nowMs - lastOrderDateMs) / msInDay));
-    const lastOrderDateStr = lastSlip.date || lastOrderDate.toLocaleDateString("en-IN", { month: "short", day: "numeric", year: "numeric" });
+    const lastOrderDateStr = format(lastOrderDate, "dd MMM yyyy");
 
     // Calculate sequential inter-order intervals (in days)
     const intervals: number[] = [];
@@ -231,6 +232,13 @@ export function analyzeStoreReorderActivity(
     }
 
     // 3. Normal / Active
+    const recencyPhrase =
+      daysSinceLastOrder === 0
+        ? "Dispatched today"
+        : daysSinceLastOrder === 1
+        ? "Dispatched yesterday"
+        : `Last dispatch ${daysSinceLastOrder} days ago`;
+
     normal.push({
       storeId: store.id,
       storeName: store.name,
@@ -246,7 +254,7 @@ export function analyzeStoreReorderActivity(
       dropPercentage,
       recentVolumePieces,
       priorVolumePieces,
-      explanation: `Ordering regularly. Last dispatch ${daysSinceLastOrder} day${daysSinceLastOrder === 1 ? "" : "s"} ago.`,
+      explanation: `Ordering regularly. ${recencyPhrase}.`,
     });
   }
 
