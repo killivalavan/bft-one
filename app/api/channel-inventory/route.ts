@@ -325,6 +325,7 @@ export async function POST(req: Request) {
         snapshot,
         updatedMaterials: snapshot.materials.map((m) => (m.id === updated.id ? updated : m)),
         changedIds: [updated.id],
+        includeCost: true,
       });
 
       let loggedExpense: any = null;

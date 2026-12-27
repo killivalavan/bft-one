@@ -190,8 +190,10 @@ export async function persistUpdatedMaterials(params: {
   snapshot: ChannelInventorySnapshot;
   updatedMaterials: ChannelMaterial[];
   changedIds: string[];
+  includeCost?: boolean;
 }) {
-  const { supa, businessId, channel, snapshot, updatedMaterials, changedIds } = params;
+  const { supa, businessId, channel, snapshot, updatedMaterials, changedIds, includeCost = false } =
+    params;
   if (changedIds.length === 0) return;
 
   if (snapshot.source === "relational_tables") {
@@ -204,7 +206,7 @@ export async function persistUpdatedMaterials(params: {
             .from("channel_inventory_materials")
             .update({
               current_stock: m.current_stock,
-              cost_per_unit: m.cost_per_unit,
+              ...(includeCost ? { cost_per_unit: m.cost_per_unit } : {}),
               updated_at: new Date().toISOString(),
             })
             .eq("id", m.id)
