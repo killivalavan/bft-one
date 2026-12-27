@@ -1,6 +1,14 @@
 import { NextResponse, after } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
-import { normalizeDispatch } from "@/lib/utils/b2bSlipWhatsapp";
+import { normalizeDispatch, summarizeB2BSlip } from "@/lib/utils/b2bSlipWhatsapp";
+import {
+  filterAndSortRecentBills,
+  getTodayIso,
+  type RecentBillsDateMode,
+  type RecentBillsPaymentFilter,
+  type RecentBillsSortBy,
+  type RecentBillsTypeFilter,
+} from "@/lib/utils/b2bRecentBillsFilter";
 import { applyChannelInventorySaleDeduction } from "@/lib/services/serverChannelInventory";
 import { readPrivateStoreKey } from "@/lib/auth/serverCostSheet";
 
@@ -44,7 +52,226 @@ export async function GET(req: Request) {
     }
 
     const businessId = caller.businessId;
+    const isPaginated = searchParams.get("paginated") === "true";
 
+    // Opt-in paginated + filtered mode for lazy-loaded Recent Bills
+    if (isPaginated) {
+      const rawLimit = Number(searchParams.get("limit") || 25);
+      const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, Math.floor(rawLimit))) : 25;
+      const rawOffset = Number(searchParams.get("offset") || 0);
+      const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.floor(rawOffset)) : 0;
+
+      const dateParam = (searchParams.get("date") || "").trim();
+      const dateFromParam = (searchParams.get("date_from") || "").trim();
+      const dateToParam = (searchParams.get("date_to") || "").trim();
+      const storeKey = (searchParams.get("store_key") || "").trim();
+      const storeLabelHint = (searchParams.get("store_label") || "").trim();
+      const productKey = (searchParams.get("product_key") || "").trim();
+      const productLabelHint = (searchParams.get("product_label") || "").trim();
+      const search = (searchParams.get("search") || "").trim();
+      const statusParam = (searchParams.get("status") || "all").trim() as RecentBillsPaymentFilter;
+      const typeParam = (searchParams.get("type") || "all").trim() as RecentBillsTypeFilter;
+      const sortParam = (searchParams.get("sort") || "newest").trim() as RecentBillsSortBy;
+
+      const validDate = /^\d{4}-\d{2}-\d{2}$/;
+      const hasSingleDate = validDate.test(dateParam);
+      const hasFrom = validDate.test(dateFromParam);
+      const hasTo = validDate.test(dateToParam);
+
+      const dateMode: RecentBillsDateMode = hasSingleDate
+        ? "day"
+        : hasFrom || hasTo
+          ? "custom"
+          : "all";
+
+      const effectiveFrom = hasSingleDate ? dateParam : hasFrom ? dateFromParam : "";
+      const effectiveTo = hasSingleDate ? dateParam : hasTo ? dateToParam : "";
+
+      const needsInMemoryFilter = Boolean(
+        storeKey ||
+          productKey ||
+          search ||
+          (statusParam && statusParam !== "all") ||
+          (typeParam && typeParam !== "all") ||
+          sortParam === "amount_desc" ||
+          sortParam === "amount_asc"
+      );
+
+      // Fast path: pure DB pagination when no in-memory filters/amount sorts are active
+      if (!needsInMemoryFilter) {
+        let query = supa
+          .from("b2b_dispatches")
+          .select("*", { count: "exact" })
+          .eq("business_id", businessId)
+          .or("channel.is.null,channel.eq.b2b");
+
+        if (hasSingleDate) {
+          query = query.eq("date", dateParam);
+        } else {
+          if (hasFrom) query = query.gte("date", dateFromParam);
+          if (hasTo) query = query.lte("date", dateToParam);
+        }
+
+        const ascending = sortParam === "oldest";
+        query = query
+          .order("date", { ascending })
+          .order("created_at", { ascending })
+          .range(offset, offset + limit - 1);
+
+        const { data: pageData, error: pageError, count } = await query;
+
+        if (!pageError) {
+          const totalCount = typeof count === "number" ? count : (pageData?.length || 0);
+          const normalized = (pageData || []).map(normalizeDispatch);
+
+          // Lightweight summary query for single-day/bounded ranges when totalCount > page length
+          let summary = {
+            totalBilled: 0,
+            unpaidDues: 0,
+            deliveredQty: 0,
+            returnedQty: 0,
+            matchedProductDeliveredQty: 0,
+            matchedProductReturnedQty: 0,
+          };
+
+          if (totalCount > 0 && (totalCount <= normalized.length || hasSingleDate)) {
+            const aggSource =
+              totalCount <= normalized.length
+                ? normalized
+                : (
+                    await supa
+                      .from("b2b_dispatches")
+                      .select("total_amount,paid_amount,balance_due,status,items,slip_number")
+                      .eq("business_id", businessId)
+                      .or("channel.is.null,channel.eq.b2b")
+                      .eq("date", dateParam)
+                  ).data || normalized;
+
+            const agg = filterAndSortRecentBills(
+              aggSource.map(normalizeDispatch),
+              {
+                search: "",
+                dateMode: "all",
+                selectedDate: getTodayIso(),
+                customFrom: "",
+                customTo: "",
+                storeKey: "",
+                productKey: "",
+                payment: "all",
+                type: "all",
+                sortBy: sortParam,
+              }
+            );
+            summary = agg.summary;
+          } else {
+            for (const inv of normalized) {
+              const s = summarizeB2BSlip(inv);
+              summary.totalBilled += Number(inv.totalAmount || 0);
+              if (inv.status !== "paid" && Number(inv.balanceDue || 0) > 0) {
+                summary.unpaidDues += Number(inv.balanceDue || 0);
+              }
+              summary.deliveredQty += s.deliveredQty;
+              summary.returnedQty += s.returnedQty;
+            }
+            summary.totalBilled = Math.round(summary.totalBilled * 100) / 100;
+            summary.unpaidDues = Math.round(summary.unpaidDues * 100) / 100;
+          }
+
+          const hasMore = offset + normalized.length < totalCount;
+          return NextResponse.json({
+            ok: true,
+            dispatches: normalized,
+            totalCount,
+            hasMore,
+            nextOffset: hasMore ? offset + normalized.length : null,
+            summary,
+            source: "table",
+          });
+        }
+      }
+
+      // Indexed date-scoped query followed by shared pure filter engine
+      let scopedQuery = supa
+        .from("b2b_dispatches")
+        .select("*")
+        .eq("business_id", businessId)
+        .or("channel.is.null,channel.eq.b2b");
+
+      if (hasSingleDate) {
+        scopedQuery = scopedQuery.eq("date", dateParam);
+      } else {
+        if (hasFrom) scopedQuery = scopedQuery.gte("date", dateFromParam);
+        if (hasTo) scopedQuery = scopedQuery.lte("date", dateToParam);
+      }
+
+      const { data: scopedRows, error: scopedError } = await scopedQuery
+        .order("date", { ascending: false })
+        .order("created_at", { ascending: false });
+
+      let source: "table" | "modules_fallback" = "table";
+      let baseRows: any[] = [];
+
+      if (!scopedError && Array.isArray(scopedRows)) {
+        baseRows = scopedRows.map(normalizeDispatch);
+      } else {
+        source = "modules_fallback";
+        const { data: biz } = await supa
+          .from("businesses")
+          .select("enabled_modules")
+          .eq("id", businessId)
+          .maybeSingle();
+
+        const privateData = await readPrivateStoreKey<any>(
+          supa,
+          businessId,
+          "_b2b_data",
+          biz?.enabled_modules?._b2b_data
+        );
+        const rawList = Array.isArray(privateData?.invoices) ? privateData.invoices : [];
+        baseRows = rawList.map(normalizeDispatch);
+      }
+
+      const filtered = filterAndSortRecentBills(
+        baseRows,
+        {
+          search,
+          dateMode,
+          selectedDate: hasSingleDate ? dateParam : getTodayIso(),
+          customFrom: effectiveFrom,
+          customTo: effectiveTo,
+          storeKey,
+          productKey,
+          payment: ["all", "due", "partial", "paid", "credit"].includes(statusParam)
+            ? statusParam
+            : "all",
+          type: ["all", "delivery", "mixed", "return"].includes(typeParam) ? typeParam : "all",
+          sortBy: ["newest", "oldest", "amount_desc", "amount_asc"].includes(sortParam)
+            ? sortParam
+            : "newest",
+        },
+        {
+          todayIso: getTodayIso(),
+          storeLabelHint: storeLabelHint || undefined,
+          productLabelHint: productLabelHint || undefined,
+        }
+      );
+
+      const totalCount = filtered.bills.length;
+      const pageBills = filtered.bills.slice(offset, offset + limit);
+      const hasMore = offset + pageBills.length < totalCount;
+
+      return NextResponse.json({
+        ok: true,
+        dispatches: pageBills,
+        totalCount,
+        hasMore,
+        nextOffset: hasMore ? offset + pageBills.length : null,
+        summary: filtered.summary,
+        source,
+      });
+    }
+
+    // Legacy non-paginated path (unchanged for backward compatibility)
     // 1. Try relational table
     const { data: tableData, error: tableError } = await supa
       .from("b2b_dispatches")

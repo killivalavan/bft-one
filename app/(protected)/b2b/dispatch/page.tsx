@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useTenant } from "@/lib/context/TenantContext";
 import { useIsStoreAdmin } from "@/lib/hooks/useIsStoreAdmin";
@@ -59,6 +60,21 @@ import {
   type DispatchSettlementMode,
   type DispatchPaymentMethod,
 } from "@/components/baker/LiveDispatchSlipRail";
+import { getBillIsoDate, getTodayIso } from "@/lib/utils/b2bRecentBillsFilter";
+
+const RecentBillsPanel = dynamic(() => import("@/components/baker/RecentBillsPanel"), {
+  ssr: false,
+  loading: () => (
+    <div className="space-y-3 animate-pulse">
+      <div className="h-24 bg-white rounded-2xl border border-[#E2E8F0] p-4" />
+      <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 space-y-3">
+        <div className="h-12 rounded-xl bg-slate-100" />
+        <div className="h-12 rounded-xl bg-slate-100" />
+        <div className="h-12 rounded-xl bg-slate-100" />
+      </div>
+    </div>
+  ),
+});
 
 interface BakerStore {
   id: string;
@@ -190,9 +206,13 @@ export default function BakerDispatchPage() {
   });
   const [lastExpressSlip, setLastExpressSlip] = useState<any | null>(null);
 
-  // Invoices / Saved Delivery Slips
+  // Invoices / Recent Bills
   const [savedInvoices, setSavedInvoices] = useState<any[]>([]);
-  const [historySearch, setHistorySearch] = useState("");
+  const [recentBillsChipMeta, setRecentBillsChipMeta] = useState<{
+    count: number;
+    label: string;
+    isFiltered: boolean;
+  } | null>(null);
   const [createdSlipModal, setCreatedSlipModal] = useState<any | null>(null);
   const [viewingSlipDetails, setViewingSlipDetails] = useState<any | null>(null);
   const [printPaperSize, setPrintPaperSize] = useState<PrintPaperSize>("A4");
@@ -1409,33 +1429,44 @@ export default function BakerDispatchPage() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [activeTab, createdSlipModal, viewingSlipDetails, isAddStoreOpen, selectedStore, hasAnyItems, isSaving]);
 
-  // Filtered History — always sorted newest-first by exact creation timestamp (then slip date)
-  const filteredHistory = useMemo(() => {
-    const getSortMs = (inv: any): number => {
-      const ts = inv?.createdAt || inv?.created_at || inv?.updated_at;
-      if (ts && typeof ts === "string" && !/^\d{4}-\d{2}-\d{2}$/.test(ts.trim())) {
-        const ms = new Date(ts).getTime();
-        if (Number.isFinite(ms)) return ms;
-      }
-      if (inv?.date) {
-        const ms = new Date(inv.date).getTime();
-        if (Number.isFinite(ms)) return ms;
-      }
-      return 0;
-    };
+  // Today's bill count powers the initial chip badge before Recent Bills is opened
+  const todayIso = useMemo(() => getTodayIso(), []);
+  const todayBillsCount = useMemo(() => {
+    let count = 0;
+    for (const inv of savedInvoices) {
+      if (getBillIsoDate(inv) === todayIso) count += 1;
+    }
+    return count;
+  }, [savedInvoices, todayIso]);
 
-    const q = historySearch.trim().toLowerCase();
-    const list = q
-      ? savedInvoices.filter(
-          (inv) =>
-            (inv.invoiceNumber && inv.invoiceNumber.toLowerCase().includes(q)) ||
-            (inv.invoiceNumber && formatDispatchNumber(inv.invoiceNumber).toLowerCase().includes(q)) ||
-            (inv.customerName && inv.customerName.toLowerCase().includes(q))
-        )
-      : savedInvoices;
+  const displayChipCount =
+    activeTab === "history" && recentBillsChipMeta ? recentBillsChipMeta.count : todayBillsCount;
+  const displayChipLabel =
+    activeTab === "history" && recentBillsChipMeta ? recentBillsChipMeta.label : "Today";
 
-    return [...list].sort((a, b) => getSortMs(b) - getSortMs(a));
-  }, [savedInvoices, historySearch]);
+  useEffect(() => {
+    if (activeTab !== "history" && recentBillsChipMeta !== null) {
+      setRecentBillsChipMeta(null);
+    }
+  }, [activeTab, recentBillsChipMeta]);
+
+  const handleRecentBillsCountChange = useCallback(
+    (meta: { count: number; label: string; isFiltered: boolean }) => {
+      setRecentBillsChipMeta((prev) =>
+        prev &&
+        prev.count === meta.count &&
+        prev.label === meta.label &&
+        prev.isFiltered === meta.isFiltered
+          ? prev
+          : meta
+      );
+    },
+    []
+  );
+
+  const handleCreateNewBill = useCallback(() => {
+    setActiveTab("entry");
+  }, []);
 
   return (
     <div
@@ -1461,7 +1492,7 @@ export default function BakerDispatchPage() {
                 Quick Dispatch
               </h1>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 whitespace-nowrap bg-slate-50 text-slate-600 border-slate-200 tabular-nums">
-                {savedInvoices.length} Recorded
+                {displayChipCount} {displayChipLabel}
               </span>
             </div>
           </div>
@@ -1474,10 +1505,10 @@ export default function BakerDispatchPage() {
                 setActiveTab("entry");
               }}
               className={cn(
-                "px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap min-w-0 leading-tight",
+                "px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold border transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap min-w-0 leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40",
                 activeTab === "entry"
-                  ? "bg-white text-[#0F172A] shadow-xs font-extrabold border border-slate-200/60"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "bg-white text-[#0F172A] shadow-xs font-extrabold border-slate-200/60"
+                  : "border-transparent text-slate-600 hover:text-slate-900"
               )}
             >
               <Send size={12} className={cn("shrink-0", activeTab === "entry" ? "text-[#2563EB]" : "text-slate-400")} aria-hidden="true" />
@@ -1489,15 +1520,15 @@ export default function BakerDispatchPage() {
               type="button"
               onClick={() => setActiveTab("history")}
               className={cn(
-                "px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap min-w-0 leading-tight",
+                "px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold border transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap min-w-0 leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40",
                 activeTab === "history"
-                  ? "bg-white text-[#0F172A] shadow-xs font-extrabold border border-slate-200/60"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "bg-white text-[#0F172A] shadow-xs font-extrabold border-slate-200/60"
+                  : "border-transparent text-slate-600 hover:text-slate-900"
               )}
             >
               <History size={12} className={cn("shrink-0", activeTab === "history" ? "text-[#2563EB]" : "text-slate-400")} aria-hidden="true" />
-              <span className="sm:hidden">Saved ({savedInvoices.length})</span>
-              <span className="hidden sm:inline">Saved Dispatches ({savedInvoices.length})</span>
+              <span className="sm:hidden">Bills ({displayChipCount})</span>
+              <span className="hidden sm:inline">Recent Bills ({displayChipCount})</span>
             </button>
           </div>
         </div>
@@ -2583,390 +2614,20 @@ export default function BakerDispatchPage() {
           </div>
         ) : (
           /* ======================================================== */
-          /* TAB 2: SAVED DELIVERY SLIPS HISTORY (WHERE USER CAN SEE) */
+          /* TAB 2: RECENT BILLS (LAZY-LOADED, DAY-FIRST & FILTERED)  */
           /* ======================================================== */
-          <div className="space-y-4 animate-in fade-in">
-            {/* History Search & Stats Bar */}
-            <div className="bg-white p-4 rounded-2xl border border-[#E2E8F0] shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="relative flex-1 max-w-md">
-                <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Search by Dispatch Number or Client Name..."
-                  value={historySearch}
-                  onChange={(e) => setHistorySearch(e.target.value)}
-                  className="w-full pl-9 pr-3.5 py-2 rounded-xl text-xs bg-slate-50 border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
-                />
-              </div>
-
-              <div className="flex items-center gap-2 text-xs text-[#64748B]">
-                <span>Showing <strong>{filteredHistory.length}</strong> saved dispatches</span>
-              </div>
-            </div>
-
-            {/* MOBILE & TABLET VIEW: Vertical Card Feed */}
-            <div className="lg:hidden space-y-3">
-              {filteredHistory.map((slip) => {
-                const summary = summarizeB2BSlip(slip);
-                const formattedCustomer = formatCafeName(slip.customerName);
-                const isRet = summary.isPureReturn || (slip.totalAmount || 0) < 0;
-                const isMixed = summary.isMixed;
-
-                return (
-                  <div
-                    key={slip.id}
-                    className="bg-white p-4 rounded-2xl border border-[#E2E8F0] shadow-2xs space-y-3 transition-all"
-                  >
-                    {/* Header: Store Icon, Store Name, Slip #, Date, and Actions */}
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className={cn(
-                          "w-9 h-9 rounded-xl border flex items-center justify-center shrink-0",
-                          isRet
-                            ? "bg-amber-50 border-amber-200/80 text-amber-700"
-                            : "bg-blue-50 border-blue-200/80 text-blue-700"
-                        )}>
-                          {isRet ? <RotateCcw size={16} /> : <Store size={16} />}
-                        </div>
-                        <div className="min-w-0">
-                          <h4 className="font-extrabold text-sm text-[#0F172A] leading-snug truncate" title={formattedCustomer}>
-                            {formattedCustomer}
-                          </h4>
-                          <div className="flex items-center gap-2 mt-0.5 text-[11px] flex-wrap">
-                            <span className={cn("font-mono font-bold", isRet ? "text-amber-700" : "text-blue-600")}>
-                              {formatDispatchNumber(slip.invoiceNumber)}
-                            </span>
-                            {isMixed ? (
-                              <span className="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
-                                ↺ Incl. Return
-                              </span>
-                            ) : isRet ? (
-                              <span className="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
-                                Return
-                              </span>
-                            ) : null}
-                            <span className="text-slate-300">•</span>
-                            <span className="text-[#64748B] font-medium">
-                              {formatSlipDisplayDate(slip.date) || slip.date}
-                              {formatSlipTime(slip) ? (
-                                <span className="text-slate-400 font-semibold ml-1">· {formatSlipTime(slip)}</span>
-                              ) : null}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Top Action Icons */}
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handlePrintSlip(slip)}
-                          className="p-1.5 rounded-lg border border-slate-200/60 text-slate-600 hover:text-[#0F172A] hover:bg-slate-100 transition cursor-pointer"
-                          title="Print Dispatch"
-                        >
-                          <Printer size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadPdf(slip)}
-                          className={cn(
-                            "p-1.5 rounded-lg border border-slate-200/60 transition cursor-pointer",
-                            isRet ? "text-amber-700 hover:bg-amber-50" : "text-slate-600 hover:text-blue-600 hover:bg-blue-50"
-                          )}
-                          title="Download Dispatch PDF"
-                        >
-                          <Download size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSendWhatsApp(slip)}
-                          className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 border border-emerald-200/60 transition cursor-pointer"
-                          title="Share on WhatsApp"
-                        >
-                          <Send size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setViewingSlipDetails(slip)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-slate-200/60 transition cursor-pointer"
-                          title="View Details"
-                        >
-                          <Eye size={14} />
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Delivered / Returned Items Summary Bar */}
-                    <div className="text-xs bg-slate-50/80 p-2 rounded-xl border border-slate-100 text-[#0F172A] flex items-center justify-between gap-2">
-                      <span className="font-medium text-slate-600 text-[11px] truncate">
-                        {summary.allItems.slice(0, 3).map((it) => `${it.isReturn ? "↺ " : ""}${it.qty}x ${capitalizeWords(it.name)}`).join(", ")}
-                        {summary.allItems.length > 3 ? ` +${summary.allItems.length - 3} more` : ""}
-                      </span>
-                      <div className="flex items-center gap-1 shrink-0">
-                        {summary.deliveredQty > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-md font-extrabold text-[10px] border bg-blue-50 text-blue-700 border-blue-200/60">
-                            {summary.deliveredQty} pcs
-                          </span>
-                        )}
-                        {summary.returnedQty > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-md font-extrabold text-[10px] border bg-amber-50 text-amber-800 border-amber-200/60">
-                            ↺ {summary.returnedQty} ret
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* 3-Stat Financial Grid */}
-                    <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200/60 text-center">
-                      <div className="min-w-0">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block truncate">
-                          {isRet ? "Net Credit" : isMixed ? "Net Bill" : "Total Bill"}
-                        </span>
-                        <span className={cn(
-                          "text-xs font-black mt-0.5 block truncate tabular-nums",
-                          isRet ? "text-amber-700" : "text-[#0F172A]"
-                        )}>
-                          {(slip.totalAmount || 0) < 0 ? `-₹${Math.abs(slip.totalAmount || 0).toLocaleString("en-IN")}` : `₹${(slip.totalAmount || 0).toLocaleString("en-IN")}`}
-                        </span>
-                      </div>
-                      <div className="min-w-0 border-l border-slate-200">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block truncate">
-                          {isMixed ? "Returns" : "Total Qty"}
-                        </span>
-                        <span className={cn(
-                          "text-xs font-semibold mt-0.5 block truncate",
-                          isMixed ? "text-amber-700 font-bold" : "text-slate-700"
-                        )}>
-                          {isMixed
-                            ? `-₹${summary.returnDeduction.toLocaleString("en-IN")}`
-                            : summary.deliveredQty > 0
-                              ? `${summary.deliveredQty} units`
-                              : `${summary.returnedQty} returned`}
-                        </span>
-                      </div>
-                      <div className="min-w-0 border-l border-slate-200">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block truncate">Payment</span>
-                        <span
-                          className={cn(
-                            "text-xs font-black mt-0.5 block truncate",
-                            isRet ? "text-amber-700" : slip.status === "paid" ? "text-emerald-700" : "text-rose-600"
-                          )}
-                        >
-                          {isRet ? "Credited" : slip.status === "paid" ? "Settled" : "Due"}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Status Bar */}
-                    <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-100">
-                      <span className="text-[11px] text-slate-400 font-medium">Dispatch Status</span>
-                      {isRet ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200">
-                          🔄 Deducted from Balance
-                        </span>
-                      ) : slip.status === "paid" ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          ✓ {summary.isZeroReplacement ? "Replacement Settled" : "Settled (Paid)"}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">
-                          Pending Dues
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-
-              {filteredHistory.length === 0 && (
-                <div className="bg-white p-8 rounded-2xl border border-[#E2E8F0] text-center text-[#64748B]">
-                  <p className="font-bold text-sm">No dispatches found.</p>
-                  <p className="text-xs text-slate-400 mt-1">Try another search or record a new dispatch or return note.</p>
-                </div>
-              )}
-            </div>
-
-            {/* DESKTOP VIEW: Responsive Slips Table (No Horizontal Scroll) */}
-            <div className="hidden lg:block bg-white rounded-2xl border border-[#E2E8F0] shadow-xs overflow-hidden">
-              {filteredHistory.length > 0 ? (
-                <div className="w-full">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[10.5px] xl:text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider">
-                        <th className="py-3 px-2 xl:px-3.5 2xl:px-4">Dispatch #</th>
-                        <th className="py-3 px-2 xl:px-3.5 2xl:px-4">Date &amp; Time</th>
-                        <th className="py-3 px-2 xl:px-3.5 2xl:px-4">Store / Client</th>
-                        <th className="py-3 px-2 xl:px-3.5 2xl:px-4">Items Summary</th>
-                        <th className="py-3 px-2 xl:px-3.5 2xl:px-4">Total Amount</th>
-                        <th className="py-3 px-2 xl:px-3.5 2xl:px-4">Status</th>
-                        <th className="py-3 px-2 xl:px-3.5 2xl:px-4 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#F1F5F9] text-[11.5px] xl:text-xs font-semibold text-[#0F172A]">
-                      {filteredHistory.map((slip) => {
-                        const summary = summarizeB2BSlip(slip);
-                        const isRet = summary.isPureReturn || (slip.totalAmount || 0) < 0;
-                        const isMixed = summary.isMixed;
-                        const formattedCustomer = formatCafeName(slip.customerName);
-                        const fullItemsText = summary.allItems
-                          .map((it) => `${it.isReturn ? "↺ " : ""}${it.qty}x ${capitalizeWords(it.name)}`)
-                          .join(", ");
-                        const previewItemsText = `${summary.allItems
-                          .slice(0, 2)
-                          .map((it) => `${it.isReturn ? "↺ " : ""}${it.qty}x ${capitalizeWords(it.name)}`)
-                          .join(", ")}${summary.allItems.length > 2 ? "..." : ""}`;
-
-                        return (
-                          <tr key={slip.id} className="hover:bg-slate-50/80 transition-colors">
-                            <td className="py-3 px-2 xl:px-3.5 2xl:px-4 align-middle">
-                              <div className="flex flex-col items-start gap-1 font-mono font-bold">
-                                <span className={cn("whitespace-nowrap", isRet ? "text-amber-700" : "text-blue-600")}>
-                                  {formatDispatchNumber(slip.invoiceNumber)}
-                                </span>
-                                {isMixed ? (
-                                  <span className="px-1.5 py-0.5 rounded text-[8.5px] leading-none font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">
-                                    ↺ Incl. Return
-                                  </span>
-                                ) : isRet ? (
-                                  <span className="px-1.5 py-0.5 rounded text-[8.5px] leading-none font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">
-                                    Return
-                                  </span>
-                                ) : null}
-                              </div>
-                            </td>
-                            <td className="py-3 px-2 xl:px-3.5 2xl:px-4 text-slate-600 align-middle">
-                              <div className="flex flex-col leading-tight">
-                                <span className="font-semibold text-slate-700 whitespace-nowrap">
-                                  {formatSlipDisplayDate(slip.date) || slip.date}
-                                </span>
-                                {formatSlipTime(slip) && (
-                                  <span className="text-[10.5px] font-medium text-slate-400 mt-0.5 tabular-nums whitespace-nowrap">
-                                    {formatSlipTime(slip)}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                            <td className="py-3 px-2 xl:px-3.5 2xl:px-4 align-middle">
-                              <div className="flex items-start gap-1.5 font-extrabold text-xs xl:text-sm text-[#0F172A] tracking-tight font-sans min-w-0">
-                                {isRet ? (
-                                  <RotateCcw size={13} className="text-amber-600 shrink-0 mt-0.5" />
-                                ) : (
-                                  <Store size={13} className="text-blue-500 shrink-0 mt-0.5" />
-                                )}
-                                <span className="break-words whitespace-normal leading-snug">{formattedCustomer}</span>
-                              </div>
-                            </td>
-                            <td className="py-3 px-2 xl:px-3.5 2xl:px-4 text-slate-600 align-middle">
-                              <div className="flex flex-col gap-0.5 min-w-0">
-                                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                                  {summary.deliveredQty > 0 && (
-                                    <span className="font-bold text-[#0F172A] whitespace-nowrap">
-                                      {summary.deliveredQty} pcs
-                                    </span>
-                                  )}
-                                  {summary.returnedQty > 0 && (
-                                    <span className="font-bold text-amber-700 whitespace-nowrap">
-                                      {summary.deliveredQty > 0 ? "· " : ""}↺ {summary.returnedQty} ret
-                                    </span>
-                                  )}
-                                </div>
-                                <span className="text-slate-400 text-[11px] break-words whitespace-normal leading-snug">
-                                  {previewItemsText}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="py-3 px-2 xl:px-3.5 2xl:px-4 align-middle">
-                              <div className="flex flex-col leading-tight">
-                                <span className={cn(
-                                  "text-xs xl:text-sm font-black whitespace-nowrap tabular-nums",
-                                  isRet ? "text-amber-700" : "text-[#0F172A]"
-                                )}>
-                                  {(slip.totalAmount || 0) < 0 ? `-₹${Math.abs(slip.totalAmount || 0).toLocaleString("en-IN")}` : `₹${(slip.totalAmount || 0).toLocaleString("en-IN")}`}
-                                </span>
-                                {isMixed && (
-                                  <span className="text-[10px] font-bold text-amber-700 mt-0.5 leading-snug">
-                                    Gross ₹{summary.grossDelivered.toLocaleString("en-IN")} · Ret -₹{summary.returnDeduction.toLocaleString("en-IN")}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                            <td className="py-3 px-2 xl:px-3.5 2xl:px-4 align-middle">
-                              {isRet ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
-                                  🔄 Credit Deducted
-                                </span>
-                              ) : slip.status === "paid" ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
-                                  ✓ {summary.isZeroReplacement ? "Replacement" : "Settled"}
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
-                                  Pending Dues
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-3 px-2 xl:px-3.5 2xl:px-4 text-right align-middle whitespace-nowrap">
-                              <div className="inline-flex items-center gap-0.5 xl:gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => handlePrintSlip(slip)}
-                                  className="p-1 xl:p-1.5 rounded-lg text-slate-600 hover:text-[#0F172A] hover:bg-slate-100 transition cursor-pointer"
-                                  title="Print Dispatch"
-                                >
-                                  <Printer size={14} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDownloadPdf(slip)}
-                                  className="p-1 xl:p-1.5 rounded-lg text-slate-600 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
-                                  title="Download / Print Dispatch PDF"
-                                >
-                                  <Download size={14} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleSendWhatsApp(slip)}
-                                  className="p-1 xl:p-1.5 rounded-lg text-[#16A34A] hover:bg-[#16A34A]/10 transition cursor-pointer"
-                                  title="Resend on WhatsApp"
-                                >
-                                  <Send size={14} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setViewingSlipDetails(slip)}
-                                  className="p-1 xl:p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer"
-                                  title="View Dispatch Details"
-                                >
-                                  <Eye size={14} />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <div className="py-12 text-center space-y-2">
-                  <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-                    <FileText size={24} />
-                  </div>
-                  <h3 className="font-extrabold text-sm text-[#0F172A]">No Dispatches Found</h3>
-                  <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                    Any dispatch created from the Quick Dispatch tab will be saved and visible here.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("entry")}
-                    className="mt-2 px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 text-white"
-                  >
-                    Create First Dispatch
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
+          <RecentBillsPanel
+            bizId={bizId}
+            stores={stores}
+            products={products}
+            fallbackBills={savedInvoices}
+            onPrintBill={handlePrintSlip}
+            onDownloadPdf={handleDownloadPdf}
+            onSendWhatsApp={handleSendWhatsApp}
+            onViewDetails={setViewingSlipDetails}
+            onCreateNewBill={handleCreateNewBill}
+            onCountChange={handleRecentBillsCountChange}
+          />
         )}
       </div>
 
@@ -3222,7 +2883,7 @@ export default function BakerDispatchPage() {
                     className="w-full py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition cursor-pointer flex items-center justify-center gap-1.5"
                   >
                     <History size={13.5} />
-                    <span>View All Saved Dispatches</span>
+                    <span>View Recent Bills</span>
                   </button>
                 </div>
 

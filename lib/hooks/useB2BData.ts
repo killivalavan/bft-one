@@ -1,9 +1,21 @@
 "use client";
 
 import { useEffect } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  useQuery,
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+  keepPreviousData,
+} from "@tanstack/react-query";
 import { getAuthHeaders } from "@/lib/auth/clientAuth";
 import { B2B_CUSTOMERS_UPDATED_EVENT } from "@/lib/services/b2bClients";
+import {
+  filterAndSortRecentBills,
+  resolveDateWindow,
+  type RecentBillsFilters,
+  type RecentBillsSummary,
+} from "@/lib/utils/b2bRecentBillsFilter";
 
 export interface B2BWorkspaceData {
   invoices: any[];
@@ -92,6 +104,127 @@ export function useB2BDispatches(bizId: string | undefined) {
   });
 }
 
+export interface RecentBillsPageResponse {
+  dispatches: any[];
+  totalCount: number;
+  hasMore: boolean;
+  nextOffset: number | null;
+  summary: RecentBillsSummary;
+  source?: string;
+}
+
+const RECENT_BILLS_PAGE_SIZE = 25;
+
+export function useInfiniteRecentBills(
+  bizId: string | undefined,
+  filters: RecentBillsFilters,
+  options?: {
+    enabled?: boolean;
+    fallbackBills?: any[];
+    storeLabelHint?: string;
+    productLabelHint?: string;
+  }
+) {
+  const isValidBizId = Boolean(bizId && bizId !== "default" && bizId.trim() !== "");
+  const enabled = Boolean(options?.enabled ?? true);
+  const dateWindow = resolveDateWindow(filters);
+
+  const queryParamsObj = {
+    dateMode: filters.dateMode,
+    dateFrom: dateWindow.dateFrom || "",
+    dateTo: dateWindow.dateTo || "",
+    storeKey: filters.storeKey,
+    productKey: filters.productKey,
+    payment: filters.payment,
+    type: filters.type,
+    search: filters.search.trim(),
+    sortBy: filters.sortBy,
+  };
+
+  return useInfiniteQuery<RecentBillsPageResponse>({
+    queryKey: ["b2b", bizId, "recent-bills", queryParamsObj],
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) => {
+      const offset = typeof pageParam === "number" ? pageParam : 0;
+
+      const buildLocalFallback = (): RecentBillsPageResponse => {
+        const local = filterAndSortRecentBills(options?.fallbackBills || [], filters, {
+          storeLabelHint: options?.storeLabelHint,
+          productLabelHint: options?.productLabelHint,
+        });
+        const slice = local.bills.slice(offset, offset + RECENT_BILLS_PAGE_SIZE);
+        const hasMore = offset + slice.length < local.bills.length;
+        return {
+          dispatches: slice,
+          totalCount: local.bills.length,
+          hasMore,
+          nextOffset: hasMore ? offset + slice.length : null,
+          summary: local.summary,
+          source: "local_fallback",
+        };
+      };
+
+      if (!isValidBizId) {
+        return buildLocalFallback();
+      }
+
+      try {
+        const params = new URLSearchParams();
+        params.set("business_id", bizId!);
+        params.set("paginated", "true");
+        params.set("limit", String(RECENT_BILLS_PAGE_SIZE));
+        params.set("offset", String(offset));
+
+        if (filters.dateMode === "day" && dateWindow.dateFrom) {
+          params.set("date", dateWindow.dateFrom);
+        } else {
+          if (dateWindow.dateFrom) params.set("date_from", dateWindow.dateFrom);
+          if (dateWindow.dateTo) params.set("date_to", dateWindow.dateTo);
+        }
+
+        if (filters.storeKey) params.set("store_key", filters.storeKey);
+        if (options?.storeLabelHint) params.set("store_label", options.storeLabelHint);
+        if (filters.productKey) params.set("product_key", filters.productKey);
+        if (options?.productLabelHint) params.set("product_label", options.productLabelHint);
+        if (filters.search.trim()) params.set("search", filters.search.trim());
+        if (filters.payment !== "all") params.set("status", filters.payment);
+        if (filters.type !== "all") params.set("type", filters.type);
+        if (filters.sortBy !== "newest") params.set("sort", filters.sortBy);
+
+        const headers = await getAuthHeaders();
+        const res = await fetch(`/api/b2b/dispatches?${params.toString()}`, { headers });
+        if (!res.ok) {
+          throw new Error(`Failed to fetch recent bills: ${res.statusText}`);
+        }
+        const data = await res.json();
+        return {
+          dispatches: data.dispatches || [],
+          totalCount: typeof data.totalCount === "number" ? data.totalCount : (data.dispatches?.length || 0),
+          hasMore: Boolean(data.hasMore),
+          nextOffset: typeof data.nextOffset === "number" ? data.nextOffset : null,
+          summary: data.summary || {
+            totalBilled: 0,
+            unpaidDues: 0,
+            deliveredQty: 0,
+            returnedQty: 0,
+            matchedProductDeliveredQty: 0,
+            matchedProductReturnedQty: 0,
+          },
+          source: data.source,
+        };
+      } catch {
+        return buildLocalFallback();
+      }
+    },
+    getNextPageParam: (lastPage) => (lastPage.hasMore && lastPage.nextOffset !== null ? lastPage.nextOffset : undefined),
+    placeholderData: keepPreviousData,
+    enabled,
+    staleTime: 2 * 60 * 1000,
+    gcTime: 15 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+}
+
 export function useCreateDispatchMutation(bizId: string | undefined) {
   const queryClient = useQueryClient();
   const isValidBizId = Boolean(bizId && bizId !== "default" && bizId.trim() !== "");
@@ -134,6 +267,7 @@ export function useCreateDispatchMutation(bizId: string | undefined) {
     onSuccess: () => {
       if (bizId) {
         queryClient.invalidateQueries({ queryKey: ["b2b", bizId, "dispatches"] });
+        queryClient.invalidateQueries({ queryKey: ["b2b", bizId, "recent-bills"] });
         queryClient.invalidateQueries({ queryKey: ["b2b", bizId, "workspace"] });
         queryClient.invalidateQueries({ queryKey: ["invoices", bizId] });
         queryClient.invalidateQueries({ queryKey: ["channel-inventory", bizId, "b2b"] });
@@ -277,6 +411,7 @@ export function useRecordPaymentMutation(bizId: string | undefined) {
       if (bizId) {
         queryClient.invalidateQueries({ queryKey: ["b2b", bizId, "payments"] });
         queryClient.invalidateQueries({ queryKey: ["b2b", bizId, "dispatches"] });
+        queryClient.invalidateQueries({ queryKey: ["b2b", bizId, "recent-bills"] });
         queryClient.invalidateQueries({ queryKey: ["b2b", bizId, "workspace"] });
         queryClient.invalidateQueries({ queryKey: ["invoices", bizId] });
       }
