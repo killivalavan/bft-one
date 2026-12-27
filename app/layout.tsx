@@ -37,7 +37,6 @@ export const metadata: Metadata = {
     "Payroll",
     "CounterCub",
   ],
-  manifest: "/manifest.json",
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },

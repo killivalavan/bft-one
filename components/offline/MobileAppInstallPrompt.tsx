@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useRef } from "react";
+import { usePathname } from "next/navigation";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import {
   X,
@@ -27,7 +28,23 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { useToast } from "@/components/ui/Toast";
+import { useUser } from "@/lib/hooks/useUser";
 import { resolveCanonicalHostname } from "@/lib/tenant/hostnameResolver";
+
+const PUBLIC_AUTH_PATHS = [
+  "/login",
+  "/set-password",
+  "/reset-password",
+  "/super-admin-login",
+  "/super-admin/login",
+  "/tenant-not-found",
+  "/site",
+];
+
+function isPublicOrAuthPath(pathname: string | null): boolean {
+  if (!pathname) return false;
+  return PUBLIC_AUTH_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+}
 
 export const INSTALL_PROMPT_OPEN_EVENT = "bftone_open_install_prompt";
 const STORAGE_KEY = "bftone_pwa_install_prompt_v1";
@@ -129,7 +146,7 @@ function BrandAppIcon({ size = "md" }: { size?: "sm" | "md" | "lg" }) {
  * Modern iOS Safari visual reference mockup matching the real Safari dark UI:
  * Bottom bar (Share ↑) -> Share Sheet ("Add to Home Screen") -> Confirmation card ("Add")
  */
-function SafariInstallReference() {
+function SafariInstallReference({ hostLabel = "countercub.com" }: { hostLabel?: string }) {
   return (
     <div className="space-y-2.5">
       {/* Step 1: Real Safari Bottom Address Bar & Toolbar */}
@@ -144,7 +161,7 @@ function SafariInstallReference() {
         <div className="rounded-xl bg-[#1F1F23] text-slate-300 p-2.5 space-y-2 shadow-xs">
           <div className="h-7 rounded-lg bg-[#2B2B30] px-3 flex items-center justify-center gap-1.5 text-[10.5px] font-semibold text-slate-300 border border-white/5">
             <Lock size={10} className="text-slate-400 shrink-0" aria-hidden="true" />
-            <span>countercub.com</span>
+            <span className="truncate">{hostLabel}</span>
           </div>
 
           <div className="flex items-center justify-around pt-0.5 text-slate-400">
@@ -219,7 +236,7 @@ function SafariInstallReference() {
             <div className="min-w-0 flex-1">
               <p className="text-[11.5px] font-extrabold leading-tight text-white">CounterCub</p>
               <p className="text-[10px] text-slate-400 leading-tight mt-0.5 truncate">
-                https://countercub.com
+                https://{hostLabel}
               </p>
             </div>
           </div>
@@ -352,7 +369,7 @@ function ChromeInstallReference() {
  * Modern Desktop Chrome visual reference mockup matching the real Chrome desktop UI:
  * Address bar monitor-download icon -> "Install app" (Next) -> "Add desktop shortcut" (Install)
  */
-function DesktopChromeInstallReference() {
+function DesktopChromeInstallReference({ hostLabel = "countercub.com" }: { hostLabel?: string }) {
   return (
     <div className="space-y-2.5">
       {/* Step 1: Chrome Desktop Address Bar with Monitor-Download Icon + Star */}
@@ -368,7 +385,7 @@ function DesktopChromeInstallReference() {
           <div className="flex-1 min-w-0 h-8 rounded-full bg-[#2B2B30] px-3 flex items-center justify-between gap-2 border border-white/5">
             <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-300 truncate">
               <Lock size={10} className="text-slate-400 shrink-0" aria-hidden="true" />
-              <span className="truncate">countercub.com</span>
+              <span className="truncate">{hostLabel}</span>
             </span>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -411,7 +428,7 @@ function DesktopChromeInstallReference() {
                 CounterCub — Free POS &amp; B2B Billing
               </p>
               <p className="text-[9.5px] text-slate-400 leading-tight mt-0.5 truncate">
-                countercub.com
+                {hostLabel}
               </p>
             </div>
           </div>
@@ -479,8 +496,12 @@ function DesktopChromeInstallReference() {
 
 export function MobileAppInstallPrompt() {
   const { toast } = useToast();
+  const { user, loading: userLoading } = useUser();
+  const pathname = usePathname();
   const prefersReducedMotion = useReducedMotion();
   const [isOpen, setIsOpen] = useState(false);
+  const [hostLabel, setHostLabel] = useState("countercub.com");
+  const prevUrlRef = useRef<string | null>(null);
   const [isManualPreview, setIsManualPreview] = useState(false);
   const [activeTab, setActiveTab] = useState<BrowserGuideTab>("chrome");
   const [isIOSSafari, setIsIOSSafari] = useState(true);
@@ -488,13 +509,18 @@ export function MobileAppInstallPrompt() {
   const [canNativeInstall, setCanNativeInstall] = useState(false);
   const [isInstalling, setIsInstalling] = useState(false);
   const deferredPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
+  const modalBodyRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || userLoading) return;
 
-    // Never show on marketing website or if already installed in standalone mode
+    // Never show on marketing website, public auth pages (/login), or if already installed
     const hostKind = resolveCanonicalHostname(window.location.host)?.kind;
-    if (hostKind === "marketing" || isStandaloneMode()) return;
+    if (hostKind === "marketing" || isStandaloneMode() || !user || isPublicOrAuthPath(pathname)) {
+      return;
+    }
+
+    setHostLabel(window.location.host || "countercub.com");
 
     const env = detectMobileBrowser();
     setActiveTab(env.defaultTab);
@@ -556,18 +582,43 @@ export function MobileAppInstallPrompt() {
       window.removeEventListener(INSTALL_PROMPT_OPEN_EVENT, handleManualOpen);
       if (timer) window.clearTimeout(timer);
     };
-  }, [toast]);
+  }, [toast, user, userLoading, pathname]);
 
-  // Lock background page scroll while the install modal is open
+  // Temporarily set address bar to "/" while modal is open so iOS Safari "Add to Home Screen"
+  // and Chrome "Create shortcut" save the tenant root URL (https://<tenant>.countercub.com/)
   useEffect(() => {
-    if (!isOpen || typeof document === "undefined") return;
-    const prevBodyOverflow = document.body.style.overflow;
-    const prevHtmlOverflow = document.documentElement.style.overflow;
-    document.body.style.overflow = "hidden";
-    document.documentElement.style.overflow = "hidden";
+    if (!isOpen || typeof window === "undefined") return;
+    const currentUrl =
+      window.location.pathname + window.location.search + window.location.hash;
+    if (currentUrl !== "/") {
+      prevUrlRef.current = currentUrl;
+      window.history.replaceState(window.history.state, "", "/");
+    }
     return () => {
-      document.body.style.overflow = prevBodyOverflow;
-      document.documentElement.style.overflow = prevHtmlOverflow;
+      if (prevUrlRef.current) {
+        const restoreUrl = prevUrlRef.current;
+        prevUrlRef.current = null;
+        window.history.replaceState(window.history.state, "", restoreUrl);
+      }
+    };
+  }, [isOpen]);
+
+  // Lock background page scroll without setting overflow:hidden on html/body
+  // (which jumps the sticky desktop sidebar to the top of the document)
+  useEffect(() => {
+    if (!isOpen || typeof window === "undefined") return;
+    const preventBgScroll = (e: WheelEvent | TouchEvent) => {
+      const body = modalBodyRef.current;
+      if (body && body.contains(e.target as Node)) {
+        return;
+      }
+      e.preventDefault();
+    };
+    window.addEventListener("wheel", preventBgScroll, { passive: false });
+    window.addEventListener("touchmove", preventBgScroll, { passive: false });
+    return () => {
+      window.removeEventListener("wheel", preventBgScroll);
+      window.removeEventListener("touchmove", preventBgScroll);
     };
   }, [isOpen]);
 
@@ -666,7 +717,10 @@ export function MobileAppInstallPrompt() {
             </div>
 
             {/* Body */}
-            <div className="px-4 py-3 overflow-y-auto overscroll-contain space-y-3 flex-1">
+            <div
+              ref={modalBodyRef}
+              className="px-4 py-3 overflow-y-auto overscroll-contain space-y-3 flex-1"
+            >
               {/* 1-Tap Native Install CTA (Android Chrome when supported) */}
               {canNativeInstall && (
                 <button
@@ -683,7 +737,7 @@ export function MobileAppInstallPrompt() {
               {/* Non-Safari iOS Tip */}
               {isIOS && !isIOSSafari && activeTab === "safari" && (
                 <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[10.5px] font-semibold text-amber-900 leading-snug">
-                  Tip: Open <strong>countercub.com</strong> in <strong>Safari</strong> to add it to your iPhone Home Screen.
+                  Tip: Open <strong>{hostLabel}</strong> in <strong>Safari</strong> to add it to your iPhone Home Screen.
                 </div>
               )}
 
@@ -729,11 +783,11 @@ export function MobileAppInstallPrompt() {
 
               {/* Visual Browser Reference Guide */}
               {activeTab === "safari" ? (
-                <SafariInstallReference />
+                <SafariInstallReference hostLabel={hostLabel} />
               ) : activeTab === "chrome" ? (
                 <ChromeInstallReference />
               ) : (
-                <DesktopChromeInstallReference />
+                <DesktopChromeInstallReference hostLabel={hostLabel} />
               )}
             </div>
 
