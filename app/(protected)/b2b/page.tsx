@@ -22,8 +22,13 @@ import {
 import { useB2BWorkspace } from "@/lib/hooks/useB2BData";
 import { useChannelInventory } from "@/lib/hooks/useChannelInventory";
 import { ChannelStockAlertsCard } from "@/components/inventory/ChannelInventoryPanels";
-import { formatCafeName, capitalizeWords } from "@/lib/utils/bakerUtils";
-import { summarizeB2BSlip } from "@/lib/utils/b2bSlipWhatsapp";
+import {
+  formatCafeName,
+  capitalizeWords,
+  computeB2BLedgerTotals,
+  getB2BSlipRemainingDue,
+} from "@/lib/utils/bakerUtils";
+import { summarizeB2BSlip, formatDispatchNumber } from "@/lib/utils/b2bSlipWhatsapp";
 import { fetchB2BClients, B2B_CUSTOMERS_UPDATED_EVENT } from "@/lib/services/b2bClients";
 import StoreActivityMonitor, { MonitorStoreRecord } from "@/components/baker/StoreActivityMonitor";
 import DispatchClientIntelligence from "@/components/baker/DispatchClientIntelligence";
@@ -357,23 +362,13 @@ export default function HomeBakerDashboardPage() {
       ).length
     : 0;
 
-  // Collected vs Unpaid Receivables
-  const collectedPayments = currentInvoices
-    .filter((inv) => inv.status === "paid")
-    .reduce((acc, inv) => {
-      const val = Number(inv.totalAmount || 0);
-      return acc + (Number.isFinite(val) ? val : 0);
-    }, 0);
-
-  const pendingDues = Math.max(
-    0,
-    currentInvoices
-      .filter((inv) => inv.status === "unpaid")
-      .reduce((acc, inv) => {
-        const val = Number(inv.totalAmount || 0);
-        return acc + (Number.isFinite(val) ? val : 0);
-      }, 0)
+  // Collected vs Unpaid Receivables (accounts for partial payments and return credits)
+  const periodLedgerTotals = useMemo(
+    () => computeB2BLedgerTotals(currentInvoices),
+    [currentInvoices]
   );
+  const collectedPayments = periodLedgerTotals.collectedAmount;
+  const pendingDues = periodLedgerTotals.unpaidDues;
 
   const collectionRate = grossSales > 0 ? Math.round(((Number.isFinite(collectedPayments) ? collectedPayments : 0) / grossSales) * 100) : 0;
 
@@ -405,19 +400,16 @@ export default function HomeBakerDashboardPage() {
       const cName = formatCafeName(inv.customerName || "Direct Store");
       clientSet.add(cName);
       const invDate = inv.date || format(new Date(), "MMM dd");
-      const total = inv.totalAmount || 0;
-      const isUnpaid = inv.status === "unpaid";
+      const total = Number(inv.totalAmount ?? (inv as any).total_amount ?? 0);
+      const signedDue = getB2BSlipRemainingDue(inv);
 
       // Client aggregation
       if (!clientMap[cName]) {
         clientMap[cName] = { name: cName, billed: 0, paid: 0, unpaid: 0, units: 0, topProduct: "-", lastDate: invDate };
       }
       clientMap[cName].billed += total;
-      if (isUnpaid) {
-        clientMap[cName].unpaid += total;
-      } else {
-        clientMap[cName].paid += total;
-      }
+      clientMap[cName].unpaid += signedDue;
+      clientMap[cName].paid = Math.max(0, clientMap[cName].billed - Math.max(0, clientMap[cName].unpaid));
 
       // Timeline aggregation
       if (!dateMap[invDate]) {
@@ -521,7 +513,9 @@ export default function HomeBakerDashboardPage() {
       // Search query
       if (slipsSearchQuery.trim()) {
         const q = slipsSearchQuery.toLowerCase().trim();
-        const matchesNumber = (inv.invoiceNumber || "").toLowerCase().includes(q);
+        const matchesNumber =
+        (inv.invoiceNumber || "").toLowerCase().includes(q) ||
+        formatDispatchNumber(inv.invoiceNumber).toLowerCase().includes(q);
         const matchesName = (inv.customerName || "").toLowerCase().includes(q);
         return matchesNumber || matchesName;
       }
@@ -617,8 +611,8 @@ export default function HomeBakerDashboardPage() {
               className="w-full sm:w-auto h-9 justify-center px-3 sm:px-3.5 rounded-xl text-xs font-black bg-[#2563EB] hover:bg-blue-700 text-white transition-all shadow-xs inline-flex items-center gap-1.5 whitespace-nowrap active:scale-95 cursor-pointer ring-2 ring-blue-600/20"
             >
               <Plus size={15} className="shrink-0" aria-hidden="true" />
-              <span className="xs:hidden">New Slip</span>
-              <span className="hidden xs:inline">New Dispatch Slip</span>
+              <span className="xs:hidden">New Dispatch</span>
+              <span className="hidden xs:inline">New Dispatch</span>
             </Link>
           </div>
         </div>
@@ -642,13 +636,13 @@ export default function HomeBakerDashboardPage() {
         {!isAdmin && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-3.5 rounded-2xl bg-white border border-slate-200 shadow-2xs">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Today&apos;s Slips</p>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Today&apos;s Dispatches</p>
               <p className="text-xl font-black text-slate-900 mt-1 tabular-nums">
                 {invoices.filter((i) => i.date === format(new Date(), "yyyy-MM-dd")).length}
               </p>
             </div>
             <div className="p-3.5 rounded-2xl bg-white border border-slate-200 shadow-2xs">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Unpaid Slips</p>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Unpaid Dispatches</p>
               <p className="text-xl font-black text-amber-600 mt-1 tabular-nums">
                 {invoices.filter((i) => i.status === "unpaid").length}
               </p>
@@ -659,7 +653,7 @@ export default function HomeBakerDashboardPage() {
             >
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wider text-blue-700">Quick Action</p>
-                <p className="text-xs sm:text-sm font-extrabold text-blue-900 mt-0.5">New Dispatch Slip</p>
+                <p className="text-xs sm:text-sm font-extrabold text-blue-900 mt-0.5">New Dispatch</p>
               </div>
               <Send size={16} className="text-blue-600 shrink-0" />
             </Link>
@@ -689,7 +683,7 @@ export default function HomeBakerDashboardPage() {
                 </span>
               </div>
               <div className="flex lg:hidden items-center gap-1.5 text-[10.5px] sm:text-[11px] text-slate-500 font-semibold whitespace-nowrap shrink-0 tabular-nums">
-                <span>{currentInvoices.length} slip{currentInvoices.length === 1 ? "" : "s"}</span>
+                <span>{currentInvoices.length} dispatch{currentInvoices.length === 1 ? "" : "es"}</span>
                 <span className="text-slate-300">·</span>
                 <span>{totalDeliveredPieces} pcs</span>
               </div>
@@ -778,12 +772,12 @@ export default function HomeBakerDashboardPage() {
             </div>
             <div className="min-w-0 flex-1">
               <span className="text-[11px] xs:text-[11.5px] sm:text-xs font-black text-[#0F172A] block leading-tight truncate">
-                <span className="xs:hidden">New Slip</span>
+                <span className="xs:hidden">New Dispatch</span>
                 <span className="hidden xs:inline">Sales Entry</span>
               </span>
               <span className="text-[9.5px] sm:text-[11px] text-[#64748B] block mt-0.5 truncate">
                 <span className="xs:hidden">Dispatch</span>
-                <span className="hidden xs:inline">New Slip</span>
+                <span className="hidden xs:inline">New Dispatch</span>
               </span>
             </div>
           </Link>
@@ -890,7 +884,7 @@ export default function HomeBakerDashboardPage() {
               </h3>
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mt-1 sm:mt-1.5 gap-0.5 sm:gap-1 text-xs">
                 <span className="text-[#64748B] font-semibold text-[10.5px] sm:text-xs truncate">
-                  {currentInvoices.length} delivery slip{currentInvoices.length === 1 ? "" : "s"}
+                  {currentInvoices.length} dispatch{currentInvoices.length === 1 ? "" : "es"}
                 </span>
                 {salesDeltaPct !== null ? (
                   <span
@@ -1020,10 +1014,10 @@ export default function HomeBakerDashboardPage() {
               </h3>
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mt-1 sm:mt-1.5 gap-0.5 sm:gap-1 text-xs">
                 <span className="text-blue-600 font-semibold text-[10.5px] sm:text-xs truncate">
-                  Across all partner slips
+                  Across all partner dispatches
                 </span>
                 <span className="text-[9.5px] sm:text-[10px] text-slate-500 font-bold truncate">
-                  Avg {avgPiecesPerSlip} pcs/slip
+                  Avg {avgPiecesPerSlip} pcs/dispatch
                 </span>
               </div>
             </div>
@@ -1199,13 +1193,13 @@ export default function HomeBakerDashboardPage() {
               <div className="flex items-center gap-1.5 min-w-0">
                 <Clock size={16} className="text-blue-600 shrink-0" aria-hidden="true" />
                 <h3 className="font-extrabold text-xs sm:text-sm text-[#0F172A] tracking-tight whitespace-nowrap">
-                  <span className="sm:hidden">Recent Slips</span>
-                  <span className="hidden sm:inline">Recent Delivery Slips</span>
+                  <span className="sm:hidden">Recent Dispatches</span>
+                  <span className="hidden sm:inline">Recent Dispatches</span>
                 </h3>
               </div>
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 text-xs font-bold whitespace-nowrap ml-auto">
                 <Link href="/b2b/dispatch" className="text-blue-600 hover:underline">
-                  New Slip
+                  New Dispatch
                 </Link>
                 <span className="text-slate-300">·</span>
                 <Link href="/b2b/dispatch?tab=history" className="text-blue-600 hover:underline">
@@ -1262,8 +1256,8 @@ export default function HomeBakerDashboardPage() {
                   type="text"
                   value={slipsSearchQuery}
                   onChange={(e) => setSlipsSearchQuery(e.target.value)}
-                  placeholder="Slip # or store..."
-                  aria-label="Filter delivery slips by slip number or store name"
+                  placeholder="Dispatch # or store..."
+                  aria-label="Filter dispatches by dispatch number or store name"
                   className="w-full pl-7 pr-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 placeholder:text-slate-400"
                 />
               </div>
@@ -1285,7 +1279,7 @@ export default function HomeBakerDashboardPage() {
                     </div>
                     <div className="flex items-center justify-between gap-2 text-[10px]">
                       <div className="flex items-center gap-1.5 text-slate-500 font-medium truncate">
-                        <span className="font-mono font-bold text-blue-600">{inv.invoiceNumber}</span>
+                        <span className="font-mono font-bold text-blue-600">{formatDispatchNumber(inv.invoiceNumber)}</span>
                         <span className="text-slate-300">·</span>
                         <span>{inv.date}</span>
                         <span className="text-slate-300">·</span>
@@ -1308,7 +1302,7 @@ export default function HomeBakerDashboardPage() {
                   <div className="hidden sm:flex items-center justify-between text-xs gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-mono font-bold text-blue-600 whitespace-nowrap text-xs">{inv.invoiceNumber}</span>
+                        <span className="font-mono font-bold text-blue-600 whitespace-nowrap text-xs">{formatDispatchNumber(inv.invoiceNumber)}</span>
                         <span className="text-slate-400">·</span>
                         <span className="font-extrabold text-sm text-[#0F172A] tracking-tight font-sans truncate">
                           {formatCafeName(inv.customerName)}
@@ -1338,7 +1332,7 @@ export default function HomeBakerDashboardPage() {
               ))}
               {displayedInvoices.length === 0 && (
                 <div className="py-8 px-2 text-center text-slate-400 text-xs font-semibold">
-                  No delivery slips found matching your filters.
+                  No dispatches found matching your filters.
                 </div>
               )}
             </div>
@@ -1352,12 +1346,12 @@ export default function HomeBakerDashboardPage() {
                 >
                   {showAllInvoices ? (
                     <>
-                      <span>Show Recent 5 Slips</span>
+                      <span>Show Recent 5 Dispatches</span>
                       <ChevronUp size={13} aria-hidden="true" />
                     </>
                   ) : (
                     <>
-                      <span>+{filteredInvoicesList.length - 5} more slips · Expand All</span>
+                      <span>+{filteredInvoicesList.length - 5} more dispatches · Expand All</span>
                       <ChevronDown size={13} aria-hidden="true" />
                     </>
                   )}

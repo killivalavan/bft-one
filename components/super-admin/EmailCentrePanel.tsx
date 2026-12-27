@@ -608,18 +608,18 @@ export function EmailCentrePanel() {
               </select>
             </div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+          <div className="w-full">
+            <table className="w-full text-left text-[11px] sm:text-xs border-collapse">
               <thead className="bg-slate-50 border-b border-[#E2E8F0] text-[#64748B]">
                 <tr>
-                  <th className="p-3">Time</th>
-                  <th className="p-3">Store</th>
-                  <th className="p-3">Recipient</th>
-                  <th className="p-3">Category / Type</th>
-                  <th className="p-3">Subject</th>
-                  <th className="p-3">Status</th>
-                  <th className="p-3">Message ID</th>
-                  <th className="p-3 text-right">Actions</th>
+                  <th className="p-2.5 xl:p-3">Time</th>
+                  <th className="hidden md:table-cell p-2.5 xl:p-3">Store</th>
+                  <th className="p-2.5 xl:p-3">Recipient</th>
+                  <th className="hidden lg:table-cell p-2.5 xl:p-3">Category / Type</th>
+                  <th className="hidden sm:table-cell p-2.5 xl:p-3">Subject</th>
+                  <th className="p-2.5 xl:p-3">Status</th>
+                  <th className="hidden xl:table-cell p-2.5 xl:p-3">Message ID</th>
+                  <th className="p-2.5 xl:p-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E2E8F0]">
@@ -632,27 +632,27 @@ export function EmailCentrePanel() {
                 ) : (
                   logs.map((row) => (
                     <tr key={row.id} className="hover:bg-slate-50/60">
-                      <td className="p-3 whitespace-nowrap font-mono text-[11px]">
+                      <td className="p-2.5 xl:p-3 whitespace-nowrap font-mono text-[10.5px] sm:text-[11px]">
                         {(row.scheduled_for || row.sent_at || row.created_at || "").slice(0, 16).replace("T", " ")}
                       </td>
-                      <td className="p-3 font-semibold">{row.businesses?.name || "Platform"}</td>
-                      <td className="p-3">{row.recipient_email}</td>
-                      <td className="p-3">
+                      <td className="hidden md:table-cell p-2.5 xl:p-3 font-semibold break-words whitespace-normal leading-snug">{row.businesses?.name || "Platform"}</td>
+                      <td className="p-2.5 xl:p-3 break-all whitespace-normal leading-snug">{row.recipient_email}</td>
+                      <td className="hidden lg:table-cell p-2.5 xl:p-3">
                         <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold uppercase mr-1">
                           {row.category}
                         </span>
-                        <span className="text-[#64748B]">{row.email_type}</span>
+                        <span className="text-[#64748B] break-words">{row.email_type}</span>
                       </td>
-                      <td className="p-3 max-w-[220px] truncate">{row.subject}</td>
-                      <td className="p-3">
+                      <td className="hidden sm:table-cell p-2.5 xl:p-3 break-words whitespace-normal leading-snug">{row.subject}</td>
+                      <td className="p-2.5 xl:p-3 whitespace-nowrap">
                         <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-bold text-[10px] uppercase">
                           {row.status}
                         </span>
                       </td>
-                      <td className="p-3 font-mono text-[10px] text-[#64748B]">
+                      <td className="hidden xl:table-cell p-2.5 xl:p-3 font-mono text-[10px] text-[#64748B] whitespace-nowrap">
                         {row.provider_message_id ? row.provider_message_id.slice(0, 14) + "…" : "—"}
                       </td>
-                      <td className="p-3 text-right space-x-2 whitespace-nowrap">
+                      <td className="p-2.5 xl:p-3 text-right space-x-2 whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => setSelectedLog(row)}
@@ -1022,23 +1022,23 @@ export function EmailCentrePanel() {
       {/* AUDIT */}
       {subTab === "audit" && (
         <Card className="border border-[#E2E8F0] bg-white rounded-2xl overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+          <div className="w-full">
+            <table className="w-full text-left text-[11px] sm:text-xs border-collapse">
               <thead className="bg-slate-50 border-b border-[#E2E8F0] text-[#64748B]">
                 <tr>
-                  <th className="p-3">Timestamp</th>
-                  <th className="p-3">Action</th>
-                  <th className="p-3">Actor</th>
-                  <th className="p-3">Target</th>
+                  <th className="p-2.5 sm:p-3">Timestamp</th>
+                  <th className="p-2.5 sm:p-3">Action</th>
+                  <th className="hidden sm:table-cell p-2.5 sm:p-3">Actor</th>
+                  <th className="hidden md:table-cell p-2.5 sm:p-3">Target</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E2E8F0]">
                 {auditLogs.map((a) => (
                   <tr key={a.id}>
-                    <td className="p-3 font-mono text-[11px]">{(a.created_at || "").slice(0, 19).replace("T", " ")}</td>
-                    <td className="p-3 font-bold">{a.action}</td>
-                    <td className="p-3">{a.actor_email}</td>
-                    <td className="p-3 font-mono text-[11px]">{a.target_type}:{a.target_id}</td>
+                    <td className="p-2.5 sm:p-3 font-mono text-[10.5px] sm:text-[11px] whitespace-nowrap">{(a.created_at || "").slice(0, 19).replace("T", " ")}</td>
+                    <td className="p-2.5 sm:p-3 font-bold break-words">{a.action}</td>
+                    <td className="hidden sm:table-cell p-2.5 sm:p-3 break-all whitespace-normal leading-snug">{a.actor_email}</td>
+                    <td className="hidden md:table-cell p-2.5 sm:p-3 font-mono text-[11px] break-all whitespace-normal leading-snug">{a.target_type}:{a.target_id}</td>
                   </tr>
                 ))}
               </tbody>

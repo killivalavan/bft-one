@@ -1,22 +1,9 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
-import { computeB2BPaymentAllocations } from "@/lib/utils/bakerUtils";
+import { computeB2BPaymentAllocations, toLocalIsoDate } from "@/lib/utils/bakerUtils";
 import { readPrivateStoreKey } from "@/lib/auth/serverCostSheet";
 
 export const dynamic = "force-dynamic";
-
-function toIsoDateOnly(input: any): string {
-  if (typeof input === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.trim())) {
-    return input.trim();
-  }
-  if (input) {
-    const parsed = new Date(input);
-    if (!isNaN(parsed.getTime())) {
-      return parsed.toISOString().split("T")[0];
-    }
-  }
-  return new Date().toISOString().split("T")[0];
-}
 
 export async function GET(req: Request) {
   try {
@@ -43,7 +30,8 @@ export async function GET(req: Request) {
       .from("b2b_payments")
       .select("*")
       .eq("business_id", businessId)
-      .order("date", { ascending: false });
+      .order("date", { ascending: false })
+      .order("created_at", { ascending: false });
 
     if (!tableError && tableData && tableData.length > 0) {
       const b2bPayments = tableData.filter((p: any) => !p.channel || p.channel === "b2b");
@@ -100,44 +88,62 @@ export async function POST(req: Request) {
       );
     }
 
-    const referenceNo = String(body.referenceNo || body.reference_no || "").trim();
-    const clientName = String(body.clientName || body.client_name || "Partner Store").trim();
+    const referenceNo = String(body.referenceNo || body.reference_no || body.invoiceNumber || "").trim();
+    const clientName = String(body.clientName || body.client_name || body.storeName || "Partner Store").trim();
+    const clientId = String(body.clientId || body.client_id || "").trim();
+    const alreadyAppliedOnSlip = Boolean(body.alreadyAppliedOnSlip || body.already_applied_on_slip);
+    const preAppliedSlipId = String(body.slipId || body.slip_id || "").trim();
     const isRefund = amount < 0;
 
     // Derive authoritative slip allocations on the server bounded strictly by Math.abs(amount)
-    // (never trust client-supplied paidAmount / balanceDue / status).
-    const { data: candidateSlips } = await supa
-      .from("b2b_dispatches")
-      .select("id, slip_number, client_name, total_amount, paid_amount, balance_due, status, date")
-      .eq("business_id", businessId)
-      .neq("status", "paid")
-      .order("date", { ascending: true });
+    // (skip re-allocation if this payment was already embedded in paid_amount during dispatch creation).
+    let serverAllocations: Array<{ id: string; amount: number; slip: any }> = [];
+    if (!alreadyAppliedOnSlip) {
+      const { data: candidateSlips } = await supa
+        .from("b2b_dispatches")
+        .select("id, slip_number, client_id, client_name, channel, total_amount, paid_amount, balance_due, status, date, created_at")
+        .eq("business_id", businessId)
+        .neq("status", "paid")
+        .order("date", { ascending: true })
+        .order("created_at", { ascending: true });
 
-    const serverAllocations = computeB2BPaymentAllocations({
-      slips: candidateSlips || [],
-      amount,
-      clientName,
-      referenceNo,
-    });
+      const b2bCandidateSlips = (candidateSlips || []).filter(
+        (s: any) => !s.channel || s.channel === "b2b"
+      );
 
-    if (isRefund && serverAllocations.length === 0 && !caller.isAdmin && !caller.isSuperAdmin) {
+      serverAllocations = computeB2BPaymentAllocations({
+        slips: b2bCandidateSlips,
+        amount,
+        clientName,
+        clientId,
+        referenceNo,
+      });
+    }
+
+    if (isRefund && !alreadyAppliedOnSlip && serverAllocations.length === 0 && !caller.isAdmin && !caller.isSuperAdmin) {
       return NextResponse.json(
         { error: "Forbidden: Only store administrators can record unallocated refunds." },
         { status: 403 }
       );
     }
 
+    const allocatedSlipsMeta = alreadyAppliedOnSlip
+      ? preAppliedSlipId
+        ? [{ slipId: preAppliedSlipId, amount: Math.abs(amount) }]
+        : []
+      : serverAllocations.map((a) => ({ slipId: a.id, amount: a.amount }));
+
     const paymentPayload = {
       id,
       business_id: businessId,
-      date: toIsoDateOnly(body.date),
-      client_id: body.clientId || body.client_id || "",
+      date: toLocalIsoDate(body.dateIso || body.date),
+      client_id: clientId,
       client_name: clientName,
       amount,
-      payment_method: body.paymentMethod || body.payment_method || "UPI",
+      payment_method: body.paymentMethod || body.payment_method || body.paymentMode || "UPI",
       reference_no: referenceNo,
       notes: body.notes || "",
-      allocated_slips: serverAllocations.map((a) => ({ slipId: a.id, amount: a.amount })),
+      allocated_slips: allocatedSlipsMeta,
       recorded_by: caller.email,
       created_at: new Date().toISOString(),
     };
@@ -218,12 +224,15 @@ export async function POST(req: Request) {
     const existingPayments: any[] = Array.isArray(b2bData.payments) ? b2bData.payments : [];
     const updatedPayments = [paymentPayload, ...existingPayments];
     const existingInvoices: any[] = Array.isArray(b2bData.invoices) ? b2bData.invoices : [];
-    const fallbackAllocations = computeB2BPaymentAllocations({
-      slips: existingInvoices.filter((s: any) => String(s?.status || "").toLowerCase() !== "paid"),
-      amount,
-      clientName,
-      referenceNo,
-    });
+    const fallbackAllocations = alreadyAppliedOnSlip
+      ? []
+      : computeB2BPaymentAllocations({
+          slips: existingInvoices.filter((s: any) => String(s?.status || "").toLowerCase() !== "paid"),
+          amount,
+          clientName,
+          clientId,
+          referenceNo,
+        });
     const allocById = new Map(fallbackAllocations.map((a) => [a.id, a.amount]));
     const updatedFallbackInvoices = existingInvoices.map((inv: any) => {
       const applied = allocById.get(inv.id);

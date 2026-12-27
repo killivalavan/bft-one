@@ -5,7 +5,7 @@ import Link from "next/link";
 import { addDays, format, isToday, isTomorrow, isYesterday, parseISO, subDays } from "date-fns";
 import { cn } from "@/lib/utils/cn";
 import { type BakerProduct, capitalizeWords, formatCafeName } from "@/lib/utils/bakerUtils";
-import { formatSlipTime } from "@/lib/utils/b2bSlipWhatsapp";
+import { formatSlipTime, formatDispatchNumber } from "@/lib/utils/b2bSlipWhatsapp";
 import {
   ArrowUpRight,
   Calendar,
@@ -239,13 +239,13 @@ export function LiveDispatchSlipRail({
   const primaryCtaLabel = !selectedStore
     ? `Select Store to Dispatch (${formattedNetTotal})`
     : isSaving && savingIntent === "record"
-      ? "Recording Slip..."
+      ? "Recording Dispatch..."
       : isPureReturnDraft
-        ? `Record Return Slip (-₹${returnDeductionTotal.toLocaleString("en-IN")})`
+        ? `Record Return Note (-₹${returnDeductionTotal.toLocaleString("en-IN")})`
         : isNetCreditDraft
           ? `Record Net Credit (${formattedNetTotal})`
           : isZeroReplacementDraft
-            ? "Record Replacement Slip (₹0)"
+            ? "Record Replacement Dispatch (₹0)"
             : `Record & Dispatch · ${formattedNetTotal}`;
 
   const handlePrimaryClick = () => {
@@ -260,7 +260,7 @@ export function LiveDispatchSlipRail({
   return (
     <aside
       id="dispatch-review-section"
-      aria-label="Live Dispatch Slip"
+      aria-label="Live Dispatch"
       className="bg-white rounded-3xl border border-[#E2E8F0] shadow-xs flex flex-col scroll-mt-24 lg:h-full lg:min-h-0"
     >
       {/* ============================================================ */}
@@ -282,7 +282,7 @@ export function LiveDispatchSlipRail({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <h2 className="text-[13.5px] font-extrabold text-[#0F172A] leading-tight truncate">
-                  Dispatch Slip
+                  Live Dispatch
                 </h2>
                 {hasAnyItems && (
                   <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 tabular-nums shrink-0">
@@ -303,7 +303,7 @@ export function LiveDispatchSlipRail({
                   type="button"
                   onClick={() => setIsDatePopoverOpen((open) => !open)}
                   aria-expanded={isDatePopoverOpen}
-                  title="Change dispatch slip date (backdate or prep tomorrow)"
+                  title="Change dispatch date (backdate or prep tomorrow)"
                   className={cn(
                     "inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer whitespace-nowrap",
                     dateChip.isCustom
@@ -334,7 +334,7 @@ export function LiveDispatchSlipRail({
                 <div className="absolute right-0 mt-1.5 z-40 w-60 rounded-2xl bg-white border border-slate-200 shadow-xl p-3 space-y-2.5 animate-in fade-in zoom-in-95 duration-100">
                   <div className="flex items-center justify-between">
                     <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-400">
-                      Slip Date
+                      Dispatch Date
                     </span>
                     <button
                       type="button"
@@ -394,8 +394,8 @@ export function LiveDispatchSlipRail({
                 type="button"
                 onClick={onResetDraft}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                title="Clear all items in slip"
-                aria-label="Clear all items in slip"
+                title="Clear all items in dispatch"
+                aria-label="Clear all items in dispatch"
               >
                 <Trash2 size={13} aria-hidden="true" />
               </button>
@@ -408,7 +408,7 @@ export function LiveDispatchSlipRail({
           <div className="px-2.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 animate-in fade-in slide-in-from-top-1 duration-150">
             <div className="min-w-0">
               <p className="text-[11px] font-extrabold text-emerald-900 truncate">
-                ✓ Saved {lastExpressSlip.invoiceNumber}
+                ✓ Saved {formatDispatchNumber(lastExpressSlip.invoiceNumber)}
                 {formatSlipTime(lastExpressSlip) ? ` · ${formatSlipTime(lastExpressSlip)}` : ""}
               </p>
               <p className="text-[10px] font-semibold text-emerald-700 truncate">
@@ -424,8 +424,8 @@ export function LiveDispatchSlipRail({
                   type="button"
                   onClick={() => onReprintSlip(lastExpressSlip)}
                   className="p-1.5 rounded-lg bg-white hover:bg-emerald-100 text-slate-700 border border-emerald-200 transition cursor-pointer"
-                  title="Print slip again"
-                  aria-label="Print last slip"
+                  title="Print dispatch again"
+                  aria-label="Print last dispatch"
                 >
                   <Printer size={11.5} aria-hidden="true" />
                 </button>
@@ -435,7 +435,7 @@ export function LiveDispatchSlipRail({
                 onClick={() => onResendWhatsApp(lastExpressSlip)}
                 className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition cursor-pointer"
                 title="Share again on WhatsApp"
-                aria-label="Share last slip on WhatsApp"
+                aria-label="Share last dispatch on WhatsApp"
               >
                 <Send size={11.5} aria-hidden="true" />
               </button>
@@ -444,7 +444,7 @@ export function LiveDispatchSlipRail({
                 onClick={() => onRedownloadPdf(lastExpressSlip)}
                 className="p-1.5 rounded-lg bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-200 transition cursor-pointer"
                 title="Download PDF again"
-                aria-label="Download last slip PDF"
+                aria-label="Download last dispatch PDF"
               >
                 <Download size={11.5} aria-hidden="true" />
               </button>
@@ -452,7 +452,7 @@ export function LiveDispatchSlipRail({
                 type="button"
                 onClick={onDismissLastExpressSlip}
                 className="p-1 rounded-lg text-emerald-600 hover:text-emerald-900 hover:bg-emerald-100 transition cursor-pointer"
-                aria-label="Dismiss saved slip notice"
+                aria-label="Dismiss saved dispatch notice"
               >
                 <X size={11.5} aria-hidden="true" />
               </button>
@@ -706,7 +706,7 @@ export function LiveDispatchSlipRail({
             </div>
             <div className="space-y-1">
               <p className="text-xs font-bold text-slate-700">
-                No items in this slip yet
+                No items in this dispatch yet
               </p>
               <p className="text-[11px] text-slate-400 leading-relaxed max-w-[230px] mx-auto">
                 Tap <strong className="text-slate-600">+</strong> or{" "}
@@ -726,7 +726,7 @@ export function LiveDispatchSlipRail({
                   </div>
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-[#0F172A] truncate">
-                      Repeat Last Slip
+                      Repeat Last Dispatch
                     </p>
                     <p className="text-[10.5px] font-medium text-slate-500 truncate tabular-nums">
                       {lastStoreSlipSummary.deliveredQty} pcs · ₹
@@ -813,7 +813,7 @@ export function LiveDispatchSlipRail({
             <div
               className="grid grid-cols-3 gap-0.5 p-0.5 rounded-xl bg-white border border-slate-200/90"
               role="radiogroup"
-              aria-label="Slip payment settlement"
+              aria-label="Dispatch payment settlement"
             >
               {(
                 [
@@ -1011,7 +1011,7 @@ export function LiveDispatchSlipRail({
           </button>
         ) : (
           <div className="w-full h-10 px-4 rounded-xl bg-slate-100 border border-slate-200/80 text-slate-400 text-xs font-bold flex items-center justify-center select-none">
-            Tap + on products to build dispatch slip
+            Tap + on products to build dispatch
           </div>
         )}
       </div>

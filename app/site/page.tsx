@@ -197,7 +197,7 @@ const JSON_LD_GRAPH = {
         "Cafe, Tea Shop & Restaurant POS Billing",
         "Pharmacy & Medical Store Billing & Stock Tracking",
         "Supermarket, Kirana & General Retail GST Invoicing",
-        "WhatsApp Digital Receipts, Dispatch Slips & Payslips",
+        "WhatsApp Digital Receipts, Dispatch Notes & Payslips",
         "UPI QR Checkout & 36+ International Currencies",
         "Inventory, Recipes, Supplier Purchase Orders & Wastage Control",
         "GPS Geofenced Staff Attendance, Timesheets & Automated Payroll",

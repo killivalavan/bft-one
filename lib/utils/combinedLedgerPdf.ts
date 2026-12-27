@@ -2,6 +2,7 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { format } from "date-fns";
 import { formatCafeName, capitalizeWords } from "./bakerUtils";
+import { formatDispatchNumber } from "./b2bSlipWhatsapp";
 import { loadImageData } from "./billPdf";
 
 export interface CombinedLedgerTransaction {
@@ -240,11 +241,11 @@ export async function generateCombinedLedgerPdf(data: CombinedLedgerPdfData): Pr
   doc.setFont(fontName, "normal");
   doc.setFontSize(6.5);
   doc.setTextColor(71, 85, 105);
-  doc.text("DELIVERIES (SLIPS / UNITS)", leftMargin + 2.5, currentY + 4);
+  doc.text("DELIVERIES (DISPATCHES / UNITS)", leftMargin + 2.5, currentY + 4);
   doc.setFont(fontName, "bold");
   doc.setFontSize(9);
   doc.setTextColor(15, 23, 42);
-  doc.text(`${data.totalDeliveredSlips} Slips • ${data.totalDeliveredQty} pcs`, leftMargin + 2.5, currentY + 10);
+  doc.text(`${data.totalDeliveredSlips} Dispatches • ${data.totalDeliveredQty} pcs`, leftMargin + 2.5, currentY + 10);
 
   // Card 2: Returns
   const c2X = leftMargin + cardW + gap;
@@ -254,11 +255,11 @@ export async function generateCombinedLedgerPdf(data: CombinedLedgerPdfData): Pr
   doc.setFont(fontName, "normal");
   doc.setFontSize(6.5);
   doc.setTextColor(180, 83, 9); // amber-700
-  doc.text("RETURNS (SLIPS / UNITS)", c2X + 2.5, currentY + 4);
+  doc.text("RETURNS (NOTES / UNITS)", c2X + 2.5, currentY + 4);
   doc.setFont(fontName, "bold");
   doc.setFontSize(9);
   doc.setTextColor(146, 64, 14); // amber-800
-  doc.text(`${data.totalReturnedSlips} Slips • ${data.totalReturnedQty} pcs`, c2X + 2.5, currentY + 10);
+  doc.text(`${data.totalReturnedSlips} Returns • ${data.totalReturnedQty} pcs`, c2X + 2.5, currentY + 10);
 
   // Card 3: Gross Delivery Value
   const c3X = c2X + cardW + gap;
@@ -308,7 +309,7 @@ export async function generateCombinedLedgerPdf(data: CombinedLedgerPdfData): Pr
   }
 
   // 4. CHRONOLOGICAL TRANSACTION TABLE
-  const tableHeaders = [["#", "Date", "Slip Ref", "Type", "Item & Rate", "Qty", "Amount (Rs.)", "Notes"]];
+  const tableHeaders = [["#", "Date", "Dispatch Ref", "Type", "Item & Rate", "Qty", "Amount (Rs.)", "Notes"]];
 
   const tableBody = data.transactions.map((tx, idx) => {
     const typeLabel = tx.isReturn ? "RETURN" : "DELIVERY";
@@ -321,7 +322,7 @@ export async function generateCombinedLedgerPdf(data: CombinedLedgerPdfData): Pr
     return [
       String(idx + 1),
       tx.date,
-      tx.slipNumber,
+      formatDispatchNumber(tx.slipNumber),
       typeLabel,
       itemFull,
       qtyLabel,

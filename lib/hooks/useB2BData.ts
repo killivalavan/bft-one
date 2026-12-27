@@ -112,7 +112,7 @@ export function useCreateDispatchMutation(bizId: string | undefined) {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Failed to save dispatch slip");
+        throw new Error(err.error || "Failed to save dispatch");
       }
       return res.json();
     },
@@ -324,6 +324,38 @@ export function useRecordExpenseMutation(bizId: string | undefined) {
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw new Error(err.error || "Failed to save expense");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      if (bizId) {
+        queryClient.invalidateQueries({ queryKey: ["b2b", bizId, "expenses"] });
+        queryClient.invalidateQueries({ queryKey: ["b2b", bizId, "workspace"] });
+      }
+    },
+  });
+}
+
+export function useDeleteExpenseMutation(bizId: string | undefined) {
+  const queryClient = useQueryClient();
+  const isValidBizId = Boolean(bizId && bizId !== "default" && bizId.trim() !== "");
+
+  return useMutation({
+    mutationFn: async (expenseId: string) => {
+      if (!isValidBizId) {
+        throw new Error("Cannot delete expense: valid business context required");
+      }
+      const headers = await getAuthHeaders();
+      const res = await fetch(
+        `/api/b2b/expenses?id=${encodeURIComponent(expenseId)}&business_id=${encodeURIComponent(bizId!)}`,
+        {
+          method: "DELETE",
+          headers,
+        }
+      );
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Failed to delete expense");
       }
       return res.json();
     },

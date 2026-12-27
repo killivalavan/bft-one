@@ -403,35 +403,35 @@ export function SalesManager({ businessId, refreshKey }: SalesManagerProps = {})
                         {view === 'daily' ? 'Daily Settlement Logs' : view === 'monthly' ? 'Monthly Aggregations' : 'Yearly Summaries'}
                     </h3>
                 </div>
-                <div className="overflow-x-auto">
-                    <table className="w-full text-xs sm:text-sm text-left">
-                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold text-[11px] uppercase tracking-wider">
+                <div className="w-full">
+                    <table className="w-full text-[11px] sm:text-xs xl:text-sm text-left border-collapse">
+                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold text-[10px] sm:text-[11px] uppercase tracking-wider">
                             <tr>
                                 {view === 'daily' ? (
                                     <>
-                                        <th className="px-5 py-3.5">Date</th>
-                                        <th className="px-5 py-3.5 text-slate-700">Drawer Cash (₹)</th>
-                                        <th className="px-5 py-3.5 text-amber-700">Expenses (₹)</th>
-                                        <th className="px-5 py-3.5 text-emerald-700">Gross Cash (₹)</th>
-                                        <th className="px-5 py-3.5 text-purple-700">UPI (₹)</th>
-                                        <th className="px-5 py-3.5 font-bold text-slate-900">Total (₹)</th>
-                                        <th className="px-5 py-3.5">Change</th>
+                                        <th className="px-2.5 sm:px-3.5 xl:px-5 py-3">Date</th>
+                                        <th className="hidden lg:table-cell px-2.5 sm:px-3.5 xl:px-5 py-3 text-slate-700">Drawer (₹)</th>
+                                        <th className="hidden md:table-cell px-2.5 sm:px-3.5 xl:px-5 py-3 text-amber-700">Expenses</th>
+                                        <th className="px-2.5 sm:px-3.5 xl:px-5 py-3 text-emerald-700">Cash (₹)</th>
+                                        <th className="px-2.5 sm:px-3.5 xl:px-5 py-3 text-purple-700">UPI (₹)</th>
+                                        <th className="px-2.5 sm:px-3.5 xl:px-5 py-3 font-bold text-slate-900">Total (₹)</th>
+                                        <th className="hidden sm:table-cell px-2.5 sm:px-3.5 xl:px-5 py-3">Change</th>
                                     </>
                                 ) : view === 'monthly' ? (
                                     <>
-                                        <th className="px-6 py-3.5">Month</th>
-                                        <th className="px-6 py-3.5 text-emerald-700">Total Cash (₹)</th>
-                                        <th className="px-6 py-3.5 text-purple-700">Total UPI (₹)</th>
-                                        <th className="px-6 py-3.5 font-bold text-slate-900">Total Revenue (₹)</th>
-                                        <th className="px-6 py-3.5">Trend</th>
+                                        <th className="px-2.5 sm:px-4 xl:px-6 py-3">Month</th>
+                                        <th className="px-2.5 sm:px-4 xl:px-6 py-3 text-emerald-700">Cash (₹)</th>
+                                        <th className="px-2.5 sm:px-4 xl:px-6 py-3 text-purple-700">UPI (₹)</th>
+                                        <th className="px-2.5 sm:px-4 xl:px-6 py-3 font-bold text-slate-900">Revenue (₹)</th>
+                                        <th className="hidden sm:table-cell px-2.5 sm:px-4 xl:px-6 py-3">Trend</th>
                                     </>
                                 ) : (
                                     <>
-                                        <th className="px-6 py-3.5">Year</th>
-                                        <th className="px-6 py-3.5 text-emerald-700">Total Cash (₹)</th>
-                                        <th className="px-6 py-3.5 text-purple-700">Total UPI (₹)</th>
-                                        <th className="px-6 py-3.5 font-bold text-slate-900">Total Revenue (₹)</th>
-                                        <th className="px-6 py-3.5">Trend</th>
+                                        <th className="px-2.5 sm:px-4 xl:px-6 py-3">Year</th>
+                                        <th className="px-2.5 sm:px-4 xl:px-6 py-3 text-emerald-700">Cash (₹)</th>
+                                        <th className="px-2.5 sm:px-4 xl:px-6 py-3 text-purple-700">UPI (₹)</th>
+                                        <th className="px-2.5 sm:px-4 xl:px-6 py-3 font-bold text-slate-900">Revenue (₹)</th>
+                                        <th className="hidden sm:table-cell px-2.5 sm:px-4 xl:px-6 py-3">Trend</th>
                                     </>
                                 )}
                             </tr>
@@ -453,15 +453,15 @@ export function SalesManager({ businessId, refreshKey }: SalesManagerProps = {})
 
                                         return (
                                             <tr key={s.id} className="hover:bg-slate-50/70 transition-colors">
-                                                <td className="px-5 py-3.5 font-bold text-slate-900 whitespace-nowrap">
+                                                <td className="px-2.5 sm:px-3.5 xl:px-5 py-3 font-bold text-slate-900 whitespace-nowrap">
                                                     {format(new Date(s.sale_date), "dd MMM yyyy")}
                                                 </td>
-                                                <td className="px-5 py-3.5 text-slate-700 font-mono">₹{drawer.toFixed(2)}</td>
-                                                <td className="px-5 py-3.5 text-amber-700 font-mono font-medium">₹{exp.toFixed(2)}</td>
-                                                <td className="px-5 py-3.5 text-emerald-700 font-mono font-semibold">₹{grossCash.toFixed(2)}</td>
-                                                <td className="px-5 py-3.5 text-purple-700 font-mono font-semibold">₹{u.toFixed(2)}</td>
-                                                <td className="px-5 py-3.5 font-bold font-mono text-slate-900">₹{t.toFixed(2)}</td>
-                                                <td className="px-5 py-3.5">
+                                                <td className="hidden lg:table-cell px-2.5 sm:px-3.5 xl:px-5 py-3 text-slate-700 font-mono whitespace-nowrap">₹{drawer.toFixed(2)}</td>
+                                                <td className="hidden md:table-cell px-2.5 sm:px-3.5 xl:px-5 py-3 text-amber-700 font-mono font-medium whitespace-nowrap">₹{exp.toFixed(2)}</td>
+                                                <td className="px-2.5 sm:px-3.5 xl:px-5 py-3 text-emerald-700 font-mono font-semibold whitespace-nowrap">₹{grossCash.toFixed(2)}</td>
+                                                <td className="px-2.5 sm:px-3.5 xl:px-5 py-3 text-purple-700 font-mono font-semibold whitespace-nowrap">₹{u.toFixed(2)}</td>
+                                                <td className="px-2.5 sm:px-3.5 xl:px-5 py-3 font-bold font-mono text-slate-900 whitespace-nowrap">₹{t.toFixed(2)}</td>
+                                                <td className="hidden sm:table-cell px-2.5 sm:px-3.5 xl:px-5 py-3 whitespace-nowrap">
                                                     {renderTrendBadge(growth)}
                                                 </td>
                                             </tr>
@@ -483,13 +483,13 @@ export function SalesManager({ businessId, refreshKey }: SalesManagerProps = {})
 
                                     return (
                                         <tr key={m.id} className="hover:bg-slate-50/70 transition-colors">
-                                            <td className="px-6 py-3.5 font-bold text-slate-900 whitespace-nowrap">
+                                            <td className="px-2.5 sm:px-4 xl:px-6 py-3 font-bold text-slate-900 whitespace-nowrap">
                                                 {m.monthName}
                                             </td>
-                                            <td className="px-6 py-3.5 text-emerald-700 font-mono font-semibold">₹{c.toFixed(2)}</td>
-                                            <td className="px-6 py-3.5 text-purple-700 font-mono font-semibold">₹{u.toFixed(2)}</td>
-                                            <td className="px-6 py-3.5 font-bold font-mono text-slate-900">₹{t.toFixed(2)}</td>
-                                            <td className="px-6 py-3.5">
+                                            <td className="px-2.5 sm:px-4 xl:px-6 py-3 text-emerald-700 font-mono font-semibold whitespace-nowrap">₹{c.toFixed(2)}</td>
+                                            <td className="px-2.5 sm:px-4 xl:px-6 py-3 text-purple-700 font-mono font-semibold whitespace-nowrap">₹{u.toFixed(2)}</td>
+                                            <td className="px-2.5 sm:px-4 xl:px-6 py-3 font-bold font-mono text-slate-900 whitespace-nowrap">₹{t.toFixed(2)}</td>
+                                            <td className="hidden sm:table-cell px-2.5 sm:px-4 xl:px-6 py-3 whitespace-nowrap">
                                                 {renderTrendBadge(growth)}
                                             </td>
                                         </tr>
@@ -510,13 +510,13 @@ export function SalesManager({ businessId, refreshKey }: SalesManagerProps = {})
 
                                     return (
                                         <tr key={y.year} className="hover:bg-slate-50/70 transition-colors">
-                                            <td className="px-6 py-3.5 font-bold text-slate-900 whitespace-nowrap">
+                                            <td className="px-2.5 sm:px-4 xl:px-6 py-3 font-bold text-slate-900 whitespace-nowrap">
                                                 {y.year}
                                             </td>
-                                            <td className="px-6 py-3.5 text-emerald-700 font-mono font-semibold">₹{c.toFixed(2)}</td>
-                                            <td className="px-6 py-3.5 text-purple-700 font-mono font-semibold">₹{u.toFixed(2)}</td>
-                                            <td className="px-6 py-3.5 font-bold font-mono text-slate-900">₹{t.toFixed(2)}</td>
-                                            <td className="px-6 py-3.5">
+                                            <td className="px-2.5 sm:px-4 xl:px-6 py-3 text-emerald-700 font-mono font-semibold whitespace-nowrap">₹{c.toFixed(2)}</td>
+                                            <td className="px-2.5 sm:px-4 xl:px-6 py-3 text-purple-700 font-mono font-semibold whitespace-nowrap">₹{u.toFixed(2)}</td>
+                                            <td className="px-2.5 sm:px-4 xl:px-6 py-3 font-bold font-mono text-slate-900 whitespace-nowrap">₹{t.toFixed(2)}</td>
+                                            <td className="hidden sm:table-cell px-2.5 sm:px-4 xl:px-6 py-3 whitespace-nowrap">
                                                 {renderTrendBadge(growth)}
                                             </td>
                                         </tr>

@@ -68,7 +68,7 @@ export const ENTITY_META: Record<
 > = {
   invoices: {
     label: "Invoices & Bills",
-    description: "Sales invoices, tax bills, delivery slips, and customer orders",
+    description: "Sales invoices, tax bills, dispatch notes, and customer orders",
     badgeColor: "blue",
   },
   invoice_items: {

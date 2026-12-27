@@ -16,6 +16,8 @@ import {
   summarizeB2BSlip,
   formatContactNumber,
   formatSlipDisplayDate,
+  formatSlipTime,
+  formatSlipDateWithTime,
   generateWhatsAppSlipMessage,
   buildWhatsAppPaymentLines,
 } from "../../lib/utils/b2bSlipWhatsapp.ts";
@@ -25,6 +27,10 @@ import {
   capitalizeWords,
   sanitizeBakerStores,
   getSlipDate,
+  toLocalIsoDate,
+  computeB2BPaymentAllocations,
+  getB2BSlipRemainingDue,
+  computeB2BLedgerTotals,
 } from "../../lib/utils/bakerUtils.ts";
 
 import { analyzeStoreReorderActivity } from "../../lib/utils/b2bStoreActivity.ts";
@@ -56,7 +62,7 @@ describe("B2B Supply & Wholesale Suite", () => {
       assert.equal(normalized.balance_due, 2500);
       assert.equal(normalized.status, "unpaid");
       assert.equal(normalized.isReturn, false);
-      assert.equal(normalized.title, "DELIVERY SLIP");
+      assert.equal(normalized.title, "DISPATCH NOTE");
     });
 
     it("marks dispatch as paid when balanceDue reaches zero", () => {
@@ -83,7 +89,7 @@ describe("B2B Supply & Wholesale Suite", () => {
 
       const normalized = normalizeDispatch(raw);
       assert.equal(normalized.isReturn, true);
-      assert.equal(normalized.title, "RETURN & CREDIT SLIP");
+      assert.equal(normalized.title, "RETURN CREDIT NOTE");
     });
 
     it("classifies return slips correctly via negative amount or title", () => {
@@ -111,7 +117,7 @@ describe("B2B Supply & Wholesale Suite", () => {
       assert.equal(normalized.paidAmount, 0);
       assert.equal(normalized.balanceDue, 0);
       assert.equal(normalized.status, "paid");
-      assert.match(normalized.invoiceNumber, /^SLIP-/);
+      assert.match(normalized.invoiceNumber, /^(DSP|SLIP)-/);
     });
 
     it("normalizes mixed delivery + return slips on the same bill accurately", () => {
@@ -139,7 +145,7 @@ describe("B2B Supply & Wholesale Suite", () => {
       assert.equal(normalized.totalAmount, 680);
       assert.equal(normalized.balanceDue, 680);
       assert.equal(normalized.status, "unpaid");
-      assert.equal(normalized.title, "DELIVERY & RETURN SLIP");
+      assert.equal(normalized.title, "DISPATCH & RETURN NOTE");
     });
 
     it("marks 1-for-1 replacement slips (₹0 net) as settled/paid", () => {
@@ -159,7 +165,7 @@ describe("B2B Supply & Wholesale Suite", () => {
       assert.equal(normalized.totalAmount, 0);
       assert.equal(normalized.balanceDue, 0);
       assert.equal(normalized.status, "paid");
-      assert.equal(normalized.title, "DELIVERY & REPLACEMENT SLIP");
+      assert.equal(normalized.title, "DISPATCH & REPLACEMENT NOTE");
     });
 
     it("treats net-negative mixed slips as client ledger credits while preserving delivered items", () => {
@@ -181,7 +187,7 @@ describe("B2B Supply & Wholesale Suite", () => {
       assert.equal(normalized.totalAmount, -120);
       assert.equal(normalized.balanceDue, -120);
       assert.equal(normalized.status, "unpaid");
-      assert.equal(normalized.title, "DELIVERY & RETURN CREDIT SLIP");
+      assert.equal(normalized.title, "DISPATCH & RETURN CREDIT");
     });
   });
 
@@ -204,7 +210,7 @@ describe("B2B Supply & Wholesale Suite", () => {
         slip: {
           invoiceNumber: "SLIP-5541",
           date: "2026-10-31",
-          customerName: "bft navalur branch",
+          customerName: "sunrise omr branch",
           customerPhone: "9876543210",
           totalAmount: 3600,
           status: "pending",
@@ -215,7 +221,7 @@ describe("B2B Supply & Wholesale Suite", () => {
         },
         business: {
           id: "biz-bakery-1",
-          name: "BFT Central Bakehouse",
+          name: "Sunrise Central Bakehouse",
           phone: "+91 91111 22222",
           upi_id: "bakehouse@okaxis",
         },
@@ -224,9 +230,9 @@ describe("B2B Supply & Wholesale Suite", () => {
 
       const { message, waUrl } = generateWhatsAppSlipMessage(slipParams);
 
-      assert.match(message, /DELIVERY SLIP – BFT Central Bakehouse/i);
-      assert.match(message, /BFT Navalur Branch/);
-      assert.match(message, /SLIP-5541/);
+      assert.match(message, /DISPATCH NOTE – Sunrise Central Bakehouse/i);
+      assert.match(message, /Sunrise OMR Branch/);
+      assert.match(message, /DSP-5541/);
       assert.match(message, /Butter Croissant/);
       assert.match(message, /20 × Butter Croissant @ ₹90 = ₹1,800/);
       assert.match(message, /Almond Tart/);
@@ -245,13 +251,13 @@ describe("B2B Supply & Wholesale Suite", () => {
           totalAmount: 800,
           items: [{ name: "Crushed Muffin Box", qty: 4, rate: 200, amount: 800 }],
         },
-        business: { name: "BFT Central" },
+        business: { name: "Sunrise Central" },
         isReturn: true,
       };
 
       const { message } = generateWhatsAppSlipMessage(returnParams);
 
-      assert.match(message, /RETURN & CREDIT SLIP/);
+      assert.match(message, /RETURN CREDIT NOTE/);
       assert.match(message, /Total Deducted Amount: -₹800/);
       assert.match(message, /Items successfully received & credited/);
     });
@@ -274,7 +280,7 @@ describe("B2B Supply & Wholesale Suite", () => {
       };
 
       const { message } = generateWhatsAppSlipMessage(mixedParams);
-      assert.match(message, /DELIVERY & RETURN SLIP/);
+      assert.match(message, /DISPATCH & RETURN NOTE/);
       assert.match(message, /Dispatched Items/);
       assert.match(message, /Returned \/ Expired \(Deducted\)/);
       assert.match(message, /20 × Brownie @ ₹40 = ₹800/);
@@ -289,7 +295,7 @@ describe("B2B Supply & Wholesale Suite", () => {
         slip: {
           invoiceNumber: "SLIP-9920",
           date: "2026-12-26",
-          customerName: "BFT Navalur",
+          customerName: "Sunrise OMR",
           customerPhone: "9876543210",
           totalAmount: 500,
           paidAmount: 200,
@@ -309,7 +315,7 @@ describe("B2B Supply & Wholesale Suite", () => {
 
   describe("Baker Typography & Store Utilities", () => {
     it("capitalizes words and preserves corporate acronyms", () => {
-      assert.equal(formatCafeName("bft mambakkam cafe"), "BFT Mambakkam Cafe");
+      assert.equal(formatCafeName("sunrise omr cafe"), "Sunrise OMR Cafe");
       assert.equal(formatCafeName("omr ecr express bakery"), "OMR ECR Express Bakery");
       assert.equal(formatCafeName("b2b wholesale supply"), "B2B Wholesale Supply");
       assert.equal(formatCafeName("tea-navalur branch"), "Tea-Navalur Branch");
@@ -448,8 +454,8 @@ describe("B2B Supply & Wholesale Suite", () => {
         ...initialStores,
         {
           id: "c3",
-          name: "BFT Navalur",
-          displayName: "BFT Navalur",
+          name: "Sunrise OMR",
+          displayName: "Sunrise OMR",
           phone: "9876543212",
           address: "Navalur",
           healthStatus: "new",
@@ -484,7 +490,7 @@ describe("B2B Supply & Wholesale Suite", () => {
       const sampleSlip = {
         invoiceNumber: "SLIP-723298",
         date: "Dec 26, 2026",
-        customerName: "bft navalur",
+        customerName: "sunrise omr",
         totalAmount: 160,
         paidAmount: 60,
         balanceDue: 100,
@@ -493,7 +499,7 @@ describe("B2B Supply & Wholesale Suite", () => {
 
       const html57 = buildB2BPrintSlipHtml({ slip: sampleSlip, paperSize: "57x50mm", businessName: "Test Cafe" });
       assert.match(html57, /size:\s*57mm auto/);
-      assert.match(html57, /BFT Navalur/);
+      assert.match(html57, /Sunrise OMR/);
       assert.match(html57, /Paid on Delivery/);
       assert.match(html57, /Balance Due/);
       assert.doesNotMatch(html57, /royalbaker|Protechsoft|98765 43210|Rajiv Gandhi/i);
@@ -530,7 +536,7 @@ describe("B2B Supply & Wholesale Suite", () => {
         slip: {
           invoiceNumber: "SLIP-9001",
           date: "2026-12-26",
-          customerName: "BFT Navalur",
+          customerName: "Sunrise OMR",
           customerPhone: "9876500001",
           totalAmount: 22,
           paidAmount: 0,
@@ -563,7 +569,7 @@ describe("B2B Supply & Wholesale Suite", () => {
         slip: {
           invoiceNumber: "RET-9002",
           date: "2026-12-26",
-          customerName: "BFT Navalur",
+          customerName: "Sunrise OMR",
           totalAmount: -156,
           previousDue: 1156,
           isReturn: true,
@@ -579,7 +585,7 @@ describe("B2B Supply & Wholesale Suite", () => {
       const carrySlip = {
         invoiceNumber: "SLIP-9001",
         date: "2026-12-26",
-        customerName: "BFT Navalur",
+        customerName: "Sunrise OMR",
         totalAmount: 22,
         paidAmount: 0,
         balanceDue: 22,
@@ -618,6 +624,76 @@ describe("B2B Supply & Wholesale Suite", () => {
       assert.match(sheetHtml, /sunrise@okaxis/);
       assert.match(sheetHtml, /\+91 98400 99887/);
       assert.match(sheetHtml, /\+91 98400 11223/);
+    });
+  });
+
+  describe("7. Ledger Totals, Payment Allocation & Timezone-Safe Dates", () => {
+    it("computeB2BLedgerTotals & getB2BSlipRemainingDue accurately account for partial payments and return credits", () => {
+      const slips = [
+        // ₹1000 slip with ₹600 partial payment -> ₹400 due
+        { id: "s1", totalAmount: 1000, paidAmount: 600, balanceDue: 400, status: "pending" },
+        // ₹500 fully settled slip -> ₹0 due
+        { id: "s2", totalAmount: 500, paidAmount: 500, balanceDue: 0, status: "paid" },
+        // -₹150 unsettled return credit -> reduces due by ₹150
+        { id: "s3", totalAmount: -150, paidAmount: 0, balanceDue: -150, status: "unpaid", isReturn: true },
+        // ₹0 1-for-1 replacement -> settled
+        { id: "s4", totalAmount: 0, paidAmount: 0, balanceDue: 0, status: "paid" },
+      ];
+
+      assert.equal(getB2BSlipRemainingDue(slips[0]), 400);
+      assert.equal(getB2BSlipRemainingDue(slips[1]), 0);
+      assert.equal(getB2BSlipRemainingDue(slips[2]), -150);
+      assert.equal(getB2BSlipRemainingDue(slips[3]), 0);
+
+      const totals = computeB2BLedgerTotals(slips);
+      assert.equal(totals.totalBilled, 1350); // 1000 + 500 - 150
+      assert.equal(totals.unpaidDues, 250);   // 400 - 150
+      assert.equal(totals.collectedAmount, 1100); // 1350 - 250 (= 600 + 500)
+      assert.equal(totals.unpaidCount, 1);
+      assert.equal(totals.paidCount, 2);
+    });
+
+    it("computeB2BPaymentAllocations ignores B2C channel rows, matches renamed clients by clientId, and avoids float drift", () => {
+      const candidates = [
+        // B2C row with same customer name must NEVER absorb a B2B payment
+        { id: "b2c-1", channel: "b2c", client_name: "Sunrise Cafe", total_amount: 500, paid_amount: 0, balance_due: 500 },
+        // Old slip recorded before client rename ("old name"), matched via client_id
+        { id: "b2b-1", channel: "b2b", client_id: "store-42", client_name: "Old Cafe Name", total_amount: 100.1, paid_amount: 0, balance_due: 100.1 },
+        // Newer slip under new name (camelCase UI shape)
+        { id: "b2b-2", clientId: "store-42", customerName: "Sunrise Cafe", totalAmount: 200.2, paidAmount: 50, balanceDue: 150.2 },
+      ];
+
+      const allocs = computeB2BPaymentAllocations({
+        slips: candidates,
+        amount: 180.3,
+        clientName: "Sunrise Cafe",
+        clientId: "store-42",
+      });
+
+      assert.equal(allocs.length, 2);
+      assert.deepEqual(
+        allocs.map((a) => ({ id: a.id, amount: a.amount })),
+        [
+          { id: "b2b-1", amount: 100.1 },
+          { id: "b2b-2", amount: 80.2 },
+        ]
+      );
+    });
+
+    it("toLocalIsoDate preserves calendar day on human-formatted dates and formatSlipDateWithTime renders time cleanly", () => {
+      assert.equal(toLocalIsoDate("2026-12-27"), "2026-12-27");
+      assert.equal(toLocalIsoDate("Dec 27, 2026"), "2026-12-27");
+
+      // Date-only string omits time
+      assert.equal(formatSlipTime({ date: "2026-12-27", created_at: "2026-12-27" }), "");
+      assert.equal(formatSlipDateWithTime({ date: "2026-12-27" }), "27 Dec 2026");
+
+      // Full ISO timestamp renders 12-hour time alongside date
+      const withTime = formatSlipDateWithTime({
+        date: "2026-12-27",
+        createdAt: "2026-12-27T09:15:00.000Z",
+      });
+      assert.match(withTime, /^27 Dec 2026 · \d{1,2}:\d{2}\s?(AM|PM)$/i);
     });
   });
 });

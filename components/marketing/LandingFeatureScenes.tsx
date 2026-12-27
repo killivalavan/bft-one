@@ -942,7 +942,7 @@ function HeroB2bWorkspace() {
         <div className="cc-hero-b2b-ledger">
           <div className="cc-hero-ledger-row">
             <span>Green Mart</span>
-            <b className="cc-led-blue">Slip Sent</b>
+            <b className="cc-led-blue">Dispatched</b>
           </div>
           <div className="cc-hero-ledger-row">
             <span>City Medical</span>

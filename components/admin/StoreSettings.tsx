@@ -1512,7 +1512,7 @@ export function StoreSettings() {
               </div>
             </div>
             <p className="text-[11px] text-[#64748B] -mt-1.5">
-              Auto-included on Dispatch Slips, Payment Reminders, WhatsApp bills, PDFs &amp; printed receipts.
+              Auto-included on Dispatch Notes, Payment Reminders, WhatsApp bills, PDFs &amp; printed receipts.
             </p>
 
             {/* Payment UPI QR Code Upload */}
@@ -2336,7 +2336,7 @@ export function StoreSettings() {
                   className="w-full h-10 px-3 rounded-xl border border-[#CBD5E1] text-sm font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
                 />
                 <p className="text-[10.5px] text-[#64748B]">
-                  Shown inside slip messages for client callbacks.
+                  Shown inside dispatch messages for client callbacks.
                 </p>
               </div>
 
@@ -2365,7 +2365,7 @@ export function StoreSettings() {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {[
-                { key: "include_upi" as const, label: "Include UPI ID", desc: "Show payment UPI in slip" },
+                { key: "include_upi" as const, label: "Include UPI ID", desc: "Show payment UPI in dispatch" },
                 { key: "include_contact_phone" as const, label: "Include Contact Phone", desc: "Show store callback number" },
                 { key: "include_item_rates" as const, label: "Include Item Rates", desc: "Show @ ₹rate per item" },
               ].map((item) => (
@@ -2415,12 +2415,12 @@ export function StoreSettings() {
 
             <div className="rounded-xl bg-[#ECFDF5]/60 border border-emerald-200/80 p-3.5">
               <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-emerald-800 mb-2">
-                Live B2B Slip Preview
+                Live B2B Dispatch Preview
               </p>
               <pre className="whitespace-pre-wrap break-words font-sans text-[11.5px] leading-relaxed text-[#0F172A] bg-white rounded-xl border border-emerald-200/70 p-3 shadow-2xs max-h-56 overflow-y-auto">
                 {generateWhatsAppSlipMessage({
                   slip: {
-                    invoiceNumber: "SLIP-1042",
+                    invoiceNumber: "DSP-1042",
                     date: new Date().toISOString().split("T")[0],
                     customerName: "Sample Partner Cafe",
                     customerPhone: "9876543210",

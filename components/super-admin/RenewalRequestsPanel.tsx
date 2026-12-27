@@ -96,43 +96,43 @@ export function RenewalRequestsPanel({ requests, onRefresh }: RenewalRequestsPan
           No subscription renewal or upgrade requests found.
         </div>
       ) : (
-        <div className="bg-white rounded-2xl border border-[#E2E8F0] overflow-x-auto shadow-xs">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-[#E2E8F0] text-[#64748B] uppercase text-[11px]">
+        <div className="bg-white rounded-2xl border border-[#E2E8F0] overflow-hidden shadow-xs">
+          <table className="w-full text-left text-[11px] sm:text-xs border-collapse">
+            <thead className="bg-slate-50 border-b border-[#E2E8F0] text-[#64748B] uppercase text-[10px] sm:text-[11px]">
               <tr>
-                <th className="py-3 px-4">Store</th>
-                <th className="py-3 px-4">Current Plan</th>
-                <th className="py-3 px-4">Requested Plan</th>
-                <th className="py-3 px-4">Duration</th>
-                <th className="py-3 px-4">Requested At</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4 text-right">Action</th>
+                <th className="py-3 px-2.5 xl:px-4">Store</th>
+                <th className="hidden md:table-cell py-3 px-2.5 xl:px-4">Current Plan</th>
+                <th className="py-3 px-2.5 xl:px-4">Requested Plan</th>
+                <th className="hidden sm:table-cell py-3 px-2.5 xl:px-4">Duration</th>
+                <th className="hidden lg:table-cell py-3 px-2.5 xl:px-4">Requested At</th>
+                <th className="py-3 px-2.5 xl:px-4">Status</th>
+                <th className="py-3 px-2.5 xl:px-4 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {requests.map((r) => (
                 <tr key={r.id} className="hover:bg-slate-50/70">
-                  <td className="py-3 px-4 font-bold text-[#0F172A]">
-                    <div>{r.businesses?.name || r.business_id}</div>
+                  <td className="py-3 px-2.5 xl:px-4 font-bold text-[#0F172A]">
+                    <div className="break-words whitespace-normal leading-snug">{r.businesses?.name || r.business_id}</div>
                     {r.businesses?.enabled_modules?.store_id && (
-                      <div className="text-[10px] font-mono text-[#64748B]">
+                      <div className="text-[10px] font-mono text-[#64748B] break-all">
                         {r.businesses.enabled_modules.store_id}
                       </div>
                     )}
                   </td>
-                  <td className="py-3 px-4 capitalize text-[#64748B]">{r.current_plan_key}</td>
-                  <td className="py-3 px-4 font-bold text-[#2563EB]">
+                  <td className="hidden md:table-cell py-3 px-2.5 xl:px-4 capitalize text-[#64748B] whitespace-nowrap">{r.current_plan_key}</td>
+                  <td className="py-3 px-2.5 xl:px-4 font-bold text-[#2563EB]">
                     {r.requested_plan?.plan_name || "Plan"} (₹
                     {r.requested_plan?.monthly_price ?? 0}/mo)
                   </td>
-                  <td className="py-3 px-4 font-semibold">
+                  <td className="hidden sm:table-cell py-3 px-2.5 xl:px-4 font-semibold whitespace-nowrap">
                     {r.requested_duration_months}{" "}
                     {r.requested_duration_months === 1 ? "Month" : "Months"}
                   </td>
-                  <td className="py-3 px-4 text-[#64748B]">
+                  <td className="hidden lg:table-cell py-3 px-2.5 xl:px-4 text-[#64748B] whitespace-nowrap">
                     {new Date(r.created_at).toLocaleString("en-IN")}
                   </td>
-                  <td className="py-3 px-4">
+                  <td className="py-3 px-2.5 xl:px-4 whitespace-nowrap">
                     <span
                       className={cn(
                         "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border",
@@ -147,7 +147,7 @@ export function RenewalRequestsPanel({ requests, onRefresh }: RenewalRequestsPan
                       {r.request_status}
                     </span>
                   </td>
-                  <td className="py-3 px-4 text-right">
+                  <td className="py-3 px-2.5 xl:px-4 text-right whitespace-nowrap">
                     {r.request_status === "pending" ? (
                       <div className="inline-flex items-center gap-1.5">
                         <Button

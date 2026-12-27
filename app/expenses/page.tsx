@@ -3135,15 +3135,15 @@ return (
                                     <p className="text-zinc-500 text-sm">No transactions match these filters</p>
                                 </div>
                             ) : (
-                                <div className="overflow-x-auto max-h-[440px] overflow-y-auto">
-                                    <table className="w-full text-sm text-left">
+                                <div className="w-full max-h-[440px] overflow-y-auto">
+                                    <table className="w-full text-xs sm:text-sm text-left border-collapse">
                                         <thead className="bg-zinc-50 border-b border-zinc-100 text-zinc-500 sticky top-0">
                                             <tr>
-                                                <th className="px-4 py-2.5 font-medium">Date</th>
-                                                <th className="px-4 py-2.5 font-medium">Category</th>
-                                                <th className="px-4 py-2.5 font-medium">Item &amp; Details</th>
-                                                <th className="px-4 py-2.5 font-medium">Amount</th>
-                                                {effectiveIsAdmin && <th className="px-4 py-2.5 font-medium">Added By</th>}
+                                                <th className="px-2.5 sm:px-4 py-2.5 font-medium">Date</th>
+                                                <th className="hidden sm:table-cell px-2.5 sm:px-4 py-2.5 font-medium">Category</th>
+                                                <th className="px-2.5 sm:px-4 py-2.5 font-medium">Item &amp; Details</th>
+                                                <th className="px-2.5 sm:px-4 py-2.5 font-medium text-right">Amount</th>
+                                                {effectiveIsAdmin && <th className="hidden md:table-cell px-2.5 sm:px-4 py-2.5 font-medium">Added By</th>}
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-zinc-50">
@@ -3155,23 +3155,23 @@ return (
 
                                                 return (
                                                     <tr key={row.id} className="hover:bg-zinc-50/50">
-                                                        <td className="px-4 py-3 whitespace-nowrap text-zinc-600 text-xs">
+                                                        <td className="px-2.5 sm:px-4 py-3 whitespace-nowrap text-zinc-600 text-[11px] sm:text-xs">
                                                             {format(new Date(`${row.date}T00:00:00`), "d MMM yyyy")}
                                                         </td>
-                                                        <td className="px-4 py-3 whitespace-nowrap">
+                                                        <td className="hidden sm:table-cell px-2.5 sm:px-4 py-3 whitespace-nowrap">
                                                             <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded border ${c.bg} ${c.text} ${c.border}`}>
                                                                 {row.category}
                                                             </span>
                                                         </td>
-                                                        <td className="px-4 py-3">
-                                                            <p className="font-medium text-zinc-900 text-xs">{row.item_name}</p>
-                                                            <p className="text-[11px] text-zinc-400">{row.subtext}</p>
+                                                        <td className="px-2.5 sm:px-4 py-3">
+                                                            <p className="font-medium text-zinc-900 text-xs break-words whitespace-normal leading-snug">{row.item_name}</p>
+                                                            <p className="text-[11px] text-zinc-400 break-words whitespace-normal leading-snug">{row.subtext}</p>
                                                         </td>
-                                                        <td className="px-4 py-3 font-semibold text-zinc-900 whitespace-nowrap text-xs">
+                                                        <td className="px-2.5 sm:px-4 py-3 font-semibold text-zinc-900 whitespace-nowrap text-xs text-right tabular-nums">
                                                             ₹{(row.amount_cents / 100).toFixed(2)}
                                                         </td>
                                                         {effectiveIsAdmin && (
-                                                            <td className="px-4 py-3 text-zinc-500 whitespace-nowrap text-xs">
+                                                            <td className="hidden md:table-cell px-2.5 sm:px-4 py-3 text-zinc-500 whitespace-nowrap text-xs">
                                                                 {row.submitted_by && namesById[row.submitted_by] ? namesById[row.submitted_by] : "-"}
                                                             </td>
                                                         )}

@@ -17,12 +17,15 @@ import {
   sanitizeBakerStores,
   getSlipDate,
   getDateRangeInterval,
+  computeB2BLedgerTotals,
+  getB2BSlipRemainingDue,
   type CafeCustomer,
 } from "@/lib/utils/bakerUtils";
 import {
   generateWhatsAppSlipMessage,
   resolveBusinessPaymentContact,
   summarizeB2BSlip,
+  formatDispatchNumber,
 } from "@/lib/utils/b2bSlipWhatsapp";
 import { resolveStoreWhatsAppConfig } from "@/lib/whatsapp/whatsappConfig";
 import { openWhatsAppDeepLink } from "@/lib/whatsapp/deepLink";
@@ -202,10 +205,11 @@ export default function BakerCustomersPage() {
   // Synchronize cloud data from TanStack Query
   useEffect(() => {
     if (cloudWorkspace) {
-      if (Array.isArray(cloudWorkspace.invoices) && cloudWorkspace.invoices.length > 0) {
+      const hasServerSource = Boolean(cloudWorkspace.source);
+      if (Array.isArray(cloudWorkspace.invoices) && (hasServerSource || cloudWorkspace.invoices.length > 0)) {
         setInvoices(cloudWorkspace.invoices);
       }
-      if (Array.isArray(cloudWorkspace.stores) && cloudWorkspace.stores.length > 0) {
+      if (Array.isArray(cloudWorkspace.stores) && (hasServerSource || cloudWorkspace.stores.length > 0)) {
         setStores(cloudWorkspace.stores);
       }
     }
@@ -246,34 +250,10 @@ export default function BakerCustomersPage() {
         return idMatch || exactNameMatch || looseMatch;
       });
 
-      const rawBilled = clientInvoices.reduce((acc, inv) => {
-        const val = Number(inv.totalAmount !== undefined ? inv.totalAmount : (inv.total_amount ?? 0));
-        return acc + (Number.isFinite(val) ? val : 0);
-      }, 0);
-      const totalBilled = Number.isFinite(rawBilled) ? rawBilled : 0;
-
-      let deliveryDues = 0;
-      let returnCredits = 0;
-      clientInvoices.forEach((inv) => {
-        const s = String(inv.status || "").toLowerCase();
-        if (s === "paid") return;
-        const summary = summarizeB2BSlip(inv);
-        const rawTotal = Number(inv.totalAmount ?? inv.total_amount ?? summary.netTotal ?? 0);
-        const isRet = summary.isPureReturn || rawTotal < 0;
-        const total = Math.abs(rawTotal);
-        const paid = Math.abs(Number(inv.paidAmount ?? inv.paid_amount ?? 0));
-
-        if (isRet) {
-          returnCredits += Math.max(0, total - paid);
-        } else {
-          const due = Number(inv.balanceDue ?? inv.balance_due ?? Math.max(0, total - paid));
-          if (s === "unpaid" || s === "pending" || due > 0) {
-            deliveryDues += Math.max(0, due);
-          }
-        }
-      });
-      const unpaidDues = Math.max(0, deliveryDues - returnCredits);
-      const totalPaid = Math.max(0, totalBilled - unpaidDues);
+      const ledgerTotals = computeB2BLedgerTotals(clientInvoices);
+      const totalBilled = ledgerTotals.totalBilled;
+      const unpaidDues = ledgerTotals.unpaidDues;
+      const totalPaid = ledgerTotals.collectedAmount;
 
       const deliverySlips = clientInvoices.filter(
         (inv) => !inv.isReturn && !(inv.invoiceNumber || inv.slip_number || "").startsWith("RET-") && (Number(inv.totalAmount ?? inv.total_amount ?? 0) >= 0)
@@ -309,12 +289,7 @@ export default function BakerCustomersPage() {
     return invoices.reduce((acc, inv) => acc + summarizeB2BSlip(inv).returnDeduction, 0);
   }, [invoices]);
   const totalOutstandingAll = cafesWithLedger.reduce((acc, c) => acc + c.unpaidDues, 0);
-  const totalPendingSettlementsCount = invoices.filter((inv) => {
-    const s = String(inv.status || "").toLowerCase();
-    if (s === "paid") return false;
-    const due = Number(inv.balanceDue ?? inv.balance_due ?? (Number(inv.totalAmount || inv.total_amount || 0) - Number(inv.paidAmount || inv.paid_amount || 0)));
-    return (s === "unpaid" || s === "pending") || due > 0;
-  }).length;
+  const totalPendingSettlementsCount = invoices.filter((inv) => getB2BSlipRemainingDue(inv) > 0).length;
 
   // Filtered Client Listing
   const filteredClients = useMemo(() => {
@@ -499,7 +474,7 @@ export default function BakerCustomersPage() {
 
     sorted.forEach((slip) => {
       const summary = summarizeB2BSlip(slip);
-      const slipNum = slip.invoiceNumber || slip.slip_number || "SLIP";
+      const slipNum = slip.invoiceNumber || slip.slip_number || "DSP";
       const stName = slip.customerName || slip.client_name || "Partner Store";
 
       if (summary.allItems.length > 0) {
@@ -530,7 +505,7 @@ export default function BakerCustomersPage() {
           unit: "lot",
           rate: Math.abs(amt),
           amount: isRet ? -Math.abs(amt) : Math.abs(amt),
-          notes: isRet ? "Credit Note" : "Delivery Slip",
+          notes: isRet ? "Credit Note" : "Dispatch Note",
         });
       }
     });
@@ -569,7 +544,7 @@ export default function BakerCustomersPage() {
     if (matchingSlips.length === 0) {
       toast({
         title: "No Transactions Found",
-        description: `No delivery or return slips found for ${client.name} in this period (${label}).`,
+        description: `No dispatches or return notes found for ${client.name} in this period (${label}).`,
         variant: "error",
       });
       return;
@@ -667,7 +642,7 @@ export default function BakerCustomersPage() {
     <div className="w-full max-w-6xl group-data-[sidebar-collapsed=true]:max-w-none mx-auto space-y-6">
       {/* Top Header Card - docks cleanly below AppShell mobile header on mobile */}
       <div className="sticky top-14 md:top-0 z-20 w-full px-1 sm:px-2 md:px-0 bg-[#F8FAFC] pt-1.5 sm:pt-2 md:pt-3 pb-2.5 sm:pb-3 transition-all">
-        <div className="w-full px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3 sm:gap-4 bg-white rounded-3xl border border-[#E2E8F0] shadow-xs">
+        <div className="w-full px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 bg-white rounded-3xl border border-[#E2E8F0] shadow-xs">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-600/10 border border-blue-500/20 text-blue-700 flex items-center justify-center font-bold text-lg sm:text-xl shadow-2xs shrink-0">
               <Building2 size={20} />
@@ -760,7 +735,7 @@ export default function BakerCustomersPage() {
             <div>
               <p className="text-[10px] sm:text-[11px] font-bold text-amber-800 uppercase tracking-wider">Total Returns</p>
               <h3 className="text-xl sm:text-2xl font-black text-amber-700 mt-0.5">₹{totalReturnsAll.toLocaleString("en-IN")}</h3>
-              <p className="text-[11px] text-amber-700/80 font-medium mt-0.5">Credited return slips</p>
+              <p className="text-[11px] text-amber-700/80 font-medium mt-0.5">Credited returns</p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 border border-amber-200 flex items-center justify-center font-bold shrink-0">
               <RotateCcw size={18} />
@@ -793,7 +768,7 @@ export default function BakerCustomersPage() {
           <div className="p-4 rounded-3xl bg-white border border-[#E2E8F0] shadow-xs flex items-center justify-between">
             <div>
               <p className="text-[10px] sm:text-[11px] font-bold text-[#64748B] uppercase tracking-wider">Pending Settlements</p>
-              <h3 className="text-xl sm:text-2xl font-black text-amber-600 mt-0.5">{totalPendingSettlementsCount} Slips</h3>
+              <h3 className="text-xl sm:text-2xl font-black text-amber-600 mt-0.5">{totalPendingSettlementsCount} Dispatches</h3>
               <p className="text-[11px] text-slate-400 font-medium mt-0.5">Unsettled deliveries</p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 border border-amber-100 flex items-center justify-center font-bold shrink-0">
@@ -865,7 +840,7 @@ export default function BakerCustomersPage() {
         {/* ==================================================== */}
         <div className="space-y-3">
           {/* Mobile Card Feed */}
-          <div className="md:hidden space-y-3">
+          <div className="lg:hidden space-y-3">
             {filteredClients.map((c) => {
               const formattedName = formatCafeName(c.name);
 
@@ -916,7 +891,7 @@ export default function BakerCustomersPage() {
                   {/* Financial Stats Bar */}
                   <div className="grid grid-cols-4 gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200/60 text-center">
                     <div className="min-w-0">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block truncate">Slips</span>
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block truncate">Dispatches</span>
                       <span className="text-xs font-black text-[#0F172A] mt-0.5 block truncate">
                         {c.slipsCount}
                         {c.returnSlipsCount > 0 && <span className="text-[9.5px] text-amber-700 ml-0.5">({c.returnSlipsCount} {c.returnSlipsCount === 1 ? "return" : "returns"})</span>}
@@ -994,42 +969,33 @@ export default function BakerCustomersPage() {
             )}
           </div>
 
-          {/* Desktop Table View - fluid horizontal scrolling with minimum width protection */}
-          <div className="hidden md:block bg-white rounded-3xl border border-[#E2E8F0] shadow-xs overflow-hidden">
-            <div className="table-scroll-container">
-              <table className="w-full min-w-[660px] text-left border-collapse table-fixed">
-                <colgroup>
-                  <col className="w-[30%]" />
-                  <col className="w-[14%]" />
-                  <col className="w-[13%]" />
-                  <col className="w-[13%]" />
-                  <col className="w-[14%]" />
-                  <col className="w-[16%]" />
-                </colgroup>
+          {/* Desktop Table View - responsive with natural text wrapping, no clipping */}
+          <div className="hidden lg:block bg-white rounded-3xl border border-[#E2E8F0] shadow-xs overflow-hidden">
+            <div className="w-full">
+              <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[10.5px] font-extrabold text-[#64748B] uppercase tracking-wider">
-                    <th className="py-3 px-3">Client &amp; Contact</th>
-                    <th className="py-3 px-3">Activity</th>
-                    <th className="py-3 px-3">Billed (₹)</th>
-                    <th className="py-3 px-3">Settled (₹)</th>
-                    <th className="py-3 px-3">Balance Due</th>
-                    <th className="py-3 px-3 text-right">Actions</th>
+                  <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[10px] xl:text-[10.5px] font-extrabold text-[#64748B] uppercase tracking-wider">
+                    <th className="py-3 px-2.5 xl:px-3.5">Client &amp; Contact</th>
+                    <th className="py-3 px-2 xl:px-3">Activity</th>
+                    <th className="py-3 px-2 xl:px-3">Billed (₹)</th>
+                    <th className="py-3 px-2 xl:px-3">Settled (₹)</th>
+                    <th className="py-3 px-2 xl:px-3">Balance Due</th>
+                    <th className="py-3 px-2.5 xl:px-3.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F1F5F9] text-xs font-semibold text-[#0F172A]">
                   {filteredClients.map((c) => (
                     <tr key={c.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="py-3 px-3">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200/60 flex items-center justify-center text-blue-700 font-bold shrink-0">
+                      <td className="py-3 px-2.5 xl:px-3.5 align-middle">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200/60 flex items-center justify-center text-blue-700 font-bold shrink-0 mt-0.5">
                             <Building2 size={15} />
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <Link
                                 href={`/b2b/customers/${encodeURIComponent(c.id)}`}
-                                className="font-extrabold text-xs sm:text-sm text-[#0F172A] hover:text-blue-600 tracking-tight truncate font-sans transition-colors cursor-pointer"
-                                title={formatCafeName(c.name)}
+                                className="font-extrabold text-xs xl:text-sm text-[#0F172A] hover:text-blue-600 tracking-tight break-words whitespace-normal leading-snug font-sans transition-colors cursor-pointer"
                               >
                                 {formatCafeName(c.name)}
                               </Link>
@@ -1039,14 +1005,14 @@ export default function BakerCustomersPage() {
                                 </span>
                               )}
                             </div>
-                            <div className="flex items-center gap-1.5 text-[11px] text-[#64748B] font-medium mt-0.5 truncate">
+                            <div className="flex items-center gap-x-1.5 gap-y-0.5 flex-wrap text-[11px] text-[#64748B] font-medium mt-0.5">
                               {c.phone && (
-                                <span className="flex items-center gap-0.5 font-mono shrink-0 text-slate-600 font-semibold text-[10.5px]">
+                                <span className="inline-flex items-center gap-0.5 font-mono shrink-0 text-slate-600 font-semibold text-[10.5px]">
                                   <Phone size={9} className="text-blue-500 shrink-0" /> {c.phone}
                                 </span>
                               )}
                               {c.address && (
-                                <span className="text-slate-400 truncate max-w-[130px] lg:max-w-[180px]" title={c.address}>
+                                <span className="text-slate-400 break-words whitespace-normal leading-snug">
                                   · {c.address}
                                 </span>
                               )}
@@ -1054,7 +1020,7 @@ export default function BakerCustomersPage() {
                           </div>
                         </div>
                       </td>
-                      <td className="py-3 px-3">
+                      <td className="py-3 px-2 xl:px-3 align-middle">
                         <div className="flex items-center gap-1 flex-wrap">
                           <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[10.5px] font-bold border border-blue-200/60 whitespace-nowrap">
                             {c.deliverySlipsCount} {c.deliverySlipsCount === 1 ? "delivery" : "deliveries"}
@@ -1066,16 +1032,16 @@ export default function BakerCustomersPage() {
                           )}
                         </div>
                       </td>
-                      <td className="py-3 px-3 font-black text-xs sm:text-sm text-[#0F172A] whitespace-nowrap">
+                      <td className="py-3 px-2 xl:px-3 font-black text-xs xl:text-sm text-[#0F172A] whitespace-nowrap align-middle tabular-nums">
                         ₹{c.totalBilled.toLocaleString("en-IN")}
                       </td>
-                      <td className="py-3 px-3 font-bold text-xs sm:text-sm text-emerald-600 whitespace-nowrap">
+                      <td className="py-3 px-2 xl:px-3 font-bold text-xs xl:text-sm text-emerald-600 whitespace-nowrap align-middle tabular-nums">
                         ₹{c.totalPaid.toLocaleString("en-IN")}
                       </td>
-                      <td className="py-3 px-3 whitespace-nowrap">
+                      <td className="py-3 px-2 xl:px-3 align-middle">
                         {c.unpaidDues > 0 ? (
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-black text-rose-600 text-xs sm:text-sm whitespace-nowrap">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-black text-rose-600 text-xs xl:text-sm whitespace-nowrap tabular-nums">
                               ₹{c.unpaidDues.toLocaleString("en-IN")}
                             </span>
                             <span className="px-1.5 py-0.2 rounded-full text-[9px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200 shrink-0">
@@ -1088,7 +1054,7 @@ export default function BakerCustomersPage() {
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-right whitespace-nowrap">
+                      <td className="py-3 px-2.5 xl:px-3.5 text-right whitespace-nowrap align-middle">
                         <div className="inline-flex items-center gap-1">
                           {/* Open Client Detail Ledger Button */}
                           <Link
@@ -1488,7 +1454,7 @@ export default function BakerCustomersPage() {
                     <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block truncate">{paidLabel}</span>
                     <span className="text-base sm:text-lg font-black text-emerald-700 mt-0.5 block truncate">₹{periodPaid.toLocaleString("en-IN")}</span>
                     <span className="text-[10px] text-emerald-600 font-medium mt-0.5 block truncate">
-                      {isAllTime ? "Total settled collections" : `${periodDeliverySlips.filter((s) => s.status === "paid").length} slips settled`}
+                      {isAllTime ? "Total settled collections" : `${periodDeliverySlips.filter((s) => s.status === "paid").length} dispatches settled`}
                     </span>
                   </div>
                   <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200/80">
@@ -1500,7 +1466,7 @@ export default function BakerCustomersPage() {
                       ₹{periodUnpaid.toLocaleString("en-IN")}
                     </span>
                     <span className="text-[10px] text-rose-600 font-medium mt-0.5 block truncate">
-                      {periodUnpaid > 0 ? `${periodDeliverySlips.filter((s) => s.status === "unpaid").length} slips unpaid` : "All clear in this period"}
+                      {periodUnpaid > 0 ? `${periodDeliverySlips.filter((s) => s.status === "unpaid").length} dispatches unpaid` : "All clear in this period"}
                     </span>
                   </div>
                   <div className="p-3.5 rounded-2xl bg-blue-50 border border-blue-200/80">
@@ -1532,7 +1498,7 @@ export default function BakerCustomersPage() {
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-mono font-extrabold text-xs text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200/70">
-                                {slip.invoiceNumber}
+                                {formatDispatchNumber(slip.invoiceNumber)}
                               </span>
                               <span
                                 className={cn(
@@ -1564,7 +1530,7 @@ export default function BakerCustomersPage() {
                             type="button"
                             onClick={() => setViewingSlipDetails(slip)}
                             className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 border border-slate-200 transition cursor-pointer shrink-0"
-                            title="View Original Slip Details"
+                            title="View Original Dispatch Details"
                           >
                             <Eye size={13} />
                           </button>
@@ -1603,7 +1569,7 @@ export default function BakerCustomersPage() {
                         {/* Slip Total Footer */}
                         <div className="flex items-center justify-between pt-1 border-t border-slate-100 text-xs">
                           <span className="font-bold text-slate-400 uppercase tracking-wider text-[10px]">
-                            {isRet ? "Credit Note Value" : "Slip Amount"}
+                            {isRet ? "Credit Note Value" : "Dispatch Amount"}
                           </span>
                           <span className={cn("text-sm font-black", isRet ? "text-amber-700" : "text-blue-600")}>
                             {isRet ? `-₹${absTotal.toLocaleString("en-IN")}` : `₹${absTotal.toLocaleString("en-IN")}`}
@@ -1615,7 +1581,7 @@ export default function BakerCustomersPage() {
 
                   {filteredClientSlips.length === 0 && (
                     <div className="p-8 text-center text-slate-400 bg-slate-50 rounded-2xl border border-slate-200">
-                      <p className="font-bold text-xs">No delivery or return slips recorded in this period.</p>
+                      <p className="font-bold text-xs">No dispatches or return notes recorded in this period.</p>
                     </div>
                   )}
                 </div>
@@ -1626,7 +1592,7 @@ export default function BakerCustomersPage() {
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-[10.5px] font-extrabold text-slate-500 uppercase">
                         <th className="py-2.5 px-3">Date</th>
-                        <th className="py-2.5 px-3">Slip Ref</th>
+                        <th className="py-2.5 px-3">Dispatch Ref</th>
                         <th className="py-2.5 px-3">Type</th>
                         <th className="py-2.5 px-3">Product Description</th>
                         <th className="py-2.5 px-3 text-center">Qty</th>
@@ -1641,7 +1607,7 @@ export default function BakerCustomersPage() {
                         return (
                           <tr key={idx} className="hover:bg-slate-50/60">
                             <td className="py-2 px-3 text-slate-600 whitespace-nowrap">{tx.date}</td>
-                            <td className="py-2 px-3 font-mono font-bold text-blue-600 whitespace-nowrap">{tx.slipNumber}</td>
+                            <td className="py-2 px-3 font-mono font-bold text-blue-600 whitespace-nowrap">{formatDispatchNumber(tx.slipNumber)}</td>
                             <td className="py-2 px-3 whitespace-nowrap">
                               <span className={cn(
                                 "px-1.5 py-0.5 rounded text-[9.5px] font-black uppercase",
@@ -1661,7 +1627,7 @@ export default function BakerCustomersPage() {
                                   type="button"
                                   onClick={() => setViewingSlipDetails(originalSlip)}
                                   className="p-1 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
-                                  title="View Original Slip Details"
+                                  title="View Original Dispatch Details"
                                 >
                                   <Eye size={13} />
                                 </button>
@@ -1674,7 +1640,7 @@ export default function BakerCustomersPage() {
                       {clientTransactions.length === 0 && (
                         <tr>
                           <td colSpan={7} className="py-8 text-center text-slate-400">
-                            No delivery or return slips found for this client in the selected date range.
+                            No dispatches or return notes found for this client in the selected date range.
                           </td>
                         </tr>
                       )}
@@ -1799,12 +1765,12 @@ export default function BakerCustomersPage() {
                 <div className="min-w-0">
                   <p className="font-extrabold">
                     {exportPreviewMatchingSlips.length > 0
-                      ? `✓ ${exportPreviewMatchingSlips.length} Slips Found in Range`
-                      : "⚠️ No Slips in This Period"}
+                      ? `✓ ${exportPreviewMatchingSlips.length} Dispatches Found in Range`
+                      : "⚠️ No Dispatches in This Period"}
                   </p>
                   <p className="text-[10.5px] opacity-80 mt-0.5">
                     {exportPreviewMatchingSlips.length > 0
-                      ? `${exportPreviewDeliveryCount} delivery slips • ${exportPreviewReturnCount} return credit slips`
+                      ? `${exportPreviewDeliveryCount} dispatches • ${exportPreviewReturnCount} return credit notes`
                       : "Try selecting a broader date range or choose All Time."}
                   </p>
                 </div>
@@ -1855,7 +1821,7 @@ export default function BakerCustomersPage() {
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                      {isRet ? "Return & Credit Slip" : "Delivery Slip"}
+                      {isRet ? "Return Credit Note" : "Dispatch Note"}
                     </span>
                     {isRet && (
                       <span className="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
@@ -1864,7 +1830,7 @@ export default function BakerCustomersPage() {
                     )}
                   </div>
                   <h3 className={cn("font-black text-base", isRet ? "text-amber-800" : "text-[#0F172A]")}>
-                    {viewingSlipDetails.invoiceNumber}
+                    {formatDispatchNumber(viewingSlipDetails.invoiceNumber)}
                   </h3>
                 </div>
                 <button
@@ -1910,8 +1876,8 @@ export default function BakerCustomersPage() {
                   onClick={async () => {
                     const summary = summarizeB2BSlip(viewingSlipDetails);
                     const pdfData: BillPdfData = {
-                      orderId: viewingSlipDetails.invoiceNumber,
-                      invoiceTitle: summary.isMixed ? "DELIVERY & RETURN SLIP" : isRet ? "RETURN & CREDIT SLIP" : "DELIVERY SLIP",
+                      orderId: formatDispatchNumber(viewingSlipDetails.invoiceNumber),
+                      invoiceTitle: summary.isMixed ? "DISPATCH & RETURN NOTE" : isRet ? "RETURN CREDIT NOTE" : "DISPATCH NOTE",
                       businessName: business?.name || "Dispatch Central",
                       businessPhone: business?.phone || "+91 98765 43210",
                       businessAddress: business?.address || undefined,
@@ -1945,7 +1911,7 @@ export default function BakerCustomersPage() {
                   )}
                 >
                   <Download size={14} />
-                  <span>Download Slip PDF</span>
+                  <span>Download Dispatch PDF</span>
                 </button>
                 <button
                   type="button"

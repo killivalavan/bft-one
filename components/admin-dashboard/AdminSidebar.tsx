@@ -604,7 +604,7 @@ export function AdminSidebar({
     },
     {
       id: "baker-dispatch",
-      label: "Daily Dispatch Slips",
+      label: "Quick Dispatch",
       href: "/b2b/dispatch",
       icon: Send,
       category: "OPERATIONS",
@@ -1832,7 +1832,7 @@ export function AdminSidebar({
                     This business workspace is currently configured for <strong>Cafe Retail POS</strong>.
                   </p>
                   <p className="text-slate-500">
-                    Wholesale dispatch slips, client account ledgers, returns adjustment, and bulk supply catalogs are locked for retail stores.
+                    Wholesale dispatches, client account ledgers, returns adjustment, and bulk supply catalogs are locked for retail stores.
                   </p>
                 </>
               )}

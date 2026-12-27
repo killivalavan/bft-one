@@ -444,7 +444,7 @@ export default function DispatchClientIntelligence({
                 ₹{pendingDues.toLocaleString("en-IN")}
               </p>
               <span className="text-[10px] font-semibold text-slate-500">
-                Across unpaid slips
+                Across unpaid dispatches
               </span>
             </div>
 
@@ -472,7 +472,7 @@ export default function DispatchClientIntelligence({
             <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
               <div className="flex items-center justify-between sm:justify-start gap-2 flex-wrap">
                 <span className="text-xs font-bold text-slate-600">
-                  Ranked breakdown across delivery slips
+                  Ranked breakdown across dispatches
                 </span>
                 <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap shrink-0">
                   {periodDateRanges.label}
@@ -662,7 +662,7 @@ export default function DispatchClientIntelligence({
                                     {data.name}
                                   </p>
                                   <span className="text-[10px] text-slate-400 font-medium">
-                                    Dispatched in {data.slipsCount} delivery slips
+                                    Dispatched in {data.slipsCount} dispatches
                                   </span>
                                 </div>
 
@@ -778,8 +778,8 @@ export default function DispatchClientIntelligence({
                                 {prod.name}
                               </p>
                               <p className="text-[10px] text-slate-400 font-medium">
-                                Across {prod.slipsCount} delivery slips • Avg{" "}
-                                {(prod.units / Math.max(prod.slipsCount, 1)).toFixed(1)} pcs/slip
+                                Across {prod.slipsCount} dispatches • Avg{" "}
+                                {(prod.units / Math.max(prod.slipsCount, 1)).toFixed(1)} pcs/dispatch
                               </p>
                             </div>
                           </div>
@@ -826,16 +826,16 @@ export default function DispatchClientIntelligence({
                 </div>
               ) : (
                 /* 3. ACCESSIBLE DATA TABLE VIEW */
-                <div className="table-scroll-container border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
-                  <table className="w-full text-left text-xs">
+                <div className="w-full border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
+                  <table className="w-full text-left text-[11px] sm:text-xs border-collapse">
                     <thead className="bg-slate-50 text-slate-600 font-extrabold border-b border-slate-200">
                       <tr>
-                        <th className="py-2.5 px-3">Rank</th>
-                        <th className="py-2.5 px-3">Product Name</th>
-                        <th className="py-2.5 px-3 text-right">Pieces</th>
-                        <th className="py-2.5 px-3 text-right">Revenue (₹)</th>
-                        <th className="py-2.5 px-3 text-right">Volume Share</th>
-                        <th className="py-2.5 px-3 text-right">Delivery Slips</th>
+                        <th className="py-2.5 px-2 sm:px-3">Rank</th>
+                        <th className="py-2.5 px-2 sm:px-3">Product</th>
+                        <th className="py-2.5 px-2 sm:px-3 text-right">Pieces</th>
+                        <th className="py-2.5 px-2 sm:px-3 text-right">Revenue</th>
+                        <th className="hidden sm:table-cell py-2.5 px-2 sm:px-3 text-right">Share</th>
+                        <th className="hidden md:table-cell py-2.5 px-2 sm:px-3 text-right">Dispatches</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -846,7 +846,7 @@ export default function DispatchClientIntelligence({
                             : 0;
                         return (
                           <tr key={p.name} className="hover:bg-blue-50/40 transition-colors">
-                            <td className="py-2.5 px-3 font-mono font-bold text-slate-500">
+                            <td className="py-2.5 px-2 sm:px-3 font-mono font-bold text-slate-500 whitespace-nowrap">
                               <span
                                 className={cn(
                                   "inline-flex items-center justify-center w-5 h-5 rounded text-[10.5px] font-bold",
@@ -862,17 +862,19 @@ export default function DispatchClientIntelligence({
                                 #{idx + 1}
                               </span>
                             </td>
-                            <td className="py-2.5 px-3 font-bold text-slate-800">{p.name}</td>
-                            <td className="py-2.5 px-3 text-right font-black tabular-nums text-slate-900">
+                            <td className="py-2.5 px-2 sm:px-3 font-bold text-slate-800 break-words whitespace-normal leading-snug">
+                              {p.name}
+                            </td>
+                            <td className="py-2.5 px-2 sm:px-3 text-right font-black tabular-nums text-slate-900 whitespace-nowrap">
                               {p.units} pcs
                             </td>
-                            <td className="py-2.5 px-3 text-right font-black text-emerald-700 tabular-nums">
+                            <td className="py-2.5 px-2 sm:px-3 text-right font-black text-emerald-700 tabular-nums whitespace-nowrap">
                               ₹{p.revenue.toLocaleString("en-IN")}
                             </td>
-                            <td className="py-2.5 px-3 text-right">
+                            <td className="hidden sm:table-cell py-2.5 px-2 sm:px-3 text-right whitespace-nowrap">
                               <div className="flex items-center justify-end gap-2">
                                 <span className="font-semibold text-slate-600">{sharePct}%</span>
-                                <div className="w-12 bg-slate-100 h-1.5 rounded-full overflow-hidden hidden sm:block">
+                                <div className="w-12 bg-slate-100 h-1.5 rounded-full overflow-hidden hidden md:block">
                                   <div
                                     className="bg-blue-600 h-full rounded-full"
                                     style={{ width: `${sharePct}%` }}
@@ -880,7 +882,7 @@ export default function DispatchClientIntelligence({
                                 </div>
                               </div>
                             </td>
-                            <td className="py-2.5 px-3 text-right font-semibold text-slate-500">
+                            <td className="hidden md:table-cell py-2.5 px-2 sm:px-3 text-right font-semibold text-slate-500 whitespace-nowrap">
                               {p.slipsCount} slips
                             </td>
                           </tr>
@@ -1035,35 +1037,37 @@ export default function DispatchClientIntelligence({
                   </ResponsiveContainer>
                 </div>
               ) : (
-                <div className="table-scroll-container border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
-                  <table className="w-full text-left text-xs">
+                <div className="w-full border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
+                  <table className="w-full text-left text-[11px] sm:text-xs border-collapse">
                     <thead className="bg-slate-50 text-slate-600 font-extrabold border-b border-slate-200">
                       <tr>
-                        <th className="py-2.5 px-3">Partner Client</th>
-                        <th className="py-2.5 px-3 text-right">Billed (₹)</th>
-                        <th className="py-2.5 px-3 text-right">Settled (₹)</th>
-                        <th className="py-2.5 px-3 text-right">Dues (₹)</th>
-                        <th className="py-2.5 px-3 text-right">Pieces</th>
-                        <th className="py-2.5 px-3 text-right">Status</th>
+                        <th className="py-2.5 px-2 sm:px-3">Partner Client</th>
+                        <th className="py-2.5 px-2 sm:px-3 text-right">Billed</th>
+                        <th className="hidden sm:table-cell py-2.5 px-2 sm:px-3 text-right">Settled</th>
+                        <th className="py-2.5 px-2 sm:px-3 text-right">Dues</th>
+                        <th className="hidden md:table-cell py-2.5 px-2 sm:px-3 text-right">Pieces</th>
+                        <th className="py-2.5 px-2 sm:px-3 text-right">Status</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {clientAnalytics.map((c) => (
                         <tr key={c.name} className="hover:bg-indigo-50/30 transition-colors">
-                          <td className="py-2.5 px-3 font-bold text-slate-800">{c.name}</td>
-                          <td className="py-2.5 px-3 text-right font-black tabular-nums">
+                          <td className="py-2.5 px-2 sm:px-3 font-bold text-slate-800 break-words whitespace-normal leading-snug">
+                            {c.name}
+                          </td>
+                          <td className="py-2.5 px-2 sm:px-3 text-right font-black tabular-nums whitespace-nowrap">
                             ₹{c.billed.toLocaleString("en-IN")}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-black text-emerald-700 tabular-nums">
+                          <td className="hidden sm:table-cell py-2.5 px-2 sm:px-3 text-right font-black text-emerald-700 tabular-nums whitespace-nowrap">
                             ₹{c.paid.toLocaleString("en-IN")}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-black text-rose-600 tabular-nums">
+                          <td className="py-2.5 px-2 sm:px-3 text-right font-black text-rose-600 tabular-nums whitespace-nowrap">
                             {c.unpaid > 0 ? `₹${c.unpaid.toLocaleString("en-IN")}` : "₹0"}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-semibold text-slate-500">
+                          <td className="hidden md:table-cell py-2.5 px-2 sm:px-3 text-right font-semibold text-slate-500 whitespace-nowrap">
                             {c.units} pcs
                           </td>
-                          <td className="py-2.5 px-3 text-right">
+                          <td className="py-2.5 px-2 sm:px-3 text-right whitespace-nowrap">
                             {c.unpaid > 0 ? (
                               <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">
                                 Unsettled

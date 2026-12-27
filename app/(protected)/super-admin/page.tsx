@@ -2329,15 +2329,15 @@ export default function SuperAdminPage() {
                   No archived stores match your filter.
                 </div>
               ) : (
-                <div className="table-scroll-container">
-                  <table className="w-full text-left border-collapse min-w-[760px]">
+                <div className="w-full">
+                  <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="bg-[#F8FAFC] text-[#475569] text-[11px] uppercase tracking-wider font-bold border-b border-[#E2E8F0]">
-                        <th className="py-3 px-4">Workspace &amp; ID</th>
-                        <th className="py-3 px-4">Former Subdomain</th>
-                        <th className="py-3 px-4">Admin Contact</th>
-                        <th className="py-3 px-4">Plan</th>
-                        <th className="py-3 px-4">Offboarded At</th>
+                      <tr className="bg-[#F8FAFC] text-[#475569] text-[10.5px] xl:text-[11px] uppercase tracking-wider font-bold border-b border-[#E2E8F0]">
+                        <th className="py-3 px-2.5 xl:px-4">Workspace &amp; ID</th>
+                        <th className="hidden md:table-cell py-3 px-2.5 xl:px-4">Former Subdomain</th>
+                        <th className="hidden sm:table-cell py-3 px-2.5 xl:px-4">Admin Contact</th>
+                        <th className="py-3 px-2.5 xl:px-4">Plan</th>
+                        <th className="py-3 px-2.5 xl:px-4">Offboarded At</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E2E8F0] text-xs">
@@ -2345,7 +2345,7 @@ export default function SuperAdminPage() {
                         const archiveKey = `del_${d.id}`;
                         return (
                           <tr key={d.id} className="hover:bg-slate-50/80">
-                            <td className="py-3 px-4 font-bold text-[#0F172A]">
+                            <td className="py-3 px-2.5 xl:px-4 font-bold text-[#0F172A]">
                               <div className="flex items-center gap-2 flex-wrap">
                                 <span>{d.name}</span>
                                 {d.store_id && (
@@ -2355,17 +2355,17 @@ export default function SuperAdminPage() {
                                 )}
                               </div>
                             </td>
-                            <td className="py-3 px-4 font-mono text-slate-600">
+                            <td className="hidden md:table-cell py-3 px-2.5 xl:px-4 font-mono text-slate-600 break-all whitespace-normal">
                               {d.slug ? `${d.slug}.countercub.com` : "—"}
                             </td>
-                            <td className="py-3 px-4 font-mono text-slate-700">
-                              <div className="inline-flex items-center gap-1.5">
-                                <span>{formatAdminEmail(archiveKey, d.admin_email)}</span>
+                            <td className="hidden sm:table-cell py-3 px-2.5 xl:px-4 font-mono text-slate-700">
+                              <div className="inline-flex items-center gap-1.5 flex-wrap">
+                                <span className="break-all">{formatAdminEmail(archiveKey, d.admin_email)}</span>
                                 {piiMasked && d.admin_email.includes("@") && (
                                   <button
                                     type="button"
                                     onClick={() => toggleRevealEmail(archiveKey)}
-                                    className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                                    className="text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
                                     title={revealedEmails[archiveKey] ? "Hide email" : "Reveal email"}
                                   >
                                     {revealedEmails[archiveKey] ? <EyeOff size={12} /> : <Eye size={12} />}
@@ -2373,12 +2373,12 @@ export default function SuperAdminPage() {
                                 )}
                               </div>
                             </td>
-                            <td className="py-3 px-4">
+                            <td className="py-3 px-2.5 xl:px-4 whitespace-nowrap">
                               <span className="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-slate-100 text-slate-700">
                                 {d.plan_type}
                               </span>
                             </td>
-                            <td className="py-3 px-4 text-slate-500">
+                            <td className="py-3 px-2.5 xl:px-4 text-slate-500 whitespace-nowrap">
                               {d.deleted_at ? new Date(d.deleted_at).toLocaleDateString() : "—"}
                             </td>
                           </tr>
@@ -2399,16 +2399,16 @@ export default function SuperAdminPage() {
           ) : (
             <>
               {viewMode === "table" && (
-                <div className="hidden md:block table-scroll-container">
-              <table className="w-full text-left border-collapse min-w-[880px]">
+                <div className="hidden lg:block w-full">
+              <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-[#F8FAFC] text-[#475569] text-[11px] uppercase tracking-wider font-bold border-b border-[#E2E8F0]">
-                    <th className="py-3 px-5">Workspace</th>
-                    <th className="py-3 px-4">Plan &amp; Seats</th>
-                    <th className="py-3 px-4">Store Admin</th>
-                    <th className="py-3 px-4">Modules &amp; Tickets</th>
-                    <th className="py-3 px-4 text-center">Status</th>
-                    <th className="py-3 px-5 text-right">Actions</th>
+                  <tr className="bg-[#F8FAFC] text-[#475569] text-[10.5px] xl:text-[11px] uppercase tracking-wider font-bold border-b border-[#E2E8F0]">
+                    <th className="py-3 px-3 xl:px-5">Workspace</th>
+                    <th className="py-3 px-2.5 xl:px-4">Plan &amp; Seats</th>
+                    <th className="py-3 px-2.5 xl:px-4">Store Admin</th>
+                    <th className="py-3 px-2.5 xl:px-4">Modules &amp; Tickets</th>
+                    <th className="py-3 px-2.5 xl:px-4 text-center">Status</th>
+                    <th className="py-3 px-3 xl:px-5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2E8F0] text-xs bg-white">
@@ -2657,7 +2657,7 @@ export default function SuperAdminPage() {
               <div
                 className={cn(
                   "p-3.5 sm:p-5 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4",
-                  viewMode === "table" && "md:hidden"
+                  viewMode === "table" && "lg:hidden"
                 )}
               >
               {filteredBusinesses.map((biz) => {

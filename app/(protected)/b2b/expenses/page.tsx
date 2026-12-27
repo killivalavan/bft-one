@@ -12,8 +12,8 @@ import {
   Receipt, Plus, Trash2, TrendingDown, DollarSign, Calendar,
   PieChart, Search, ArrowRight, ShoppingBag
 } from "lucide-react";
-import { useB2BExpenses, useRecordExpenseMutation } from "@/lib/hooks/useB2BData";
-import { type BakerExpense, EXPENSE_CATEGORIES } from "@/lib/utils/bakerUtils";
+import { useB2BExpenses, useRecordExpenseMutation, useDeleteExpenseMutation } from "@/lib/hooks/useB2BData";
+import { type BakerExpense, EXPENSE_CATEGORIES, toLocalIsoDate } from "@/lib/utils/bakerUtils";
 
 export default function BakerExpensesPage() {
   const { business } = useTenant();
@@ -33,6 +33,7 @@ export default function BakerExpensesPage() {
   // Authoritative cloud expenses via TanStack Query
   const { data: cloudExpenses } = useB2BExpenses(bizId);
   const recordExpenseMutation = useRecordExpenseMutation(bizId);
+  const deleteExpenseMutation = useDeleteExpenseMutation(bizId);
 
   // Synchronize cloud expenses from TanStack Query
   useEffect(() => {
@@ -79,8 +80,8 @@ export default function BakerExpensesPage() {
     const updated = [newExp, ...expenses];
     saveExpenses(updated);
 
-    // Asynchronously persist to Supabase via TanStack mutation
-    recordExpenseMutation.mutateAsync(newExp).catch((err) => {
+    // Asynchronously persist to Supabase via TanStack mutation (with exact local ISO date)
+    recordExpenseMutation.mutateAsync({ ...newExp, dateIso: toLocalIsoDate(new Date()) }).catch((err) => {
       console.warn("Cloud expense note:", err);
     });
 
@@ -92,8 +93,17 @@ export default function BakerExpensesPage() {
   };
 
   const handleDeleteExpense = (id: string, expName: string) => {
+    const prev = expenses;
     const updated = expenses.filter((e) => e.id !== id);
     saveExpenses(updated);
+    deleteExpenseMutation.mutateAsync(id).catch((err) => {
+      saveExpenses(prev);
+      toast({
+        title: "Failed to delete expense",
+        description: err?.message || "Could not reach server.",
+        variant: "error",
+      });
+    });
     toast({ title: "Expense Deleted", description: `Removed ${expName}` });
   };
 
@@ -119,7 +129,7 @@ export default function BakerExpensesPage() {
     <div className="w-full max-w-6xl group-data-[sidebar-collapsed=true]:max-w-none mx-auto space-y-6">
       {/* Top Header Card - docks cleanly below AppShell mobile header on mobile */}
       <div className="sticky top-14 md:top-0 z-20 w-full px-1 sm:px-2 md:px-0 bg-[#F8FAFC] pt-1.5 sm:pt-2 md:pt-3 pb-2.5 sm:pb-3 transition-all">
-        <div className="w-full px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3 sm:gap-4 bg-white rounded-3xl border border-[#E2E8F0] shadow-xs">
+        <div className="w-full px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 bg-white rounded-3xl border border-[#E2E8F0] shadow-xs">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center font-bold text-lg sm:text-xl shadow-2xs shrink-0">
               💸
@@ -217,7 +227,7 @@ export default function BakerExpensesPage() {
         </div>
 
         {/* MOBILE VIEW: Vertical Card Feed (Zero horizontal scrolling; matching other B2B tables) */}
-        <div className="md:hidden space-y-3">
+        <div className="lg:hidden space-y-3">
           {filteredExpenses.map((exp) => (
             <div
               key={exp.id}
@@ -281,17 +291,17 @@ export default function BakerExpensesPage() {
           )}
         </div>
 
-        {/* DESKTOP VIEW: Full Table (Visible on md and larger) */}
-        <div className="hidden md:block bg-white rounded-3xl border border-[#E2E8F0] shadow-xs overflow-hidden">
-          <div className="table-scroll-container">
-            <table className="w-full min-w-[580px] text-left border-collapse">
+        {/* DESKTOP VIEW: Responsive Table (Visible on lg and larger) */}
+        <div className="hidden lg:block bg-white rounded-3xl border border-[#E2E8F0] shadow-xs overflow-hidden">
+          <div className="w-full">
+            <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider">
-                  <th className="py-3 px-4">Item / Description</th>
-                  <th className="py-3 px-4">Category</th>
-                  <th className="py-3 px-4">Date</th>
-                  <th className="py-3 px-4">Amount (₹)</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+                <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[10.5px] xl:text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider">
+                  <th className="py-3 px-3 xl:px-4">Item / Description</th>
+                  <th className="py-3 px-3 xl:px-4">Category</th>
+                  <th className="py-3 px-3 xl:px-4">Date</th>
+                  <th className="py-3 px-3 xl:px-4">Amount (₹)</th>
+                  <th className="py-3 px-3 xl:px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F1F5F9] text-xs font-semibold text-[#0F172A]">

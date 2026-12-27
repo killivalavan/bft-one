@@ -18,6 +18,7 @@ import {
   type BakerProduct,
   capitalizeWords,
   formatCafeName,
+  getB2BSlipRemainingDue,
 } from "@/lib/utils/bakerUtils";
 import { summarizeB2BSlip } from "@/lib/utils/b2bSlipWhatsapp";
 import { useB2BWorkspace } from "@/lib/hooks/useB2BData";
@@ -227,11 +228,7 @@ export default function BakerReportsPage() {
       const slipAmount = Number(inv.totalAmount !== undefined ? inv.totalAmount : (inv.total_amount ?? 0));
       map[cafeName].revenue += slipAmount;
 
-      const invStatus = String(inv.status || "").toLowerCase();
-      const isUnpaid = invStatus !== "paid" && (invStatus === "unpaid" || invStatus === "pending" || (Number(inv.balanceDue ?? inv.balance_due ?? 0) > 0));
-      if (isUnpaid) {
-        map[cafeName].unpaidDues += Number(inv.balanceDue !== undefined ? inv.balanceDue : (inv.balance_due !== undefined ? inv.balance_due : slipAmount));
-      }
+      map[cafeName].unpaidDues += getB2BSlipRemainingDue(inv);
 
       // Compute item-level cost (only delivered items incur new production cost; returns deduct revenue with ₹0 new cost)
       const slipSummary = summarizeB2BSlip(inv);
@@ -241,7 +238,7 @@ export default function BakerReportsPage() {
         const itName = (it.name || "").trim().toLowerCase();
         const pInfo = productCostMap[itName];
         const isUnverifiedImportItem = it.has_verified_cost === false || (pInfo && pInfo.has_verified_cost === false);
-        const unitCost = isUnverifiedImportItem ? Number(it.making_cost ?? pInfo?.making_cost ?? 0) : (pInfo ? pInfo.making_cost : (Number(it.rate) || 0) * 0.4);
+        const unitCost = isUnverifiedImportItem ? Number(it.making_cost ?? pInfo?.making_cost ?? 0) : (pInfo ? pInfo.making_cost : Math.round((Number(it.rate) || 0) * 0.42));
         slipCost += qty * unitCost;
       });
 
@@ -421,7 +418,7 @@ export default function BakerReportsPage() {
     if (filteredInvoices.length === 0) {
       toast({
         title: "No Data",
-        description: "No delivery slips recorded for the selected period.",
+        description: "No dispatches recorded for the selected period.",
         variant: "error",
       });
       return;
@@ -433,7 +430,7 @@ export default function BakerReportsPage() {
       // Export Café-wise Profit Breakdown
       csvContent += `CAFE PROFIT STATEMENT - ${periodLabel.toUpperCase()}\n`;
       csvContent += `Generated Date: ${format(new Date(), "dd-MMM-yyyy")}\n\n`;
-      csvContent += "Cafe / Store Name,Delivery Slips,Billed Revenue (INR),Production Cost (INR),Net Profit (INR),Profit Margin (%),Pending Dues (INR)\n";
+      csvContent += "Cafe / Store Name,Dispatches,Billed Revenue (INR),Production Cost (INR),Net Profit (INR),Profit Margin (%),Pending Dues (INR)\n";
 
       cafeProfitData.forEach((c) => {
         csvContent += `${sanitizeCsvCell(c.cafeName)},${c.slipsCount},${c.revenue},${Math.round(c.cost)},${Math.round(c.profit)},${c.marginPct}%,${c.unpaidDues}\n`;
@@ -475,7 +472,7 @@ export default function BakerReportsPage() {
     <div className="w-full max-w-6xl group-data-[sidebar-collapsed=true]:max-w-none mx-auto space-y-6">
       {/* Top Header Card - docks cleanly below AppShell mobile header on mobile */}
       <div className="sticky top-14 md:top-0 z-20 w-full px-1 sm:px-2 md:px-0 bg-[#F8FAFC] pt-1.5 sm:pt-2 md:pt-3 pb-2.5 sm:pb-3 transition-all">
-        <div className="w-full px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3 sm:gap-4 bg-white rounded-3xl border border-[#E2E8F0] shadow-xs">
+        <div className="w-full px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 bg-white rounded-3xl border border-[#E2E8F0] shadow-xs">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center font-bold text-lg sm:text-xl shadow-2xs shrink-0">
               📊
@@ -576,7 +573,7 @@ export default function BakerReportsPage() {
                   </>
                 ) : (
                   <>
-                    <strong className="text-[#0F172A] font-extrabold">{filteredInvoices.length}</strong> delivery {filteredInvoices.length === 1 ? "slip" : "slips"}
+                    <strong className="text-[#0F172A] font-extrabold">{filteredInvoices.length}</strong> {filteredInvoices.length === 1 ? "dispatch" : "dispatches"}
                     {periodMode !== "all" && (
                       <span className="text-slate-400 font-medium"> in {periodLabel}</span>
                     )}
@@ -859,7 +856,7 @@ export default function BakerReportsPage() {
         {activeView === "cafe" && (
           <div className="space-y-3">
             {/* Mobile Cards View (Visible on < md) */}
-            <div className="block md:hidden space-y-3">
+            <div className="block lg:hidden space-y-3">
               {filteredCafes.map((c, idx) => (
                 <div key={c.cafeName} className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-3">
                   <div className="flex items-center justify-between gap-2">
@@ -935,7 +932,7 @@ export default function BakerReportsPage() {
                 <div className="p-4 rounded-2xl bg-slate-900 text-white space-y-2">
                   <div className="flex items-center justify-between text-xs font-bold text-slate-300">
                     <span>Period Total ({periodLabel})</span>
-                    <span>{filteredInvoices.length} Slips</span>
+                    <span>{filteredInvoices.length} Dispatches</span>
                   </div>
                   <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-800 text-center">
                     <div>
@@ -960,63 +957,63 @@ export default function BakerReportsPage() {
               )}
             </div>
 
-            {/* Desktop Table View (Hidden on mobile, visible on >= md) */}
-            <div className="hidden md:block bg-white rounded-3xl border border-[#E2E8F0] shadow-xs overflow-hidden">
-              <div className="table-scroll-container">
+            {/* Desktop Table View (Hidden on mobile/tablet, visible on >= lg) */}
+            <div className="hidden lg:block bg-white rounded-3xl border border-[#E2E8F0] shadow-xs overflow-hidden">
+              <div className="w-full">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider whitespace-nowrap">
-                      <th className="py-3.5 px-4 min-w-[200px] whitespace-nowrap">Partner Café</th>
-                      <th className="py-3.5 px-4 text-center whitespace-nowrap">Deliveries</th>
-                      <th className="py-3.5 px-4 text-right whitespace-nowrap">Billed Revenue (₹)</th>
-                      <th className="py-3.5 px-4 text-right whitespace-nowrap">Making Cost (₹)</th>
-                      <th className="py-3.5 px-4 text-right whitespace-nowrap">Net Profit (₹)</th>
-                      <th className="py-3.5 px-4 text-center whitespace-nowrap">Profit Margin</th>
-                      <th className="py-3.5 px-4 text-right whitespace-nowrap">Pending Dues</th>
+                    <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[10px] xl:text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider">
+                      <th className="py-3 px-2.5 xl:px-4">Partner Café</th>
+                      <th className="py-3 px-2 xl:px-4 text-center">Deliveries</th>
+                      <th className="py-3 px-2 xl:px-4 text-right">Billed (₹)</th>
+                      <th className="py-3 px-2 xl:px-4 text-right">Cost (₹)</th>
+                      <th className="py-3 px-2 xl:px-4 text-right">Net Profit</th>
+                      <th className="py-3 px-2 xl:px-4 text-center">Margin</th>
+                      <th className="py-3 px-2.5 xl:px-4 text-right">Pending Dues</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#F1F5F9] text-xs font-semibold text-[#0F172A]">
+                  <tbody className="divide-y divide-[#F1F5F9] text-[11.5px] xl:text-xs font-semibold text-[#0F172A]">
                     {filteredCafes.map((c, idx) => (
                       <tr key={c.cafeName} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <div className="flex items-center gap-2.5">
-                            <span className="w-6 h-6 rounded-lg bg-slate-100 text-slate-600 font-bold flex items-center justify-center text-[10px] shrink-0">
+                        <td className="py-3 px-2.5 xl:px-4">
+                          <div className="flex items-start gap-2 min-w-0">
+                            <span className="w-6 h-6 rounded-lg bg-slate-100 text-slate-600 font-bold flex items-center justify-center text-[10px] shrink-0 mt-0.5">
                               #{idx + 1}
                             </span>
-                            <div>
-                              <p className="font-extrabold text-sm text-[#0F172A] tracking-tight font-sans whitespace-nowrap">{formatCafeName(c.cafeName)}</p>
-                              <span className="text-[11px] text-[#64748B] font-medium whitespace-nowrap">Partner Store</span>
+                            <div className="min-w-0">
+                              <p className="font-extrabold text-xs xl:text-sm text-[#0F172A] tracking-tight font-sans break-words whitespace-normal leading-snug">{formatCafeName(c.cafeName)}</p>
+                              <span className="text-[10.5px] text-[#64748B] font-medium">Partner Store</span>
                             </div>
                           </div>
                         </td>
-                        <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-bold whitespace-nowrap">
+                        <td className="py-3 px-2 xl:px-4 text-center whitespace-nowrap">
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10.5px] xl:text-[11px] font-bold whitespace-nowrap">
                             {c.slipsCount} slip{c.slipsCount === 1 ? "" : "s"}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 text-right font-bold text-[#0F172A] whitespace-nowrap tabular-nums">
+                        <td className="py-3 px-2 xl:px-4 text-right font-bold text-[#0F172A] whitespace-nowrap tabular-nums">
                           ₹{c.revenue.toLocaleString("en-IN")}
                         </td>
-                        <td className="py-3.5 px-4 text-right font-medium text-slate-600 whitespace-nowrap tabular-nums">
+                        <td className="py-3 px-2 xl:px-4 text-right font-medium text-slate-600 whitespace-nowrap tabular-nums">
                           ₹{Math.round(c.cost).toLocaleString("en-IN")}
                         </td>
                         <td className={cn(
-                          "py-3.5 px-4 text-right font-black whitespace-nowrap text-sm tabular-nums",
+                          "py-3 px-2 xl:px-4 text-right font-black whitespace-nowrap text-xs xl:text-sm tabular-nums",
                           c.profit >= 0 ? "text-emerald-600" : "text-rose-600"
                         )}>
                           {c.profit >= 0 ? "+" : ""}₹{Math.round(c.profit).toLocaleString("en-IN")}
                         </td>
-                        <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                        <td className="py-3 px-2 xl:px-4 text-center whitespace-nowrap">
                           <span className={cn(
-                            "px-2.5 py-0.5 rounded-full text-[10px] font-black border whitespace-nowrap",
+                            "px-2 py-0.5 rounded-full text-[10px] font-black border whitespace-nowrap",
                             c.marginPct >= 0
                               ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                               : "bg-rose-50 text-rose-700 border-rose-200"
                           )}>
-                            {c.marginPct}% Margin
+                            {c.marginPct}%
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 text-right whitespace-nowrap tabular-nums">
+                        <td className="py-3 px-2.5 xl:px-4 text-right whitespace-nowrap tabular-nums">
                           {c.unpaidDues > 0 ? (
                             <span className="font-extrabold text-rose-600 text-xs whitespace-nowrap">
                               ₹{c.unpaidDues.toLocaleString("en-IN")}
@@ -1031,7 +1028,7 @@ export default function BakerReportsPage() {
                     ))}
                     {filteredCafes.length === 0 && (
                       <tr>
-                        <td colSpan={7} className="py-12 text-center text-slate-400 font-semibold whitespace-nowrap">
+                        <td colSpan={7} className="py-12 text-center text-slate-400 font-semibold">
                           No café sales recorded for {periodLabel}.
                         </td>
                       </tr>
@@ -1039,25 +1036,25 @@ export default function BakerReportsPage() {
                   </tbody>
                   {/* Total Summary Footer Row */}
                   {filteredCafes.length > 0 && (
-                    <tfoot className="bg-[#F8FAFC] border-t-2 border-slate-200 font-extrabold text-xs text-[#0F172A]">
+                    <tfoot className="bg-[#F8FAFC] border-t-2 border-slate-200 font-extrabold text-[11.5px] xl:text-xs text-[#0F172A]">
                       <tr>
-                        <td className="py-3 px-4">Period Total ({periodLabel})</td>
-                        <td className="py-3 px-4 text-center">{filteredInvoices.length} Slips</td>
-                        <td className="py-3 px-4 text-right font-black tabular-nums">₹{periodTotalRevenue.toLocaleString("en-IN")}</td>
-                        <td className="py-3 px-4 text-right text-slate-600 tabular-nums">₹{Math.round(periodTotalCost).toLocaleString("en-IN")}</td>
+                        <td className="py-3 px-2.5 xl:px-4">Period Total ({periodLabel})</td>
+                        <td className="py-3 px-2 xl:px-4 text-center">{filteredInvoices.length} Slips</td>
+                        <td className="py-3 px-2 xl:px-4 text-right font-black tabular-nums">₹{periodTotalRevenue.toLocaleString("en-IN")}</td>
+                        <td className="py-3 px-2 xl:px-4 text-right text-slate-600 tabular-nums">₹{Math.round(periodTotalCost).toLocaleString("en-IN")}</td>
                         <td className={cn(
-                          "py-3 px-4 text-right text-sm font-black tabular-nums",
+                          "py-3 px-2 xl:px-4 text-right text-xs xl:text-sm font-black tabular-nums",
                           isProfitPositive ? "text-emerald-700" : "text-rose-600"
                         )}>
                           {isProfitPositive ? "+" : ""}₹{Math.round(periodTotalProfit).toLocaleString("en-IN")}
                         </td>
                         <td className={cn(
-                          "py-3 px-4 text-center",
+                          "py-3 px-2 xl:px-4 text-center",
                           isMarginPositive ? "text-emerald-700" : "text-rose-600"
                         )}>
                           {periodMarginPct}% Avg
                         </td>
-                        <td className="py-3 px-4 text-right">-</td>
+                        <td className="py-3 px-2.5 xl:px-4 text-right">-</td>
                       </tr>
                     </tfoot>
                   )}
@@ -1073,7 +1070,7 @@ export default function BakerReportsPage() {
         {activeView === "product" && (
           <div className="space-y-3">
             {/* Mobile Cards View (Visible on < md) */}
-            <div className="block md:hidden space-y-3">
+            <div className="block lg:hidden space-y-3">
               {filteredProducts.map((p, idx) => (
                 <div key={p.productName} className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-2xs space-y-3">
                   <div className="flex items-center justify-between gap-2">
@@ -1176,60 +1173,60 @@ export default function BakerReportsPage() {
               )}
             </div>
 
-            {/* Desktop Table View (Hidden on mobile, visible on >= md) */}
-            <div className="hidden md:block bg-white rounded-3xl border border-[#E2E8F0] shadow-xs overflow-hidden">
-              <div className="table-scroll-container">
+            {/* Desktop Table View (Hidden on mobile/tablet, visible on >= lg) */}
+            <div className="hidden lg:block bg-white rounded-3xl border border-[#E2E8F0] shadow-xs overflow-hidden">
+              <div className="w-full">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider whitespace-nowrap">
-                      <th className="py-3.5 px-4 min-w-[200px] whitespace-nowrap">Catalog Product</th>
-                      <th className="py-3.5 px-4 text-center whitespace-nowrap">Pieces Dispatched</th>
-                      <th className="py-3.5 px-4 text-right whitespace-nowrap">Selling Price (₹)</th>
-                      <th className="py-3.5 px-4 text-right whitespace-nowrap">Production Cost (₹)</th>
-                      <th className="py-3.5 px-4 text-right whitespace-nowrap">Total Revenue (₹)</th>
-                      <th className="py-3.5 px-4 text-right whitespace-nowrap">Total Cost (₹)</th>
-                      <th className="py-3.5 px-4 text-right whitespace-nowrap">Net Profit (₹)</th>
-                      <th className="py-3.5 px-4 text-center whitespace-nowrap">Margin (%)</th>
+                    <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[10px] xl:text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider">
+                      <th className="py-3 px-2.5 xl:px-4">Catalog Product</th>
+                      <th className="py-3 px-2 xl:px-3 text-center">Qty</th>
+                      <th className="py-3 px-2 xl:px-3 text-right">Sell (₹)</th>
+                      <th className="py-3 px-2 xl:px-3 text-right">Cost (₹)</th>
+                      <th className="py-3 px-2 xl:px-3 text-right">Revenue (₹)</th>
+                      <th className="py-3 px-2 xl:px-3 text-right">Total Cost</th>
+                      <th className="py-3 px-2 xl:px-3 text-right">Net Profit</th>
+                      <th className="py-3 px-2.5 xl:px-4 text-center">Margin</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#F1F5F9] text-xs font-semibold text-[#0F172A]">
+                  <tbody className="divide-y divide-[#F1F5F9] text-[11.5px] xl:text-xs font-semibold text-[#0F172A]">
                     {filteredProducts.map((p, idx) => (
                       <tr key={p.productName} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <div className="flex items-center gap-2.5">
-                            <span className="w-6 h-6 rounded-lg bg-blue-50 text-blue-700 font-bold flex items-center justify-center text-[10px] shrink-0">
+                        <td className="py-3 px-2.5 xl:px-4">
+                          <div className="flex items-start gap-2 min-w-0">
+                            <span className="w-6 h-6 rounded-lg bg-blue-50 text-blue-700 font-bold flex items-center justify-center text-[10px] shrink-0 mt-0.5">
                               #{idx + 1}
                             </span>
-                            <div>
-                              <p className="font-extrabold text-sm text-[#0F172A] tracking-tight font-sans whitespace-nowrap">{capitalizeWords(p.productName)}</p>
-                              <span className="text-[11px] text-[#64748B] font-medium whitespace-nowrap">Catalog Item</span>
+                            <div className="min-w-0">
+                              <p className="font-extrabold text-xs xl:text-sm text-[#0F172A] tracking-tight font-sans break-words whitespace-normal leading-snug">{capitalizeWords(p.productName)}</p>
+                              <span className="text-[10.5px] text-[#64748B] font-medium">Catalog Item</span>
                             </div>
                           </div>
                         </td>
-                        <td className="py-3.5 px-4 text-center whitespace-nowrap font-black text-blue-600 tabular-nums">
+                        <td className="py-3 px-2 xl:px-3 text-center whitespace-nowrap font-black text-blue-600 tabular-nums">
                           {p.piecesSold} pcs
                         </td>
-                        <td className="py-3.5 px-4 text-right whitespace-nowrap text-[#0F172A] tabular-nums">
+                        <td className="py-3 px-2 xl:px-3 text-right whitespace-nowrap text-[#0F172A] tabular-nums">
                           ₹{p.sellingPrice}
                         </td>
-                        <td className="py-3.5 px-4 text-right whitespace-nowrap text-slate-500 tabular-nums">
+                        <td className="py-3 px-2 xl:px-3 text-right whitespace-nowrap text-slate-500 tabular-nums">
                           ₹{p.makingCost}
                         </td>
-                        <td className="py-3.5 px-4 text-right font-bold text-[#0F172A] whitespace-nowrap tabular-nums">
+                        <td className="py-3 px-2 xl:px-3 text-right font-bold text-[#0F172A] whitespace-nowrap tabular-nums">
                           ₹{p.revenue.toLocaleString("en-IN")}
                         </td>
-                        <td className="py-3.5 px-4 text-right font-medium text-slate-600 whitespace-nowrap tabular-nums">
+                        <td className="py-3 px-2 xl:px-3 text-right font-medium text-slate-600 whitespace-nowrap tabular-nums">
                           ₹{Math.round(p.cost).toLocaleString("en-IN")}
                         </td>
                         <td className={cn(
-                          "py-3.5 px-4 text-right font-black whitespace-nowrap text-sm tabular-nums",
+                          "py-3 px-2 xl:px-3 text-right font-black whitespace-nowrap text-xs xl:text-sm tabular-nums",
                           p.profit >= 0 ? "text-emerald-600" : "text-rose-600"
                         )}>
                           {p.profit >= 0 ? "+" : ""}₹{Math.round(p.profit).toLocaleString("en-IN")}
                         </td>
-                        <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                        <td className="py-3 px-2.5 xl:px-4 text-center whitespace-nowrap">
                           <span className={cn(
-                            "px-2.5 py-0.5 rounded-full text-[10px] font-black border whitespace-nowrap",
+                            "px-2 py-0.5 rounded-full text-[10px] font-black border whitespace-nowrap",
                             p.marginPct >= 0
                               ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                               : "bg-rose-50 text-rose-700 border-rose-200"
@@ -1241,7 +1238,7 @@ export default function BakerReportsPage() {
                     ))}
                     {filteredProducts.length === 0 && (
                       <tr>
-                        <td colSpan={8} className="py-12 text-center text-slate-400 font-semibold whitespace-nowrap">
+                        <td colSpan={8} className="py-12 text-center text-slate-400 font-semibold">
                           No product sales recorded for {periodLabel}.
                         </td>
                       </tr>
@@ -1249,18 +1246,18 @@ export default function BakerReportsPage() {
                   </tbody>
                   {/* Total Summary Footer Row */}
                   {filteredProducts.length > 0 && (
-                    <tfoot className="bg-[#F8FAFC] border-t-2 border-slate-200 font-extrabold text-xs text-[#0F172A]">
+                    <tfoot className="bg-[#F8FAFC] border-t-2 border-slate-200 font-extrabold text-[11.5px] xl:text-xs text-[#0F172A]">
                       <tr>
-                        <td className="py-3 px-4 whitespace-nowrap">Period Total ({periodLabel})</td>
-                        <td className="py-3 px-4 text-center text-blue-700 font-black whitespace-nowrap tabular-nums">
+                        <td className="py-3 px-2.5 xl:px-4">Period Total ({periodLabel})</td>
+                        <td className="py-3 px-2 xl:px-3 text-center text-blue-700 font-black whitespace-nowrap tabular-nums">
                           {filteredProducts.reduce((acc, p) => acc + p.piecesSold, 0)} pcs
                         </td>
-                        <td className="py-3 px-4 text-right whitespace-nowrap">-</td>
-                        <td className="py-3 px-4 text-right whitespace-nowrap">-</td>
-                        <td className="py-3 px-4 text-right font-black whitespace-nowrap tabular-nums">₹{periodTotalRevenue.toLocaleString("en-IN")}</td>
-                        <td className="py-3 px-4 text-right text-slate-600 whitespace-nowrap tabular-nums">₹{Math.round(periodTotalCost).toLocaleString("en-IN")}</td>
+                        <td className="py-3 px-2 xl:px-3 text-right">-</td>
+                        <td className="py-3 px-2 xl:px-3 text-right">-</td>
+                        <td className="py-3 px-2 xl:px-3 text-right font-black whitespace-nowrap tabular-nums">₹{periodTotalRevenue.toLocaleString("en-IN")}</td>
+                        <td className="py-3 px-2 xl:px-3 text-right text-slate-600 whitespace-nowrap tabular-nums">₹{Math.round(periodTotalCost).toLocaleString("en-IN")}</td>
                         <td className={cn(
-                          "py-3 px-4 text-right text-sm font-black whitespace-nowrap tabular-nums",
+                          "py-3 px-2 xl:px-3 text-right text-xs xl:text-sm font-black whitespace-nowrap tabular-nums",
                           isProfitPositive ? "text-emerald-700" : "text-rose-600"
                         )}>
                           {isProfitPositive ? "+" : ""}₹{Math.round(periodTotalProfit).toLocaleString("en-IN")}

@@ -40,7 +40,7 @@ interface SupportTicket {
 }
 
 const QUICK_TOPICS = [
-  "B2B Delivery slip / Dispatch issue",
+  "B2B Quick Dispatch / Delivery issue",
   "Bakery product costing or catalog error",
   "Store notification & advisory issue",
   "POS Thermal Printer error",
@@ -695,7 +695,7 @@ export default function RaiseIssueModal({ isOpen, onClose, initialTab = "list", 
                       <div className="space-y-1.5">
                         <label className="text-xs font-bold text-slate-700">Issue Title *</label>
                         <Input
-                          placeholder="e.g. Delivery slip PDF or payment calculation issue"
+                          placeholder="e.g. Dispatch PDF or payment calculation issue"
                           value={title}
                           onChange={(e) => setTitle(e.target.value)}
                           required

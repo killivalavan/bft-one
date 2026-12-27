@@ -75,15 +75,16 @@ export default function BakerLayout({ children }: { children: React.ReactNode })
   // Synchronize cloud state into local storage cache for instant 0ms offline rendering
   useEffect(() => {
     if (typeof window !== "undefined" && workspaceData && activeBizId && activeBizId !== "default") {
+      const hasServerSource = Boolean(workspaceData.source);
       try {
-        if (Array.isArray(workspaceData.invoices) && workspaceData.invoices.length > 0) {
+        if (Array.isArray(workspaceData.invoices) && (hasServerSource || workspaceData.invoices.length > 0)) {
           localStorage.setItem(`bftone_b2b_dispatches_${activeBizId}`, JSON.stringify(workspaceData.invoices));
           localStorage.setItem(`bftone_invoices_${activeBizId}`, JSON.stringify(workspaceData.invoices));
         }
-        if (Array.isArray(workspaceData.products) && workspaceData.products.length > 0) {
+        if (Array.isArray(workspaceData.products) && (hasServerSource || workspaceData.products.length > 0)) {
           localStorage.setItem(`bftone_baker_products_${activeBizId}`, JSON.stringify(workspaceData.products));
         }
-        if (Array.isArray(workspaceData.stores) && workspaceData.stores.length > 0) {
+        if (Array.isArray(workspaceData.stores) && (hasServerSource || workspaceData.stores.length > 0)) {
           localStorage.setItem(`bftone_customers_${activeBizId}`, JSON.stringify(workspaceData.stores));
         }
         if (Array.isArray(workspaceData.payments)) {

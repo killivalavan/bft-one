@@ -148,7 +148,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(1),
       createdAt: fmtIso(1, 8, 45),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Choco Walnut Brownie", qty: 40, unit: "Pcs", rate: 45, amount: 1800 },
         { name: "Classic Tea Cake", qty: 40, unit: "Pcs", rate: 30, amount: 1200 },
@@ -166,7 +166,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(3),
       createdAt: fmtIso(3, 9, 15),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Salted Caramel Fudge Brownie", qty: 30, unit: "Pcs", rate: 50, amount: 1500 },
         { name: "Banana Walnut Bread", qty: 25, unit: "Pcs", rate: 50, amount: 1250 },
@@ -183,7 +183,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(5),
       createdAt: fmtIso(5, 8, 30),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Choco Walnut Brownie", qty: 50, unit: "Pcs", rate: 45, amount: 2250 },
         { name: "Classic Tea Cake", qty: 45, unit: "Pcs", rate: 30, amount: 1350 },
@@ -199,7 +199,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(7),
       createdAt: fmtIso(7, 9, 0),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Red Velvet Slice", qty: 20, unit: "Pcs", rate: 65, amount: 1300 },
         { name: "Banana Walnut Bread", qty: 30, unit: "Pcs", rate: 50, amount: 1500 },
@@ -215,7 +215,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(10),
       createdAt: fmtIso(10, 8, 45),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Choco Walnut Brownie", qty: 45, unit: "Pcs", rate: 45, amount: 2025 },
         { name: "Classic Tea Cake", qty: 45, unit: "Pcs", rate: 30, amount: 1350 },
@@ -231,7 +231,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(12),
       createdAt: fmtIso(12, 16, 20),
-      title: "RETURN SLIP (UNSOLD TEA CAKE CREDIT)",
+      title: "RETURN CREDIT NOTE (UNSOLD TEA CAKE CREDIT)",
       items: [{ name: "Classic Tea Cake", qty: 10, unit: "Pcs", rate: 30, amount: -300 }],
     },
     {
@@ -243,7 +243,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(14),
       createdAt: fmtIso(14, 9, 10),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Choco Walnut Brownie", qty: 40, unit: "Pcs", rate: 45, amount: 1800 },
         { name: "Lemon Drizzle Loaf Cake", qty: 30, unit: "Pcs", rate: 40, amount: 1200 },
@@ -259,7 +259,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(18),
       createdAt: fmtIso(18, 9, 0),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Dutch Truffle Pastry", qty: 25, unit: "Pcs", rate: 70, amount: 1750 },
         { name: "Butter Croissant", qty: 30, unit: "Pcs", rate: 55, amount: 1650 },
@@ -275,7 +275,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(22),
       createdAt: fmtIso(22, 9, 30),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Classic Tea Cake", qty: 50, unit: "Pcs", rate: 30, amount: 1500 },
         { name: "Blueberry Muffin", qty: 35, unit: "Pcs", rate: 40, amount: 1400 },
@@ -292,7 +292,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(35),
       createdAt: fmtIso(35, 9, 0),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [{ name: "Choco Walnut Brownie", qty: 50, unit: "Pcs", rate: 45, amount: 2250 }, { name: "Classic Tea Cake", qty: 45, unit: "Pcs", rate: 30, amount: 1350 }],
     },
     {
@@ -304,7 +304,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(42),
       createdAt: fmtIso(42, 8, 45),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [{ name: "Choco Walnut Brownie", qty: 40, unit: "Pcs", rate: 45, amount: 1800 }, { name: "Choco Chip Cookies (Box)", qty: 40, unit: "Box", rate: 60, amount: 2400 }],
     },
     {
@@ -316,7 +316,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(52),
       createdAt: fmtIso(52, 9, 15),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [{ name: "Choco Walnut Brownie", qty: 55, unit: "Pcs", rate: 45, amount: 2475 }, { name: "Butter Croissant", qty: 30, unit: "Pcs", rate: 55, amount: 1650 }],
     },
 
@@ -332,7 +332,7 @@ export function getRoyalBakerDemoData() {
       status: "unpaid",
       date: fmtDate(2),
       createdAt: fmtIso(2, 10, 15),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Choco Walnut Brownie", qty: 50, unit: "Pcs", rate: 45, amount: 2250 },
         { name: "Butter Croissant", qty: 40, unit: "Pcs", rate: 55, amount: 2200 },
@@ -348,7 +348,7 @@ export function getRoyalBakerDemoData() {
       status: "unpaid",
       date: fmtDate(8),
       createdAt: fmtIso(8, 10, 0),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Banana Walnut Bread", qty: 45, unit: "Pcs", rate: 50, amount: 2250 },
         { name: "Choco Chip Cookies (Box)", qty: 35, unit: "Box", rate: 60, amount: 2100 },
@@ -364,7 +364,7 @@ export function getRoyalBakerDemoData() {
       status: "unpaid",
       date: fmtDate(14),
       createdAt: fmtIso(14, 9, 30),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Choco Walnut Brownie", qty: 60, unit: "Pcs", rate: 45, amount: 2700 },
         { name: "Classic Tea Cake", qty: 50, unit: "Pcs", rate: 30, amount: 1500 },
@@ -380,7 +380,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(16),
       createdAt: fmtIso(16, 17, 0),
-      title: "RETURN SLIP (TRANSIT DAMAGED CUPCAKES)",
+      title: "RETURN CREDIT NOTE (TRANSIT DAMAGED CUPCAKES)",
       items: [{ name: "Vanilla Cupcake", qty: 8, unit: "Pcs", rate: 30, amount: -240 }],
     },
     {
@@ -392,7 +392,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(20),
       createdAt: fmtIso(20, 10, 0),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Red Velvet Slice", qty: 30, unit: "Pcs", rate: 65, amount: 1950 },
         { name: "Dutch Truffle Pastry", qty: 25, unit: "Pcs", rate: 70, amount: 1750 },
@@ -408,7 +408,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(34),
       createdAt: fmtIso(34, 10, 15),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [{ name: "Choco Walnut Brownie", qty: 50, unit: "Pcs", rate: 45, amount: 2250 }, { name: "Banana Walnut Bread", qty: 40, unit: "Pcs", rate: 50, amount: 2000 }],
     },
 
@@ -424,7 +424,7 @@ export function getRoyalBakerDemoData() {
       status: "unpaid",
       date: fmtDate(4),
       createdAt: fmtIso(4, 9, 30),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Classic Tea Cake", qty: 60, unit: "Pcs", rate: 30, amount: 1800 },
         { name: "Golden Paneer Puff", qty: 60, unit: "Pcs", rate: 35, amount: 2100 },
@@ -441,7 +441,7 @@ export function getRoyalBakerDemoData() {
       status: "unpaid",
       date: fmtDate(10),
       createdAt: fmtIso(10, 9, 15),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Choco Walnut Brownie", qty: 40, unit: "Pcs", rate: 45, amount: 1800 },
         { name: "Classic Tea Cake", qty: 50, unit: "Pcs", rate: 30, amount: 1500 },
@@ -458,7 +458,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(17),
       createdAt: fmtIso(17, 9, 45),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Crispy Veg Samosa (Box 10)", qty: 25, unit: "Box", rate: 120, amount: 3000 },
         { name: "Classic Tea Cake", qty: 50, unit: "Pcs", rate: 30, amount: 1500 },
@@ -478,7 +478,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(15),
       createdAt: fmtIso(15, 11, 0),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Classic Tea Cake", qty: 45, unit: "Pcs", rate: 30, amount: 1350 },
         { name: "Rich Jam Cake", qty: 30, unit: "Pcs", rate: 35, amount: 1050 },
@@ -494,7 +494,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(18),
       createdAt: fmtIso(18, 10, 45),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Choco Walnut Brownie", qty: 30, unit: "Pcs", rate: 45, amount: 1350 },
         { name: "Classic Tea Cake", qty: 40, unit: "Pcs", rate: 30, amount: 1200 },
@@ -510,7 +510,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(21),
       createdAt: fmtIso(21, 11, 15),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Banana Walnut Bread", qty: 30, unit: "Pcs", rate: 50, amount: 1500 },
         { name: "Rich Jam Cake", qty: 40, unit: "Pcs", rate: 35, amount: 1400 },
@@ -525,7 +525,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(24),
       createdAt: fmtIso(24, 10, 30),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Classic Tea Cake", qty: 50, unit: "Pcs", rate: 30, amount: 1500 },
         { name: "Golden Paneer Puff", qty: 45, unit: "Pcs", rate: 35, amount: 1575 },
@@ -540,7 +540,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(27),
       createdAt: fmtIso(27, 11, 0),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [{ name: "Classic Tea Cake", qty: 40, unit: "Pcs", rate: 30, amount: 1200 }, { name: "Banana Walnut Bread", qty: 35, unit: "Pcs", rate: 50, amount: 1750 }],
     },
     {
@@ -552,7 +552,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(30),
       createdAt: fmtIso(30, 10, 45),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [{ name: "Choco Walnut Brownie", qty: 40, unit: "Pcs", rate: 45, amount: 1800 }, { name: "Rich Jam Cake", qty: 45, unit: "Pcs", rate: 35, amount: 1575 }],
     },
 
@@ -568,7 +568,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(12),
       createdAt: fmtIso(12, 10, 30),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Sourdough Artisan Loaf", qty: 25, unit: "Loaf", rate: 80, amount: 2000 },
         { name: "Butter Croissant", qty: 25, unit: "Pcs", rate: 55, amount: 1375 },
@@ -584,7 +584,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(16),
       createdAt: fmtIso(16, 10, 0),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Garlic Herb Focaccia", qty: 30, unit: "Pcs", rate: 60, amount: 1800 },
         { name: "Almond Biscotti (Jar)", qty: 20, unit: "Jar", rate: 85, amount: 1700 },
@@ -600,7 +600,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(20),
       createdAt: fmtIso(20, 10, 15),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Sourdough Artisan Loaf", qty: 25, unit: "Loaf", rate: 80, amount: 2000 },
         { name: "Butter Croissant", qty: 25, unit: "Pcs", rate: 55, amount: 1375 },
@@ -616,7 +616,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(24),
       createdAt: fmtIso(24, 10, 0),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Pain au Chocolat", qty: 30, unit: "Pcs", rate: 65, amount: 1950 },
         { name: "Almond Biscotti (Jar)", qty: 20, unit: "Jar", rate: 85, amount: 1700 },
@@ -635,7 +635,7 @@ export function getRoyalBakerDemoData() {
       status: "unpaid",
       date: fmtDate(2),
       createdAt: fmtIso(2, 8, 30),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Classic Tea Cake", qty: 40, unit: "Pcs", rate: 30, amount: 1200 },
         { name: "Rich Jam Cake", qty: 40, unit: "Pcs", rate: 35, amount: 1400 },
@@ -650,7 +650,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(11),
       createdAt: fmtIso(11, 8, 30),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Choco Walnut Brownie", qty: 30, unit: "Pcs", rate: 45, amount: 1350 },
         { name: "Banana Walnut Bread", qty: 25, unit: "Pcs", rate: 50, amount: 1250 },
@@ -665,7 +665,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(19),
       createdAt: fmtIso(19, 9, 0),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Classic Tea Cake", qty: 50, unit: "Pcs", rate: 30, amount: 1500 },
         { name: "Vanilla Cupcake", qty: 40, unit: "Pcs", rate: 30, amount: 1200 },
@@ -680,7 +680,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(26),
       createdAt: fmtIso(26, 8, 45),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Choco Walnut Brownie", qty: 30, unit: "Pcs", rate: 45, amount: 1350 },
         { name: "Blueberry Muffin", qty: 35, unit: "Pcs", rate: 40, amount: 1400 },
@@ -696,7 +696,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(31),
       createdAt: fmtIso(31, 8, 30),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [{ name: "Choco Walnut Brownie", qty: 40, unit: "Pcs", rate: 45, amount: 1800 }, { name: "Classic Tea Cake", qty: 50, unit: "Pcs", rate: 30, amount: 1500 }],
     },
     {
@@ -708,7 +708,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(34),
       createdAt: fmtIso(34, 8, 30),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [{ name: "Rich Jam Cake", qty: 50, unit: "Pcs", rate: 35, amount: 1750 }, { name: "Butter Croissant", qty: 30, unit: "Pcs", rate: 55, amount: 1650 }],
     },
     {
@@ -720,7 +720,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(38),
       createdAt: fmtIso(38, 8, 45),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [{ name: "Choco Walnut Brownie", qty: 45, unit: "Pcs", rate: 45, amount: 2025 }, { name: "Classic Tea Cake", qty: 45, unit: "Pcs", rate: 30, amount: 1350 }],
     },
     {
@@ -732,7 +732,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(41),
       createdAt: fmtIso(41, 8, 30),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [{ name: "Banana Walnut Bread", qty: 40, unit: "Pcs", rate: 50, amount: 2000 }, { name: "Vanilla Cupcake", qty: 50, unit: "Pcs", rate: 30, amount: 1500 }],
     },
     {
@@ -744,7 +744,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(44),
       createdAt: fmtIso(44, 9, 0),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [{ name: "Choco Walnut Brownie", qty: 40, unit: "Pcs", rate: 45, amount: 1800 }, { name: "Butter Croissant", qty: 35, unit: "Pcs", rate: 55, amount: 1925 }],
     },
     {
@@ -756,7 +756,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(48),
       createdAt: fmtIso(48, 8, 30),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [{ name: "Classic Tea Cake", qty: 50, unit: "Pcs", rate: 30, amount: 1500 }, { name: "Choco Chip Cookies (Box)", qty: 35, unit: "Box", rate: 60, amount: 2100 }],
     },
     {
@@ -768,7 +768,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(52),
       createdAt: fmtIso(52, 9, 15),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [{ name: "Choco Walnut Brownie", qty: 50, unit: "Pcs", rate: 45, amount: 2250 }, { name: "Blueberry Muffin", qty: 45, unit: "Pcs", rate: 40, amount: 1800 }],
     },
     {
@@ -780,7 +780,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(56),
       createdAt: fmtIso(56, 8, 30),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [{ name: "Rich Jam Cake", qty: 40, unit: "Pcs", rate: 35, amount: 1400 }, { name: "Banana Walnut Bread", qty: 40, unit: "Pcs", rate: 50, amount: 2000 }],
     },
 
@@ -796,7 +796,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(3),
       createdAt: fmtIso(3, 10, 0),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Butter Croissant", qty: 30, unit: "Pcs", rate: 55, amount: 1650 },
         { name: "Pain au Chocolat", qty: 20, unit: "Pcs", rate: 65, amount: 1300 },
@@ -811,7 +811,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(16),
       createdAt: fmtIso(16, 10, 15),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Sourdough Artisan Loaf", qty: 20, unit: "Loaf", rate: 80, amount: 1600 },
         { name: "Garlic Herb Focaccia", qty: 20, unit: "Pcs", rate: 60, amount: 1200 },
@@ -826,7 +826,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(28),
       createdAt: fmtIso(28, 9, 30),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Dutch Truffle Pastry", qty: 25, unit: "Pcs", rate: 70, amount: 1750 },
         { name: "Red Velvet Slice", qty: 20, unit: "Pcs", rate: 65, amount: 1300 },
@@ -842,7 +842,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(33),
       createdAt: fmtIso(33, 9, 45),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [{ name: "Butter Croissant", qty: 40, unit: "Pcs", rate: 55, amount: 2200 }, { name: "Pain au Chocolat", qty: 30, unit: "Pcs", rate: 65, amount: 1950 }],
     },
     {
@@ -854,7 +854,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(37),
       createdAt: fmtIso(37, 10, 0),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [{ name: "Sourdough Artisan Loaf", qty: 30, unit: "Loaf", rate: 80, amount: 2400 }, { name: "Garlic Herb Focaccia", qty: 30, unit: "Pcs", rate: 60, amount: 1800 }],
     },
     {
@@ -866,7 +866,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(41),
       createdAt: fmtIso(41, 9, 30),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [{ name: "Dutch Truffle Pastry", qty: 30, unit: "Pcs", rate: 70, amount: 2100 }, { name: "Red Velvet Slice", qty: 30, unit: "Pcs", rate: 65, amount: 1950 }],
     },
     {
@@ -878,7 +878,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(45),
       createdAt: fmtIso(45, 10, 15),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [{ name: "Butter Croissant", qty: 40, unit: "Pcs", rate: 55, amount: 2200 }, { name: "Almond Biscotti (Jar)", qty: 20, unit: "Jar", rate: 85, amount: 1700 }],
     },
     {
@@ -890,7 +890,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(49),
       createdAt: fmtIso(49, 9, 45),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [{ name: "Sourdough Artisan Loaf", qty: 30, unit: "Loaf", rate: 80, amount: 2400 }, { name: "Pain au Chocolat", qty: 25, unit: "Pcs", rate: 65, amount: 1625 }],
     },
     {
@@ -902,7 +902,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(54),
       createdAt: fmtIso(54, 10, 0),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [{ name: "Garlic Herb Focaccia", qty: 35, unit: "Pcs", rate: 60, amount: 2100 }, { name: "Red Velvet Slice", qty: 30, unit: "Pcs", rate: 65, amount: 1950 }],
     },
 
@@ -918,7 +918,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(2),
       createdAt: fmtIso(2, 11, 30),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Butter Croissant", qty: 30, unit: "Pcs", rate: 55, amount: 1650 },
         { name: "Blueberry Muffin", qty: 30, unit: "Pcs", rate: 40, amount: 1200 },
@@ -934,7 +934,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(6),
       createdAt: fmtIso(6, 11, 0),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Dutch Truffle Pastry", qty: 25, unit: "Pcs", rate: 70, amount: 1750 },
         { name: "Red Velvet Slice", qty: 25, unit: "Pcs", rate: 65, amount: 1625 },
@@ -949,7 +949,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(10),
       createdAt: fmtIso(10, 11, 0),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Choco Walnut Brownie", qty: 30, unit: "Pcs", rate: 45, amount: 1350 },
         { name: "Vanilla Cupcake", qty: 35, unit: "Pcs", rate: 30, amount: 1050 },
@@ -965,7 +965,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(15),
       createdAt: fmtIso(15, 12, 0),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Butter Croissant", qty: 25, unit: "Pcs", rate: 55, amount: 1375 },
         { name: "Banana Walnut Bread", qty: 25, unit: "Pcs", rate: 50, amount: 1250 },
@@ -985,7 +985,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(3),
       createdAt: fmtIso(3, 9, 0),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Classic Tea Cake", qty: 50, unit: "Pcs", rate: 30, amount: 1500 },
         { name: "Golden Paneer Puff", qty: 40, unit: "Pcs", rate: 35, amount: 1400 },
@@ -1001,7 +1001,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(8),
       createdAt: fmtIso(8, 9, 30),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Crispy Veg Samosa (Box 10)", qty: 20, unit: "Box", rate: 120, amount: 2400 },
         { name: "Classic Tea Cake", qty: 50, unit: "Pcs", rate: 30, amount: 1500 },
@@ -1016,7 +1016,7 @@ export function getRoyalBakerDemoData() {
       status: "paid",
       date: fmtDate(14),
       createdAt: fmtIso(14, 9, 15),
-      title: "DISPATCH SLIP",
+      title: "DISPATCH NOTE",
       items: [
         { name: "Rich Jam Cake", qty: 40, unit: "Pcs", rate: 35, amount: 1400 },
         { name: "Golden Paneer Puff", qty: 45, unit: "Pcs", rate: 35, amount: 1575 },

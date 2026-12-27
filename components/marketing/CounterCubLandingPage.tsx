@@ -172,7 +172,7 @@ const FEATURE_TABS: {
     summary:
       "Manage daily route dispatches, helper logs, client credit balances, and combined PDF statements — plus live 3D Business City monitoring.",
     bullets: [
-      "Route dispatches, helper tracking & WhatsApp dispatch slips",
+      "Route dispatches, helper tracking & WhatsApp dispatch notes",
       "Automated monthly PDF ledgers & pending balance alerts",
       "Interactive Three.js 3D Business City command view",
     ],

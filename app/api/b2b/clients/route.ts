@@ -290,7 +290,14 @@ export async function PUT(req: Request) {
       business_id: linked_business_id || undefined,
     };
 
-    // 1. Try table update
+    // 1. Try table update (and propagate name changes to dispatches & payments so unpaid slips are never orphaned)
+    const { data: prevClient } = await supa
+      .from("b2b_clients")
+      .select("name")
+      .eq("id", id)
+      .eq("business_id", business_id)
+      .maybeSingle();
+
     const { data: updatedRows, error: tableError } = await supa
       .from("b2b_clients")
       .update({
@@ -303,6 +310,27 @@ export async function PUT(req: Request) {
       .eq("id", id)
       .eq("business_id", business_id)
       .select("id");
+
+    const oldName = String(prevClient?.name || "").trim();
+    if (oldName && oldName.toLowerCase() !== updatedClient.name.toLowerCase()) {
+      await Promise.all([
+        supa
+          .from("b2b_dispatches")
+          .update({ client_name: updatedClient.name })
+          .eq("business_id", business_id)
+          .eq("client_id", id),
+        supa
+          .from("b2b_dispatches")
+          .update({ client_name: updatedClient.name })
+          .eq("business_id", business_id)
+          .ilike("client_name", oldName),
+        supa
+          .from("b2b_payments")
+          .update({ client_name: updatedClient.name })
+          .eq("business_id", business_id)
+          .ilike("client_name", oldName),
+      ]);
+    }
 
     if (!tableError && Array.isArray(updatedRows) && updatedRows.length > 0) {
       return NextResponse.json({ ok: true, client: updatedClient, source: "table" });

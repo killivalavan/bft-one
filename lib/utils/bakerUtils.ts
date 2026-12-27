@@ -38,46 +38,134 @@ export function formatCafeName(str: string): string {
     .join(" ");
 }
 
+export function toLocalIsoDate(input?: any): string {
+  if (typeof input === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.trim())) {
+    return input.trim();
+  }
+  if (input) {
+    const parsed = new Date(input);
+    if (!isNaN(parsed.getTime())) {
+      return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, "0")}-${String(parsed.getDate()).padStart(2, "0")}`;
+    }
+  }
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
 export function computeB2BPaymentAllocations(params: {
   slips: any[];
   amount: number;
   clientName: string;
+  clientId?: string;
   referenceNo?: string;
 }): Array<{ id: string; amount: number; slip: any }> {
-  const { slips, amount, clientName, referenceNo = "" } = params;
+  const { slips, amount, clientName, clientId = "", referenceNo = "" } = params;
   const isRefund = amount < 0;
+  const cleanTargetName = clientName.toLowerCase().trim();
+  const cleanTargetId = String(clientId || "").trim();
   const targetSlips = (slips || []).filter((s: any) => {
+    if (s?.channel && s.channel !== "b2b") return false;
     if (referenceNo) {
-      return String(s.slip_number || "").trim() === referenceNo;
+      const slipNo = String(s.slip_number || s.invoiceNumber || "").trim();
+      return slipNo === referenceNo;
     }
-    return String(s.client_name || "").toLowerCase().trim() === clientName.toLowerCase();
+    const rowClientId = String(s.client_id || s.clientId || "").trim();
+    if (cleanTargetId && rowClientId && rowClientId === cleanTargetId) {
+      return true;
+    }
+    const rowName = String(s.client_name || s.customerName || "").toLowerCase().trim();
+    return Boolean(cleanTargetName && rowName === cleanTargetName);
   });
 
   const allocations: Array<{ id: string; amount: number; slip: any }> = [];
-  let remaining = Math.abs(amount);
+  let remaining = Math.round(Math.abs(amount) * 100) / 100;
 
   for (const slip of targetSlips) {
     if (remaining <= 0) break;
-    const slipTotal = Number(slip.total_amount ?? 0);
+    const slipTotal = Number(slip.total_amount ?? slip.totalAmount ?? 0);
+    const rawPaid = Math.max(0, Number(slip.paid_amount ?? slip.paidAmount ?? 0));
+    const rawBal = slip.balance_due ?? slip.balanceDue;
     if (isRefund) {
       if (slipTotal >= 0) continue;
-      const absDue = Math.abs(Number(slip.balance_due ?? slipTotal));
+      const absDue = Math.round(Math.abs(Number(rawBal ?? (Math.abs(slipTotal) - rawPaid))) * 100) / 100;
       if (absDue <= 0) continue;
-      const apply = Math.min(remaining, absDue);
-      remaining -= apply;
+      const apply = Math.round(Math.min(remaining, absDue) * 100) / 100;
+      remaining = Math.round((remaining - apply) * 100) / 100;
       allocations.push({ id: slip.id, amount: apply, slip });
     } else {
-      if (slipTotal < 0) continue;
-      const slipPaid = Math.max(0, Number(slip.paid_amount ?? 0));
-      const slipDue = Math.max(0, Number(slip.balance_due ?? Math.max(0, slipTotal - slipPaid)));
+      if (slipTotal <= 0) continue;
+      const slipDue = Math.round(Math.max(0, Number(rawBal ?? Math.max(0, slipTotal - rawPaid))) * 100) / 100;
       if (slipDue <= 0) continue;
-      const apply = Math.min(remaining, slipDue);
-      remaining -= apply;
+      const apply = Math.round(Math.min(remaining, slipDue) * 100) / 100;
+      remaining = Math.round((remaining - apply) * 100) / 100;
       allocations.push({ id: slip.id, amount: apply, slip });
     }
   }
 
   return allocations;
+}
+
+/**
+ * Signed unsettled balance for a single B2B slip:
+ * > 0 = customer still owes money; < 0 = unsettled return credit owed to customer; 0 = settled.
+ */
+export function getB2BSlipRemainingDue(inv: any): number {
+  if (!inv) return 0;
+  const status = String(inv.status || "").toLowerCase();
+  if (status === "paid") return 0;
+  const rawTotal = Number(inv.totalAmount ?? inv.total_amount ?? 0);
+  if (!Number.isFinite(rawTotal) || rawTotal === 0) return 0;
+  const absTotal = Math.abs(rawTotal);
+  const paid = Math.max(0, Math.abs(Number(inv.paidAmount ?? inv.paid_amount ?? 0)));
+  const isRet = Boolean(inv.isReturn || inv.is_return || rawTotal < 0);
+  if (isRet && rawTotal <= 0) {
+    const absCredit = Math.max(0, absTotal - paid);
+    return absCredit > 0 ? -Math.round(absCredit * 100) / 100 : 0;
+  }
+  const explicitDue = inv.balanceDue ?? inv.balance_due;
+  const due =
+    explicitDue !== undefined && explicitDue !== null && Number.isFinite(Number(explicitDue))
+      ? Math.max(0, Number(explicitDue))
+      : Math.max(0, absTotal - paid);
+  return Math.round(due * 100) / 100;
+}
+
+/**
+ * Authoritative ledger aggregation across a set of B2B slips (handles partial payments & return credits).
+ */
+export function computeB2BLedgerTotals(slips: any[]): {
+  totalBilled: number;
+  collectedAmount: number;
+  unpaidDues: number;
+  unpaidCount: number;
+  paidCount: number;
+} {
+  let totalBilled = 0;
+  let deliveryDues = 0;
+  let returnCredits = 0;
+  let unpaidCount = 0;
+  let paidCount = 0;
+
+  for (const inv of slips || []) {
+    const rawTotal = Number(inv?.totalAmount ?? inv?.total_amount ?? 0);
+    if (Number.isFinite(rawTotal)) {
+      totalBilled += rawTotal;
+    }
+    const signedDue = getB2BSlipRemainingDue(inv);
+    if (signedDue > 0) {
+      deliveryDues += signedDue;
+      unpaidCount += 1;
+    } else if (signedDue < 0) {
+      returnCredits += Math.abs(signedDue);
+    } else {
+      paidCount += 1;
+    }
+  }
+
+  const roundedBilled = Math.round(totalBilled * 100) / 100;
+  const unpaidDues = Math.round(Math.max(0, deliveryDues - returnCredits) * 100) / 100;
+  const collectedAmount = Math.round(Math.max(0, roundedBilled - unpaidDues) * 100) / 100;
+  return { totalBilled: roundedBilled, collectedAmount, unpaidDues, unpaidCount, paidCount };
 }
 
 export function normalizeB2BProduct(p: any) {
@@ -233,7 +321,7 @@ export function getDateRangeInterval(
     return { start: s, end: e, label: `${format(s, "MMM dd, yyyy")} – ${format(e, "MMM dd, yyyy")}` };
   }
   // All Time
-  return { start: new Date(2000, 0, 1), end: new Date(2100, 0, 1), label: "All Recorded Slips (Lifetime)" };
+  return { start: new Date(2000, 0, 1), end: new Date(2100, 0, 1), label: "All Recorded Dispatches (Lifetime)" };
 }
 
 export interface BakerProduct {

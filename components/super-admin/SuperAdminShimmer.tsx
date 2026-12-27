@@ -60,17 +60,17 @@ export function StoreTableShimmer({ rows = 5 }: { rows?: number }) {
     <div
       role="status"
       aria-label="Loading client workspaces"
-      className="table-scroll-container"
+      className="w-full"
     >
-      <table className="w-full text-left border-collapse min-w-[880px]">
+      <table className="w-full text-left border-collapse">
         <thead>
-          <tr className="bg-[#F8FAFC] text-[#475569] text-[11px] uppercase tracking-wider font-bold border-b border-[#E2E8F0]">
-            <th className="py-3 px-5">Workspace</th>
-            <th className="py-3 px-4">Plan &amp; Seats</th>
-            <th className="py-3 px-4">Store Admin</th>
-            <th className="py-3 px-4">Modules &amp; Tickets</th>
-            <th className="py-3 px-4 text-center">Status</th>
-            <th className="py-3 px-5 text-right">Actions</th>
+          <tr className="bg-[#F8FAFC] text-[#475569] text-[10.5px] xl:text-[11px] uppercase tracking-wider font-bold border-b border-[#E2E8F0]">
+            <th className="py-3 px-3 xl:px-5">Workspace</th>
+            <th className="py-3 px-2.5 xl:px-4">Plan &amp; Seats</th>
+            <th className="py-3 px-2.5 xl:px-4">Store Admin</th>
+            <th className="py-3 px-2.5 xl:px-4">Modules &amp; Tickets</th>
+            <th className="py-3 px-2.5 xl:px-4 text-center">Status</th>
+            <th className="py-3 px-3 xl:px-5 text-right">Actions</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-[#E2E8F0] bg-white">

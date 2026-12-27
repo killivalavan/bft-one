@@ -582,8 +582,8 @@ export function MySubscriptionView() {
               </div>
 
               {/* Desktop Table */}
-              <div className="hidden md:block overflow-x-auto rounded-xl border border-[#E2E8F0]">
-                <table className="w-full text-left text-xs">
+              <div className="hidden md:block rounded-xl border border-[#E2E8F0] overflow-hidden">
+                <table className="w-full text-left text-xs border-collapse">
                   <thead className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[#64748B] uppercase text-[10.5px] font-bold tracking-wider">
                     <tr>
                       <th className="py-3 px-4">Requested Plan</th>

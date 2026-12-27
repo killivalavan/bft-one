@@ -25,7 +25,7 @@ import {
   B2B_CUSTOMERS_UPDATED_EVENT,
 } from "@/lib/services/b2bClients";
 import { useB2BWorkspace } from "@/lib/hooks/useB2BData";
-import { summarizeB2BSlip } from "@/lib/utils/b2bSlipWhatsapp";
+import { summarizeB2BSlip, formatDispatchNumber } from "@/lib/utils/b2bSlipWhatsapp";
 import {
   Building2,
   Phone,
@@ -222,7 +222,7 @@ export default function ClientLedgerDedicatedPage() {
 
     sorted.forEach((slip) => {
       const summary = summarizeB2BSlip(slip);
-      const slipNum = slip.invoiceNumber || slip.slip_number || "SLIP";
+      const slipNum = slip.invoiceNumber || slip.slip_number || "DSP";
       const stName = slip.customerName || slip.client_name || client?.name || "Partner Store";
 
       if (summary.allItems.length > 0) {
@@ -253,7 +253,7 @@ export default function ClientLedgerDedicatedPage() {
           unit: "lot",
           rate: Math.abs(amt),
           amount: isRet ? -Math.abs(amt) : Math.abs(amt),
-          notes: isRet ? "Credit Note" : "Delivery Slip",
+          notes: isRet ? "Credit Note" : "Dispatch Note",
         });
       }
     });
@@ -368,7 +368,7 @@ export default function ClientLedgerDedicatedPage() {
     if (clientTransactions.length === 0) {
       toast({
         title: "No Transactions Found",
-        description: `No slips found for ${client.name} in ${label}.`,
+        description: `No dispatches found for ${client.name} in ${label}.`,
         variant: "error",
       });
       return;
@@ -537,7 +537,7 @@ export default function ClientLedgerDedicatedPage() {
 
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 shrink-0">
               <span className="hidden sm:inline-flex bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
-                Total Orders: <strong className="text-slate-900 ml-1">{clientInvoices.length} slips</strong>
+                Total Orders: <strong className="text-slate-900 ml-1">{clientInvoices.length} dispatches</strong>
               </span>
               <button
                 type="button"
@@ -754,7 +754,7 @@ export default function ClientLedgerDedicatedPage() {
               </span>
             </div>
             <p className="text-[10px] sm:text-[11px] text-emerald-700 font-medium mt-1.5 line-clamp-1">
-              {periodDeliverySlips.filter((s) => s.status === "paid").length} slips settled
+              {periodDeliverySlips.filter((s) => s.status === "paid").length} dispatches settled
             </p>
           </div>
 
@@ -771,7 +771,7 @@ export default function ClientLedgerDedicatedPage() {
             </div>
             <p className="text-[10px] sm:text-[11px] text-amber-700 font-medium mt-1.5 line-clamp-1">
               {periodReturnSlips.length > 0
-                ? `${periodReturnSlips.length} return ${periodReturnSlips.length === 1 ? "slip" : "slips"} credited`
+                ? `${periodReturnSlips.length} return ${periodReturnSlips.length === 1 ? "note" : "notes"} credited`
                 : "No returns in this period"}
             </p>
           </div>
@@ -792,7 +792,7 @@ export default function ClientLedgerDedicatedPage() {
             </div>
             <p className="text-[10px] sm:text-[11px] text-rose-700 font-medium mt-1.5 line-clamp-1">
               {periodUnpaid > 0
-                ? `${periodDeliverySlips.filter((s) => s.status === "unpaid").length} slips unpaid`
+                ? `${periodDeliverySlips.filter((s) => s.status === "unpaid").length} dispatches unpaid`
                 : "All clear in this period"}
             </p>
           </div>
@@ -821,7 +821,7 @@ export default function ClientLedgerDedicatedPage() {
                 Dispatch &amp; Return Ledger
               </h3>
               <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5">
-                Every delivery slip and return credit note in chronological sequence
+                Every dispatch note and return credit note in chronological sequence
               </p>
             </div>
             <span className="px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold bg-slate-100 text-slate-700 shrink-0">
@@ -832,22 +832,22 @@ export default function ClientLedgerDedicatedPage() {
           {filteredClientSlips.length === 0 ? (
             <div className="p-8 sm:p-12 text-center text-slate-400">
               <Receipt size={32} className="mx-auto mb-2 text-slate-300" />
-              <p className="text-sm font-bold text-slate-600">No slips found in this date window</p>
+              <p className="text-sm font-bold text-slate-600">No dispatches found in this date window</p>
               <p className="text-xs text-slate-400 mt-1">Try switching to "All Time" to see all recorded deliveries.</p>
             </div>
           ) : (
             <>
-              {/* Desktop Table View (>= md) */}
-              <div className="hidden md:block table-scroll-container">
-                <table className="w-full min-w-[640px] text-left text-xs">
+              {/* Desktop Table View (>= lg) */}
+              <div className="hidden lg:block w-full">
+                <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[10px] font-extrabold">
-                      <th className="py-3 px-4">Date &amp; Slip Ref</th>
-                      <th className="py-3 px-4">Type</th>
-                      <th className="py-3 px-4">Item Details</th>
-                      <th className="py-3 px-4 text-right">Amount</th>
-                      <th className="py-3 px-4 text-center">Status</th>
-                      <th className="py-3 px-4 text-center">Actions</th>
+                      <th className="py-3 px-2.5 xl:px-4">Date &amp; Dispatch Ref</th>
+                      <th className="py-3 px-2.5 xl:px-4">Type</th>
+                      <th className="py-3 px-2.5 xl:px-4">Item Details</th>
+                      <th className="py-3 px-2.5 xl:px-4 text-right">Amount</th>
+                      <th className="py-3 px-2.5 xl:px-4 text-center">Status</th>
+                      <th className="py-3 px-2.5 xl:px-4 text-center">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -859,7 +859,7 @@ export default function ClientLedgerDedicatedPage() {
                         <tr key={slip.id || slip.invoiceNumber} className="hover:bg-slate-50/70 transition">
                           <td className="py-3 px-4">
                             <span className="font-mono font-extrabold text-blue-600 block">
-                              {slip.invoiceNumber}
+                              {formatDispatchNumber(slip.invoiceNumber)}
                             </span>
                             <span className="text-[11px] text-slate-400">
                               {slip.date}
@@ -916,7 +916,7 @@ export default function ClientLedgerDedicatedPage() {
                               type="button"
                               onClick={() => setViewingSlipDetails(slip)}
                               className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 border border-slate-200 transition cursor-pointer"
-                              title="View Slip Details"
+                              title="View Dispatch Details"
                             >
                               <Eye size={13} />
                             </button>
@@ -928,8 +928,8 @@ export default function ClientLedgerDedicatedPage() {
                 </table>
               </div>
 
-              {/* Mobile Card View (< md) */}
-              <div className="md:hidden p-3 space-y-2.5 bg-slate-50/50">
+              {/* Mobile & Tablet Card View (< lg) */}
+              <div className="lg:hidden p-3 space-y-2.5 bg-slate-50/50">
                 {filteredClientSlips.map((slip) => {
                   const isRet = Boolean(slip.isReturn || (slip.invoiceNumber || "").startsWith("RET-") || (slip.totalAmount || 0) < 0);
                   const absAmount = Math.abs(slip.totalAmount || 0);
@@ -943,7 +943,7 @@ export default function ClientLedgerDedicatedPage() {
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-mono font-extrabold text-xs text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200/70">
-                              {slip.invoiceNumber}
+                              {formatDispatchNumber(slip.invoiceNumber)}
                             </span>
                             <span
                               className={cn(
@@ -1026,7 +1026,7 @@ export default function ClientLedgerDedicatedPage() {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h4 className="font-extrabold text-base text-[#0F172A]">
-                  Slip #{viewingSlipDetails.invoiceNumber}
+                  Dispatch #{formatDispatchNumber(viewingSlipDetails.invoiceNumber)}
                 </h4>
                 <p className="text-xs text-slate-500">{viewingSlipDetails.date}</p>
               </div>

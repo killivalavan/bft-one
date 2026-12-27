@@ -6,8 +6,13 @@ import { startOfMonth, endOfMonth, subDays, isWithinInterval, format } from "dat
 import { useB2BWorkspace, B2BWorkspaceData } from "@/lib/hooks/useB2BData";
 import { fetchB2BClients, B2B_CUSTOMERS_UPDATED_EVENT } from "@/lib/services/b2bClients";
 import { analyzeStoreReorderActivity } from "@/lib/utils/b2bStoreActivity";
-import { formatCafeName, capitalizeWords, sanitizeBakerStores } from "@/lib/utils/bakerUtils";
-import { summarizeB2BSlip } from "@/lib/utils/b2bSlipWhatsapp";
+import {
+  formatCafeName,
+  capitalizeWords,
+  sanitizeBakerStores,
+  getB2BSlipRemainingDue,
+} from "@/lib/utils/bakerUtils";
+import { summarizeB2BSlip, formatDispatchNumber } from "@/lib/utils/b2bSlipWhatsapp";
 
 export type CityReportingPeriod = "this_month" | "last_30_days" | "last_7_days" | "all_time";
 
@@ -281,7 +286,7 @@ export function useCityDashboardData(
     const todayStr = format(new Date(), "yyyy-MM-dd");
 
     const tInvs = invoices.filter((inv) => {
-      const dStr = inv.date || format(parseSlipDate(inv), "yyyy-MM-dd");
+      const dStr = format(parseSlipDate(inv), "yyyy-MM-dd");
       return dStr === todayStr;
     });
 
@@ -374,15 +379,12 @@ export function useCityDashboardData(
       }
 
       const st = storeStatsMap.get(key)!;
-      const amt = Number(inv.totalAmount || 0);
-      const isUnpaid = inv.status === "unpaid";
+      const amt = Number(inv.totalAmount ?? inv.total_amount ?? 0);
+      const signedDue = getB2BSlipRemainingDue(inv);
 
       st.billed += Number.isFinite(amt) ? amt : 0;
-      if (isUnpaid) {
-        st.unpaid += Number.isFinite(amt) ? amt : 0;
-      } else {
-        st.paid += Number.isFinite(amt) ? amt : 0;
-      }
+      st.unpaid += signedDue;
+      st.paid = Math.max(0, st.billed - Math.max(0, st.unpaid));
       st.slipsCount += 1;
 
       const slipSummary = summarizeB2BSlip(inv);
@@ -549,7 +551,7 @@ export function useCityDashboardData(
 
         return {
           dispatchRank: idx + 1,
-          slipNumber: inv.invoiceNumber || `SLIP-${idx + 1}`,
+          slipNumber: formatDispatchNumber(inv.invoiceNumber) || `DSP-${idx + 1}`,
           storeId: matchedNode?.id || rawClientId || `inv-store-${rawStoreName.toLowerCase()}`,
           storeName: matchedNode?.name || rawStoreName,
           displayName: matchedNode?.displayName || formatCafeName(rawStoreName),
@@ -592,7 +594,7 @@ export function useCityDashboardData(
         todayDispatchedPieces,
         todaySlipsCount: todayInvoices.length,
         avgPiecesPerSlip,
-        latestSlipNumber: latestSlip?.invoiceNumber || "SLIP-READY",
+        latestSlipNumber: formatDispatchNumber(latestSlip?.invoiceNumber) || "DSP-READY",
         latestSlipStore: latestSlip?.customerName ? formatCafeName(latestSlip.customerName) : "All Routes Ready",
         latestSlipAmount: Math.round(Number(latestSlip?.totalAmount || 0)),
         activeRouteStores:

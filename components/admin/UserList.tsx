@@ -1395,16 +1395,16 @@ function UserAccordionRow({
                           </p>
                         </div>
                       ) : (
-                        <div className="table-scroll-container">
-                          <table className="w-full text-left text-xs min-w-[540px]">
+                        <div className="w-full">
+                          <table className="w-full text-left text-[11px] sm:text-xs border-collapse">
                             <thead>
                               <tr className="bg-zinc-50/50 border-b border-zinc-100 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                                <th className="px-3.5 py-2">Effective Date</th>
-                                <th className="px-3.5 py-2">Hike Amount</th>
-                                <th className="px-3.5 py-2">Salary Transition</th>
-                                <th className="px-3.5 py-2">Reason / Remarks</th>
-                                <th className="px-3.5 py-2">Approved By</th>
-                                <th className="px-3.5 py-2 text-right">Action</th>
+                                <th className="px-2 sm:px-3.5 py-2">Effective Date</th>
+                                <th className="px-2 sm:px-3.5 py-2">Hike</th>
+                                <th className="hidden sm:table-cell px-2 sm:px-3.5 py-2">Transition</th>
+                                <th className="hidden md:table-cell px-2 sm:px-3.5 py-2">Reason</th>
+                                <th className="hidden lg:table-cell px-2 sm:px-3.5 py-2">Approved By</th>
+                                <th className="px-2 sm:px-3.5 py-2 text-right">Action</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-zinc-100">
@@ -1416,9 +1416,9 @@ function UserAccordionRow({
 
                                 return (
                                   <tr key={inc.id} className="hover:bg-blue-50/30 transition-colors">
-                                    <td className="px-3.5 py-2.5 font-medium text-zinc-800 whitespace-nowrap">
+                                    <td className="px-2 sm:px-3.5 py-2.5 font-medium text-zinc-800 whitespace-nowrap">
                                       <div className="flex items-center gap-1.5">
-                                        <Calendar size={12} className="text-zinc-400" />
+                                        <Calendar size={12} className="text-zinc-400 shrink-0 hidden sm:inline" />
                                         <span>
                                           {new Date(inc.effective_date).toLocaleDateString("en-IN", {
                                             day: "2-digit",
@@ -1429,14 +1429,14 @@ function UserAccordionRow({
                                       </div>
                                     </td>
 
-                                    <td className="px-3.5 py-2.5 whitespace-nowrap">
+                                    <td className="px-2 sm:px-3.5 py-2.5 whitespace-nowrap">
                                       <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-md text-[11px]">
                                         +₹{hikeRupees.toLocaleString("en-IN")}
                                         {pct && <span className="text-[10px] font-normal text-emerald-600">({pct}%)</span>}
                                       </span>
                                     </td>
 
-                                    <td className="px-3.5 py-2.5 whitespace-nowrap text-zinc-600">
+                                    <td className="hidden sm:table-cell px-2 sm:px-3.5 py-2.5 whitespace-nowrap text-zinc-600">
                                       <div className="flex items-center gap-1 font-medium">
                                         <span>₹{prevRupees.toLocaleString("en-IN")}</span>
                                         <ArrowRight size={11} className="text-zinc-400" />
@@ -1444,15 +1444,15 @@ function UserAccordionRow({
                                       </div>
                                     </td>
 
-                                    <td className="px-3.5 py-2.5 text-zinc-700">
-                                      <span className="line-clamp-1">{inc.reason || "Appraisal Increment"}</span>
+                                    <td className="hidden md:table-cell px-2 sm:px-3.5 py-2.5 text-zinc-700">
+                                      <span className="break-words whitespace-normal leading-snug">{inc.reason || "Appraisal Increment"}</span>
                                     </td>
 
-                                    <td className="px-3.5 py-2.5 text-zinc-400 text-[11px] whitespace-nowrap">
+                                    <td className="hidden lg:table-cell px-2 sm:px-3.5 py-2.5 text-zinc-400 text-[11px] whitespace-nowrap">
                                       {inc.approved_by || "Admin"}
                                     </td>
 
-                                    <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                                    <td className="px-2 sm:px-3.5 py-2.5 text-right whitespace-nowrap">
                                       <Button
                                         size="sm"
                                         variant="ghost"

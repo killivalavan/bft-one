@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth/serverAuth";
+import { readPrivateStoreKey } from "@/lib/auth/serverCostSheet";
+import { toLocalIsoDate } from "@/lib/utils/bakerUtils";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +30,8 @@ export async function GET(req: Request) {
       .from("b2b_expenses")
       .select("*")
       .eq("business_id", businessId)
-      .order("date", { ascending: false });
+      .order("date", { ascending: false })
+      .order("created_at", { ascending: false });
 
     if (!tableError && tableData && tableData.length > 0) {
       return NextResponse.json({ ok: true, expenses: tableData, source: "table" });
@@ -56,14 +59,20 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: true, expenses: mapped, source: "daily_expenses_fallback" });
     }
 
-    // 2. Dual-engine fallback
+    // 3. Dual-engine fallback (via business_private_store)
     const { data: biz } = await supa
       .from("businesses")
       .select("enabled_modules")
       .eq("id", businessId)
       .maybeSingle();
 
-    const expenses = biz?.enabled_modules?._b2b_data?.expenses || [];
+    const privateData = await readPrivateStoreKey<any>(
+      supa,
+      businessId,
+      "_b2b_data",
+      biz?.enabled_modules?._b2b_data
+    );
+    const expenses = Array.isArray(privateData?.expenses) ? privateData.expenses : [];
     return NextResponse.json({ ok: true, expenses, source: "modules_fallback" });
   } catch (err: any) {
     console.error("GET /api/b2b/expenses error:", err);
@@ -101,7 +110,7 @@ export async function POST(req: Request) {
     const expensePayload = {
       id,
       business_id: businessId,
-      date: body.date || new Date().toISOString().split("T")[0],
+      date: toLocalIsoDate(body.dateIso || body.date),
       name: body.name?.trim() || "Bakery Operating Expense",
       category: body.category || "Raw Materials",
       amount,
@@ -116,35 +125,53 @@ export async function POST(req: Request) {
       .select()
       .maybeSingle();
 
-    // 2. Dual-engine fallback
+    if (!tableError) {
+      return NextResponse.json({
+        ok: true,
+        expense: tableData || expensePayload,
+        source: "table",
+      });
+    }
+
+    // 2. Dual-engine fallback (strictly via business_private_store so expenses are never exposed in enabled_modules)
     const { data: biz } = await supa
       .from("businesses")
       .select("enabled_modules")
       .eq("id", businessId)
       .maybeSingle();
 
-    const b2bData = biz?.enabled_modules?._b2b_data || {};
+    const b2bData =
+      (await readPrivateStoreKey<any>(
+        supa,
+        businessId,
+        "_b2b_data",
+        biz?.enabled_modules?._b2b_data
+      )) || {};
     const existing: any[] = Array.isArray(b2bData.expenses) ? b2bData.expenses : [];
     const updated = [expensePayload, ...existing.filter((e) => e.id !== id)];
 
-    const nextModules = {
-      ...(biz?.enabled_modules || {}),
-      _b2b_data: {
-        ...b2bData,
-        expenses: updated,
-        lastUpdated: new Date().toISOString(),
+    const { error: privateErr } = await supa.from("business_private_store").upsert(
+      {
+        business_id: businessId,
+        key: "_b2b_data",
+        data: {
+          ...b2bData,
+          expenses: updated,
+          lastUpdated: new Date().toISOString(),
+        },
+        updated_at: new Date().toISOString(),
       },
-    };
+      { onConflict: "business_id,key" }
+    );
 
-    await supa
-      .from("businesses")
-      .update({ enabled_modules: nextModules })
-      .eq("id", businessId);
+    if (privateErr) {
+      return NextResponse.json({ error: tableError.message || privateErr.message }, { status: 500 });
+    }
 
     return NextResponse.json({
       ok: true,
-      expense: tableData || expensePayload,
-      source: !tableError ? "table" : "modules_fallback",
+      expense: expensePayload,
+      source: "modules_fallback",
     });
   } catch (err: any) {
     console.error("POST /api/b2b/expenses error:", err);

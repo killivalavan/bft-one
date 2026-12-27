@@ -580,7 +580,7 @@ export default function PosMenuAndInventoryPage() {
     <div className="w-full max-w-6xl group-data-[sidebar-collapsed=true]:max-w-none mx-auto space-y-5 pb-10">
       {/* Top Sticky Header */}
       <div className="sticky top-14 md:top-0 z-20 w-full bg-[#F8FAFC] pt-1.5 sm:pt-2 md:pt-3 pb-2.5">
-        <div className="w-full px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3 bg-white rounded-3xl border border-[#E2E8F0] shadow-xs">
+        <div className="w-full px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 bg-white rounded-3xl border border-[#E2E8F0] shadow-xs">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 text-[#2563EB] border border-blue-200 flex items-center justify-center shrink-0 shadow-2xs">
               <Coffee size={18} />
@@ -811,7 +811,7 @@ export default function PosMenuAndInventoryPage() {
           </div>
 
           {/* Mobile Vertical Cards (< md) */}
-          <div className="md:hidden space-y-3">
+          <div className="lg:hidden space-y-3">
             {catalogLoading && (
               <div className="bg-white p-8 rounded-2xl border border-[#E2E8F0] text-center text-slate-500 text-xs font-semibold">
                 Loading menu items...
@@ -983,7 +983,7 @@ export default function PosMenuAndInventoryPage() {
           </div>
 
           {/* Desktop Table (>= md) */}
-          <div className="hidden md:block bg-white rounded-3xl border border-[#E2E8F0] shadow-xs overflow-hidden">
+          <div className="hidden lg:block bg-white rounded-3xl border border-[#E2E8F0] shadow-xs overflow-hidden">
             {selectedIds.size > 0 && (
               <div className="px-4 py-2.5 bg-[#EFF6FF] border-b border-[#BFDBFE] flex items-center justify-between gap-3 flex-wrap">
                 <span className="text-xs font-extrabold text-[#1D4ED8]">
@@ -1015,11 +1015,11 @@ export default function PosMenuAndInventoryPage() {
                 </div>
               </div>
             )}
-            <div className="table-scroll-container">
+            <div className="w-full">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[10px] sm:text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider">
-                    <th className="py-3 pl-4 pr-1 w-8">
+                  <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[10px] xl:text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider">
+                    <th className="py-3 pl-3 xl:pl-4 pr-1 w-8">
                       <input
                         type="checkbox"
                         aria-label="Select all visible items"
@@ -1037,21 +1037,21 @@ export default function PosMenuAndInventoryPage() {
                         className="w-4 h-4 accent-[#2563EB] cursor-pointer"
                       />
                     </th>
-                    <th className="py-3 px-3 min-w-[150px] max-w-[220px]">Item Name</th>
-                    <th className="py-3 px-3 whitespace-nowrap">Category</th>
-                    <th className="py-3 px-3 text-center whitespace-nowrap">Portion</th>
-                    <th className="py-3 px-3 whitespace-nowrap">Selling ({sym})</th>
-                    <th className="py-3 px-3 whitespace-nowrap">Cost ({sym})</th>
+                    <th className="py-3 px-2 xl:px-3">Item Name</th>
+                    <th className="py-3 px-2 xl:px-3">Category</th>
+                    <th className="hidden xl:table-cell py-3 px-2 xl:px-3 text-center">Portion</th>
+                    <th className="py-3 px-2 xl:px-3">Selling ({sym})</th>
+                    <th className="py-3 px-2 xl:px-3">Cost ({sym})</th>
                     {isInventoryOn && (
-                      <th className="py-3 px-3 whitespace-nowrap">Stock / Recipe</th>
+                      <th className="py-3 px-2 xl:px-3">Stock / Recipe</th>
                     )}
-                    <th className="py-3 px-3 whitespace-nowrap">Profit / Unit</th>
-                    <th className="py-3 px-3 whitespace-nowrap">Margin %</th>
-                    <th className="py-3 px-3 text-center whitespace-nowrap">Status</th>
-                    <th className="py-3 px-4 text-right whitespace-nowrap">Actions</th>
+                    <th className="py-3 px-2 xl:px-3">Profit</th>
+                    <th className="py-3 px-2 xl:px-3">Margin</th>
+                    <th className="py-3 px-2 xl:px-3 text-center">Status</th>
+                    <th className="py-3 px-2.5 xl:px-4 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#F1F5F9] text-xs font-semibold text-[#0F172A]">
+                <tbody className="divide-y divide-[#F1F5F9] text-[11.5px] xl:text-xs font-semibold text-[#0F172A]">
                   {visibleProducts.map((p) => {
                     const { sPrice, metrics, liveCost, liveProfit, liveMargin, linkedReady } =
                       getLiveProductMetrics(p);
@@ -1064,7 +1064,7 @@ export default function PosMenuAndInventoryPage() {
                           selectedIds.has(p.id) && "bg-blue-50/40"
                         )}
                       >
-                        <td className="py-3.5 pl-4 pr-1 w-8">
+                        <td className="py-3 pl-3 xl:pl-4 pr-1 w-8">
                           <input
                             type="checkbox"
                             aria-label={`Select ${p.name}`}
@@ -1080,7 +1080,7 @@ export default function PosMenuAndInventoryPage() {
                             className="w-4 h-4 accent-[#2563EB] cursor-pointer"
                           />
                         </td>
-                        <td className="py-3.5 px-3 min-w-[150px] max-w-[220px]">
+                        <td className="py-3 px-2 xl:px-3 max-w-[140px] xl:max-w-[200px]">
                           <div className="flex items-center gap-2.5 min-w-0">
                             <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200/80 flex items-center justify-center text-sm shrink-0">
                               {cat?.icon_emoji || "☕"}
@@ -1107,7 +1107,7 @@ export default function PosMenuAndInventoryPage() {
                             onCreateNew={() => setIsCatModalOpen(true)}
                           />
                         </td>
-                        <td className="py-3.5 px-3 text-[#64748B] font-bold text-center whitespace-nowrap">
+                        <td className="hidden xl:table-cell py-3 px-2 xl:px-3 text-[#64748B] font-bold text-center whitespace-nowrap">
                           {p.unit_label || "Pcs"}
                         </td>
                         <td className="py-3.5 px-3 font-black text-[#0F172A] whitespace-nowrap">

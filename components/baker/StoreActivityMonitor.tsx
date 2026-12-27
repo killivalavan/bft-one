@@ -479,7 +479,7 @@ export default function StoreActivityMonitor({
                         className="flex-1 md:flex-initial h-8 md:h-7 justify-center px-2.5 rounded-xl text-[11px] font-extrabold bg-blue-600 hover:bg-blue-700 text-white transition-all shadow-2xs inline-flex items-center gap-1 whitespace-nowrap cursor-pointer active:scale-95"
                       >
                         <Plus size={12} className="shrink-0" />
-                        <span>New Slip</span>
+                        <span>New Dispatch</span>
                       </Link>
                     ) : hasDues ? (
                       <Link
@@ -520,7 +520,7 @@ export default function StoreActivityMonitor({
                   {store.explanation}
                   {hasDues && (
                     <span className="ml-1 text-slate-700 font-semibold">
-                      · Unsettled balance: <strong className="text-rose-600">₹{store.unpaidDues.toLocaleString("en-IN")}</strong> ({store.unpaidSlipsCount} unpaid slip{store.unpaidSlipsCount === 1 ? "" : "s"}).
+                      · Unsettled balance: <strong className="text-rose-600">₹{store.unpaidDues.toLocaleString("en-IN")}</strong> ({store.unpaidSlipsCount} unpaid dispatch{store.unpaidSlipsCount === 1 ? "" : "es"}).
                     </span>
                   )}
                 </p>
@@ -547,7 +547,7 @@ export default function StoreActivityMonitor({
 
                   <span className="inline-flex items-center gap-1 truncate">
                     <Layers size={11} className="text-slate-400 shrink-0" />
-                    <span className="truncate">Lifetime: <strong className="text-slate-700 font-medium">{store.totalOrdersLifetime} slips</strong></span>
+                    <span className="truncate">Lifetime: <strong className="text-slate-700 font-medium">{store.totalOrdersLifetime} dispatches</strong></span>
                   </span>
 
                   {store.typicalIntervalDays && (

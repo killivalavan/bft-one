@@ -375,7 +375,7 @@ export const B2B_TOUR_CATALOG: TourCatalogEntry[] = [
     capabilities: [
       "Monitor daily wholesale dispatch volume, revenue, and collection status",
       "Spot clients with overdue balances or pending follow-ups immediately",
-      "Jump straight into dispatch slips, client ledgers, and analytics",
+      "Jump straight into dispatches, client ledgers, and analytics",
     ],
     proTip: "Check this hub every morning to plan production quantities and route priorities.",
     primaryActionLabel: "Open B2B Hub",
@@ -384,16 +384,16 @@ export const B2B_TOUR_CATALOG: TourCatalogEntry[] = [
     navId: "baker-dispatch",
     routeKey: "/b2b/dispatch",
     href: "/b2b/dispatch",
-    title: "Daily Dispatch Slips",
+    title: "Quick Dispatch",
     categoryLabel: "OPERATIONS",
-    tagline: "Create and share itemized wholesale delivery slips in seconds.",
+    tagline: "Create and share itemized wholesale dispatches in seconds.",
     capabilities: [
       "Select a client, enter delivered quantities and returns, and calculate totals",
-      "Generate clean dispatch slips ready to print or share over WhatsApp",
+      "Generate clean dispatch notes ready to print or share over WhatsApp",
       "Automatically update client ledgers and outstanding balances",
     ],
-    proTip: "Record returns right inside the dispatch slip so every client statement stays accurate.",
-    primaryActionLabel: "Create Dispatch Slip",
+    proTip: "Record returns right inside the dispatch so every client statement stays accurate.",
+    primaryActionLabel: "Create Dispatch",
   },
   {
     navId: "baker-billing",
@@ -437,7 +437,7 @@ export const B2B_TOUR_CATALOG: TourCatalogEntry[] = [
       "Drill into any client ledger to audit dispatches, returns, and payments",
       "Keep overdue balances visible for timely collections",
     ],
-    proTip: "Add your top wholesale accounts first — custom rates save time on every daily slip.",
+    proTip: "Add your top wholesale accounts first — custom rates save time on every daily dispatch.",
     primaryActionLabel: "View Client Ledgers",
   },
   {
@@ -512,7 +512,7 @@ export const B2B_TOUR_CATALOG: TourCatalogEntry[] = [
       "Restrict financial reports, expenses, and client ledgers to Admins",
       "Update or revoke access immediately whenever staff change",
     ],
-    proTip: "Dispatch staff can log slips and payments without seeing your confidential profit margins.",
+    proTip: "Dispatch staff can log dispatches and payments without seeing your confidential profit margins.",
     primaryActionLabel: "Manage Team",
   },
   {
@@ -583,11 +583,11 @@ export const B2B_TOUR_CATALOG: TourCatalogEntry[] = [
     categoryLabel: "MANAGEMENT",
     tagline: "Set up your company branding, GSTIN, address, bank/UPI details, and logo.",
     capabilities: [
-      "Add business identity details shown on dispatch slips and invoices",
+      "Add business identity details shown on dispatch notes and invoices",
       "Upload your logo, authorized signature, and UPI QR code",
       "Maintain consistent branding across every client-facing document",
     ],
-    proTip: "Completing your Business Profile first makes every dispatch slip look sharp from day one.",
+    proTip: "Completing your Business Profile first makes every dispatch note look sharp from day one.",
     primaryActionLabel: "Edit Business Profile",
   },
   {
@@ -947,7 +947,7 @@ export function getQuickStartActionsForMode(mode: WorkspaceMode): QuickStartActi
       },
       {
         id: "qs-dispatch",
-        label: "Create First Dispatch Slip",
+        label: "Create First Dispatch",
         description: "Start wholesale billing",
         href: "/b2b/dispatch",
         iconKey: "dispatch",

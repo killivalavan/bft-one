@@ -29,16 +29,24 @@ export async function fetchB2BClients(bizId: string): Promise<BakerCustomerStore
       const serverClients: BakerCustomerStore[] = sanitizeBakerStores(data.clients || []).sort((a, b) => (a.name || "").localeCompare(b.name || ""));
 
       if (serverClients.length > 0) {
-        // Server has clients: update local cache
+        // Server has clients: update local cache and mark initial sync done
         if (typeof window !== "undefined") {
           localStorage.setItem(`bftone_customers_${bizId}`, JSON.stringify(serverClients));
+          localStorage.setItem(`bftone_clients_synced_once_${bizId}`, "1");
         }
         return serverClients;
       }
 
-      // If server is empty but user had local clients, auto-sync them to the server
-      if (localList.length > 0) {
-        // Push local custom clients to server in background
+      // If server is empty, only auto-upload local clients ONCE for legacy pre-cloud migration
+      // (never re-upload clients that were intentionally deleted on the server)
+      const alreadySyncedOnce =
+        typeof window !== "undefined" &&
+        localStorage.getItem(`bftone_clients_synced_once_${bizId}`) === "1";
+
+      if (localList.length > 0 && !alreadySyncedOnce) {
+        if (typeof window !== "undefined") {
+          localStorage.setItem(`bftone_clients_synced_once_${bizId}`, "1");
+        }
         fetch(`/api/b2b/clients`, {
           method: "POST",
           headers,
@@ -50,6 +58,12 @@ export async function fetchB2BClients(bizId: string): Promise<BakerCustomerStore
         }).catch(() => {});
         return localList;
       }
+
+      if (typeof window !== "undefined") {
+        localStorage.setItem(`bftone_customers_${bizId}`, "[]");
+        localStorage.setItem(`bftone_clients_synced_once_${bizId}`, "1");
+      }
+      return [];
     }
   } catch (err) {
     console.warn("fetchB2BClients error, using local fallback:", err);

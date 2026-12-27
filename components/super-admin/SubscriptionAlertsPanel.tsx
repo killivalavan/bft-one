@@ -283,17 +283,17 @@ export function SubscriptionAlertsPanel() {
         </div>
 
         {/* Alert Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+        <div className="w-full">
+          <table className="w-full text-left text-[11px] sm:text-xs border-collapse">
             <thead className="bg-slate-50 border-b border-[#E2E8F0] text-[#64748B]">
               <tr>
-                <th className="p-3">Store &amp; Admin</th>
-                <th className="p-3">Verified Contact Email</th>
-                <th className="p-3">Plan &amp; Amount</th>
-                <th className="p-3">Expiry &amp; Remaining</th>
-                <th className="p-3">Status</th>
-                <th className="p-3">Last Reminder</th>
-                <th className="p-3 text-right">Actions</th>
+                <th className="p-2.5 xl:p-3">Store &amp; Admin</th>
+                <th className="hidden lg:table-cell p-2.5 xl:p-3">Contact Email</th>
+                <th className="hidden sm:table-cell p-2.5 xl:p-3">Plan &amp; Amount</th>
+                <th className="p-2.5 xl:p-3">Expiry</th>
+                <th className="hidden md:table-cell p-2.5 xl:p-3">Status</th>
+                <th className="hidden xl:table-cell p-2.5 xl:p-3">Last Reminder</th>
+                <th className="p-2.5 xl:p-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E2E8F0]">
@@ -306,24 +306,24 @@ export function SubscriptionAlertsPanel() {
               ) : (
                 filteredAlerts.map((row) => (
                   <tr key={row.subscriptionId} className="hover:bg-slate-50/60">
-                    <td className="p-3">
-                      <div className="font-bold text-[#0F172A]">{row.storeName}</div>
-                      <div className="text-[11px] text-[#64748B]">{row.adminName}</div>
+                    <td className="p-2.5 xl:p-3">
+                      <div className="font-bold text-[#0F172A] break-words whitespace-normal leading-snug">{row.storeName}</div>
+                      <div className="text-[11px] text-[#64748B] break-words whitespace-normal leading-snug">{row.adminName}</div>
                     </td>
-                    <td className="p-3">
+                    <td className="hidden lg:table-cell p-2.5 xl:p-3">
                       {row.contactEmail ? (
-                        <span className="font-mono text-[11px]">{row.contactEmail}</span>
+                        <span className="font-mono text-[11px] break-all whitespace-normal leading-snug">{row.contactEmail}</span>
                       ) : (
                         <span className="text-red-600 font-semibold">Missing verified email</span>
                       )}
                     </td>
-                    <td className="p-3">
+                    <td className="hidden sm:table-cell p-2.5 xl:p-3 whitespace-nowrap">
                       <div className="font-semibold">{row.planName}</div>
                       <div className="text-[11px] text-[#64748B]">
                         {row.currencySymbol}{Number(row.amount || 0).toLocaleString("en-IN")}
                       </div>
                     </td>
-                    <td className="p-3">
+                    <td className="p-2.5 xl:p-3 whitespace-nowrap">
                       <div className="font-mono text-[11px]">
                         {new Date(row.expiryDate).toLocaleDateString("en-IN", {
                           day: "2-digit",
@@ -351,12 +351,12 @@ export function SubscriptionAlertsPanel() {
                             : `${row.daysRemaining}d remaining`}
                       </div>
                     </td>
-                    <td className="p-3">
+                    <td className="hidden md:table-cell p-2.5 xl:p-3 whitespace-nowrap">
                       <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold uppercase">
                         {row.subscriptionStatus}
                       </span>
                     </td>
-                    <td className="p-3">
+                    <td className="hidden xl:table-cell p-2.5 xl:p-3 whitespace-nowrap">
                       {row.lastReminderDate ? (
                         <div>
                           <div className="font-mono text-[11px]">
@@ -370,26 +370,28 @@ export function SubscriptionAlertsPanel() {
                         <span className="text-[#94A3B8]">None</span>
                       )}
                     </td>
-                    <td className="p-3 text-right space-x-2 whitespace-nowrap">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={!row.contactEmail}
-                        onClick={() => openSendModal(row)}
-                        className="h-8 text-[11px]"
-                      >
-                        <BellRing size={12} className="mr-1" />
-                        Send Alert
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setHistoryAlert(row)}
-                        className="h-8 text-[11px]"
-                      >
-                        <History size={12} className="mr-1" />
-                        History ({row.emailHistory?.length || 0})
-                      </Button>
+                    <td className="p-2.5 xl:p-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!row.contactEmail}
+                          onClick={() => openSendModal(row)}
+                          className="h-7 sm:h-8 px-2 sm:px-3 text-[11px]"
+                        >
+                          <BellRing size={12} className="sm:mr-1" />
+                          <span className="hidden sm:inline">Send Alert</span>
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setHistoryAlert(row)}
+                          className="h-7 sm:h-8 px-2 sm:px-3 text-[11px]"
+                        >
+                          <History size={12} className="sm:mr-1" />
+                          <span className="hidden sm:inline">History ({row.emailHistory?.length || 0})</span>
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 ))

@@ -41,6 +41,7 @@ import {
   formatSlipDisplayDate,
   formatSlipTime,
   formatSlipDateWithTime,
+  formatDispatchNumber,
 } from "@/lib/utils/b2bSlipWhatsapp";
 import { resolveStoreWhatsAppConfig } from "@/lib/whatsapp/whatsappConfig";
 import { openWhatsAppDeepLink, WHATSAPP_WINDOW_NAME } from "@/lib/whatsapp/deepLink";
@@ -182,7 +183,7 @@ export default function BakerDispatchPage() {
     reasonHint?: string;
   }>({
     open: false,
-    title: "Send Slip on WhatsApp",
+    title: "Send Dispatch on WhatsApp",
     recipientName: "",
     phone: "",
     message: "",
@@ -555,7 +556,7 @@ export default function BakerDispatchPage() {
     if (matchedItems === 0) {
       toast({
         title: "No Matching Products Found",
-        description: "Items from the previous slip are no longer in your active catalog.",
+        description: "Items from the previous dispatch are no longer in your active catalog.",
         variant: "error",
       });
       return;
@@ -829,7 +830,7 @@ export default function BakerDispatchPage() {
     if (!selectedStore) {
       toast({
         title: "Select a Store First",
-        description: "Pick a partner café or tap Walk-in before submitting the slip.",
+        description: "Pick a partner café or tap Walk-in before submitting the dispatch.",
         variant: "error",
       });
       handleOpenStorePicker();
@@ -884,7 +885,7 @@ export default function BakerDispatchPage() {
     setIsSaving(true);
     const invNumber = isPureReturnDraft
       ? `RET-${Date.now().toString().slice(-6)}`
-      : `SLIP-${Date.now().toString().slice(-6)}`;
+      : `DSP-${Date.now().toString().slice(-6)}`;
 
     let slipPaidAmount = 0;
     let slipBalanceDue = 0;
@@ -925,13 +926,13 @@ export default function BakerDispatchPage() {
 
     const slipTitle = isMixedDraft
       ? isZeroReplacementDraft
-        ? "DELIVERY & REPLACEMENT SLIP"
+        ? "DISPATCH & REPLACEMENT NOTE"
         : isNetCreditDraft
-          ? "DELIVERY & RETURN CREDIT SLIP"
-          : "DELIVERY & RETURN SLIP"
+          ? "DISPATCH & RETURN CREDIT"
+          : "DISPATCH & RETURN NOTE"
       : isPureReturnDraft
-        ? "RETURN & CREDIT SLIP"
-        : "DELIVERY SLIP";
+        ? "RETURN CREDIT NOTE"
+        : "DISPATCH NOTE";
 
     const combinedItems = [
       ...deliveredLineItems.map((it, idx) => {
@@ -1016,14 +1017,18 @@ export default function BakerDispatchPage() {
         ? {
             id: `pay-${Date.now()}`,
             storeName: selectedStore.name,
+            clientId: selectedStore.id,
+            slipId: newInvoice.id,
+            alreadyAppliedOnSlip: true,
             amount: slipPaidAmount,
             paymentMode: paymentMethod === "UPI" ? "UPI (GPay / PhonePe)" : "Cash",
             date: dateStr,
+            dateIso: isoDateStr,
             invoiceNumber: invNumber,
             notes:
               slipBalanceDue > 0
-                ? `Partial payment on dispatch slip ${invNumber} (Balance ₹${slipBalanceDue.toLocaleString("en-IN")})`
-                : `Paid on delivery for slip ${invNumber}`,
+                ? `Partial payment on dispatch ${invNumber} (Balance ₹${slipBalanceDue.toLocaleString("en-IN")})`
+                : `Paid on delivery for dispatch ${invNumber}`,
           }
         : null;
 
@@ -1046,7 +1051,7 @@ export default function BakerDispatchPage() {
         console.warn("Cloud dispatch persistence note:", e);
         toast({
           title: "Saved Locally (Cloud Sync Pending)",
-          description: e?.message || "Could not reach server; slip is stored locally.",
+          description: e?.message || "Could not reach server; dispatch is stored locally.",
           variant: "error",
         });
       },
@@ -1178,10 +1183,10 @@ export default function BakerDispatchPage() {
       setWaModalState({
         open: true,
         title: summary.isMixed
-          ? "Preview Delivery & Return Slip"
+          ? "Preview Dispatch & Return Note"
           : summary.isPureReturn
-            ? "Preview Return Slip"
-            : "Preview Delivery Slip",
+            ? "Preview Return Credit Note"
+            : "Preview Dispatch Note",
         recipientName: formatCafeName(slip.customerName),
         phone: recipientPhone,
         message,
@@ -1203,7 +1208,7 @@ export default function BakerDispatchPage() {
     if (!result.opened) {
       setWaModalState({
         open: true,
-        title: "Open WhatsApp Slip",
+        title: "Open WhatsApp Dispatch",
         recipientName: formatCafeName(slip.customerName),
         phone: recipientPhone,
         message,
@@ -1215,10 +1220,10 @@ export default function BakerDispatchPage() {
 
     toast({
       title: summary.isMixed
-        ? "Delivery & Return Slip Shared on WhatsApp! 📱"
+        ? "Dispatch & Return Note Shared on WhatsApp! 📱"
         : summary.isPureReturn
-          ? "Return Slip Shared on WhatsApp! 📱"
-          : "WhatsApp Delivery Slip Generated! 📱",
+          ? "Return Credit Note Shared on WhatsApp! 📱"
+          : "WhatsApp Dispatch Note Generated! 📱",
       description: `Opened chat for ${formatCafeName(slip.customerName)}`,
     });
     if (!customSlip) resetSlipDraft();
@@ -1248,14 +1253,14 @@ export default function BakerDispatchPage() {
     const slipPreviousDue = Math.max(0, Number(slip.previousDue ?? slip.previous_due ?? 0));
 
     const pdfData: BillPdfData = {
-      orderId: slip.invoiceNumber,
+      orderId: formatDispatchNumber(slip.invoiceNumber),
       invoiceTitle: isMixed
         ? summary.isZeroReplacement
-          ? "DELIVERY & REPLACEMENT SLIP"
-          : "DELIVERY & RETURN SLIP"
+          ? "DISPATCH & REPLACEMENT NOTE"
+          : "DISPATCH & RETURN NOTE"
         : isPureRet
-          ? "RETURN & CREDIT SLIP"
-          : (slip.title || "DELIVERY SLIP"),
+          ? "RETURN CREDIT NOTE"
+          : (slip.title || "DISPATCH NOTE"),
       businessName: business?.name || "",
       businessPhone: paymentContact.businessPhone || undefined,
       businessAddress: paymentContact.businessAddress || undefined,
@@ -1307,11 +1312,11 @@ export default function BakerDispatchPage() {
     generateBillPdf(pdfData);
     toast({
       title: isMixed
-        ? "Combined Slip PDF Downloaded! 📥"
+        ? "Combined Dispatch PDF Downloaded! 📥"
         : isPureRet
-          ? "Return Credit Slip Downloaded! 📥"
-          : "PDF Slip Downloaded! 📥",
-      description: `Saved slip ${slip.invoiceNumber}`,
+          ? "Return Credit Note PDF Downloaded! 📥"
+          : "Dispatch PDF Downloaded! 📥",
+      description: `Saved dispatch ${formatDispatchNumber(slip.invoiceNumber)}`,
     });
     if (!customSlip) resetSlipDraft();
   };
@@ -1424,6 +1429,7 @@ export default function BakerDispatchPage() {
       ? savedInvoices.filter(
           (inv) =>
             (inv.invoiceNumber && inv.invoiceNumber.toLowerCase().includes(q)) ||
+            (inv.invoiceNumber && formatDispatchNumber(inv.invoiceNumber).toLowerCase().includes(q)) ||
             (inv.customerName && inv.customerName.toLowerCase().includes(q))
         )
       : savedInvoices;
@@ -1452,7 +1458,7 @@ export default function BakerDispatchPage() {
             </div>
             <div className="flex items-center gap-2 flex-wrap min-w-0">
               <h1 className="text-sm sm:text-base font-extrabold text-[#0F172A] tracking-tight leading-tight">
-                Delivery Slips &amp; Sales
+                Quick Dispatch
               </h1>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 whitespace-nowrap bg-slate-50 text-slate-600 border-slate-200 tabular-nums">
                 {savedInvoices.length} Recorded
@@ -1475,8 +1481,8 @@ export default function BakerDispatchPage() {
               )}
             >
               <Send size={12} className={cn("shrink-0", activeTab === "entry" ? "text-[#2563EB]" : "text-slate-400")} aria-hidden="true" />
-              <span className="sm:hidden">New Slip</span>
-              <span className="hidden sm:inline">New Delivery Slip</span>
+              <span className="sm:hidden">New Dispatch</span>
+              <span className="hidden sm:inline">New Dispatch</span>
             </button>
 
             <button
@@ -1491,7 +1497,7 @@ export default function BakerDispatchPage() {
             >
               <History size={12} className={cn("shrink-0", activeTab === "history" ? "text-[#2563EB]" : "text-slate-400")} aria-hidden="true" />
               <span className="sm:hidden">Saved ({savedInvoices.length})</span>
-              <span className="hidden sm:inline">Saved Slips ({savedInvoices.length})</span>
+              <span className="hidden sm:inline">Saved Dispatches ({savedInvoices.length})</span>
             </button>
           </div>
         </div>
@@ -1779,8 +1785,8 @@ export default function BakerDispatchPage() {
               {/* ==================================================== */}
               {/* BAND 2: SEARCH & FILTER SUB-BAR                      */}
               {/* ==================================================== */}
-              <div className="shrink-0 px-3.5 sm:px-4 py-2.5 border-b border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div className="relative flex-1 min-w-[180px] sm:max-w-xs">
+              <div className="shrink-0 px-3.5 sm:px-4 py-2.5 border-b border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-2">
+                <div className="relative flex-1 min-w-[150px]">
                   <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                   <input
                     ref={productSearchInputRef}
@@ -1920,7 +1926,7 @@ export default function BakerDispatchPage() {
                         No products in your catalog yet
                       </p>
                       <p className="text-xs text-[#64748B] max-w-sm">
-                        Add your wholesale items first so you can tap quantities and generate delivery slips.
+                        Add your wholesale items first so you can tap quantities and generate dispatches.
                       </p>
                     </div>
                     <Link
@@ -1938,7 +1944,7 @@ export default function BakerDispatchPage() {
                       {productSearch
                         ? `No products match "${productSearch}".`
                         : productFilter === "selected"
-                          ? "No items added to this slip yet."
+                          ? "No items added to this dispatch yet."
                           : "No returned items marked yet."}
                     </p>
                     {(productSearch || productFilter !== "all") && (
@@ -2276,24 +2282,24 @@ export default function BakerDispatchPage() {
                       </div>
 
                       {/* ROW 2: Quiet Return Trigger (left) + Tactile Stepper & +5 (right) */}
-                      <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                      <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1.5 min-w-0">
                         {!isReturnOpen ? (
                           <button
                             type="button"
                             onClick={() => handleToggleReturnRow(p.id)}
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-amber-700 hover:bg-amber-50 px-2 py-1 rounded-lg transition-colors cursor-pointer shrink-0"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-amber-700 hover:bg-amber-50 px-1.5 py-1 rounded-lg transition-colors cursor-pointer shrink-0"
                             title={`Add returned / expired ${capName} on this bill`}
                           >
                             <RotateCcw size={11} className="shrink-0" aria-hidden="true" />
                             <span>Return</span>
                           </button>
                         ) : (
-                          <span className="text-[10.5px] font-bold text-amber-700 px-1.5">
+                          <span className="text-[10.5px] font-bold text-amber-700 px-1">
                             {retQty > 0 ? `↺ ${retQty} ret` : "Return open"}
                           </span>
                         )}
 
-                        <div className="shrink-0 flex items-center gap-1.5">
+                        <div className="shrink-0 flex items-center gap-1 ml-auto">
                           <div
                             className={cn(
                               "inline-flex items-center rounded-xl border p-0.5 transition-colors",
@@ -2308,13 +2314,13 @@ export default function BakerDispatchPage() {
                               disabled={delQty === 0}
                               aria-label={`Decrease ${capName} delivered quantity`}
                               className={cn(
-                                "w-7 h-7 rounded-lg flex items-center justify-center font-black transition-all active:scale-95",
+                                "w-6 h-6 xl:w-7 xl:h-7 rounded-lg flex items-center justify-center font-black transition-all active:scale-95",
                                 delQty === 0
                                   ? "text-slate-300 cursor-not-allowed"
                                   : "bg-white text-slate-700 shadow-2xs hover:bg-slate-100 cursor-pointer"
                               )}
                             >
-                              <Minus size={12.5} aria-hidden="true" />
+                              <Minus size={12} aria-hidden="true" />
                             </button>
                             <input
                               type="number"
@@ -2323,20 +2329,20 @@ export default function BakerDispatchPage() {
                               value={delQty || ""}
                               placeholder="0"
                               onChange={(e) => handleSetExactDeliveryQty(p.id, e.target.value)}
-                              className="w-8 sm:w-9 h-7 bg-transparent text-center text-xs sm:text-[13px] font-black tabular-nums text-[#0F172A] placeholder:text-slate-400 focus:outline-none"
+                              className="w-7 xl:w-8 h-6 xl:h-7 bg-transparent text-center text-xs font-black tabular-nums text-[#0F172A] placeholder:text-slate-400 focus:outline-none"
                             />
                             <button
                               type="button"
                               onClick={() => handleDeliveryQtyChange(p.id, 1)}
                               aria-label={`Increase ${capName} delivered quantity`}
                               className={cn(
-                                "w-7 h-7 rounded-lg flex items-center justify-center font-black cursor-pointer transition-all active:scale-95",
+                                "w-6 h-6 xl:w-7 xl:h-7 rounded-lg flex items-center justify-center font-black cursor-pointer transition-all active:scale-95",
                                 delQty > 0
                                   ? "bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-2xs"
                                   : "bg-white hover:bg-[#2563EB] text-slate-700 hover:text-white border border-slate-200/80 hover:border-[#2563EB]"
                               )}
                             >
-                              <Plus size={12.5} aria-hidden="true" />
+                              <Plus size={12} aria-hidden="true" />
                             </button>
                           </div>
 
@@ -2344,7 +2350,7 @@ export default function BakerDispatchPage() {
                             type="button"
                             onClick={() => handleDeliveryQtyChange(p.id, 5)}
                             className={cn(
-                              "h-8 px-2 rounded-xl border text-[11px] font-bold transition-colors cursor-pointer active:scale-95 flex items-center justify-center",
+                              "h-7 xl:h-8 px-1.5 xl:px-2 rounded-xl border text-[11px] font-bold transition-colors cursor-pointer active:scale-95 flex items-center justify-center shrink-0",
                               delQty > 0
                                 ? "bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200"
                                 : "bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-blue-700 border-slate-200 hover:border-blue-200"
@@ -2358,7 +2364,7 @@ export default function BakerDispatchPage() {
 
                       {/* Inline Returned / Expired Sub-Row (expands on demand or when returnQty > 0) */}
                       {isReturnOpen && (
-                        <div className="pt-2 border-t border-amber-200/80 flex items-center justify-between gap-2 animate-in fade-in slide-in-from-top-1 duration-150">
+                        <div className="pt-2 border-t border-amber-200/80 flex flex-wrap items-center justify-between gap-1.5 animate-in fade-in slide-in-from-top-1 duration-150">
                           <div className="flex items-center gap-1.5 min-w-0">
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-100/90 text-amber-900 border border-amber-300/80 text-[10px] font-black uppercase tracking-wider shrink-0">
                               <RotateCcw size={10} className="shrink-0" />
@@ -2436,10 +2442,10 @@ export default function BakerDispatchPage() {
                         <Plus size={15} aria-hidden="true" />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-[13px] font-bold text-slate-700 group-hover:text-[#0F172A] tracking-tight truncate transition-colors">
+                        <p className="text-[13px] font-bold text-slate-700 group-hover:text-[#0F172A] tracking-tight leading-snug transition-colors">
                           Add Product
                         </p>
-                        <p className="text-[11px] text-slate-400 truncate">
+                        <p className="text-[11px] text-slate-400 leading-snug">
                           Open Product Catalog
                         </p>
                       </div>
@@ -2586,7 +2592,7 @@ export default function BakerDispatchPage() {
                 <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
-                  placeholder="Search by Slip Number or Client Name..."
+                  placeholder="Search by Dispatch Number or Client Name..."
                   value={historySearch}
                   onChange={(e) => setHistorySearch(e.target.value)}
                   className="w-full pl-9 pr-3.5 py-2 rounded-xl text-xs bg-slate-50 border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
@@ -2594,12 +2600,12 @@ export default function BakerDispatchPage() {
               </div>
 
               <div className="flex items-center gap-2 text-xs text-[#64748B]">
-                <span>Showing <strong>{filteredHistory.length}</strong> saved delivery slips</span>
+                <span>Showing <strong>{filteredHistory.length}</strong> saved dispatches</span>
               </div>
             </div>
 
-            {/* MOBILE VIEW: Vertical Card Feed */}
-            <div className="md:hidden space-y-3">
+            {/* MOBILE & TABLET VIEW: Vertical Card Feed */}
+            <div className="lg:hidden space-y-3">
               {filteredHistory.map((slip) => {
                 const summary = summarizeB2BSlip(slip);
                 const formattedCustomer = formatCafeName(slip.customerName);
@@ -2628,7 +2634,7 @@ export default function BakerDispatchPage() {
                           </h4>
                           <div className="flex items-center gap-2 mt-0.5 text-[11px] flex-wrap">
                             <span className={cn("font-mono font-bold", isRet ? "text-amber-700" : "text-blue-600")}>
-                              {slip.invoiceNumber}
+                              {formatDispatchNumber(slip.invoiceNumber)}
                             </span>
                             {isMixed ? (
                               <span className="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
@@ -2656,7 +2662,7 @@ export default function BakerDispatchPage() {
                           type="button"
                           onClick={() => handlePrintSlip(slip)}
                           className="p-1.5 rounded-lg border border-slate-200/60 text-slate-600 hover:text-[#0F172A] hover:bg-slate-100 transition cursor-pointer"
-                          title="Print Slip"
+                          title="Print Dispatch"
                         >
                           <Printer size={14} />
                         </button>
@@ -2667,7 +2673,7 @@ export default function BakerDispatchPage() {
                             "p-1.5 rounded-lg border border-slate-200/60 transition cursor-pointer",
                             isRet ? "text-amber-700 hover:bg-amber-50" : "text-slate-600 hover:text-blue-600 hover:bg-blue-50"
                           )}
-                          title="Download PDF Slip"
+                          title="Download Dispatch PDF"
                         >
                           <Download size={14} />
                         </button>
@@ -2753,7 +2759,7 @@ export default function BakerDispatchPage() {
 
                     {/* Status Bar */}
                     <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-100">
-                      <span className="text-[11px] text-slate-400 font-medium">Slip Status</span>
+                      <span className="text-[11px] text-slate-400 font-medium">Dispatch Status</span>
                       {isRet ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200">
                           🔄 Deducted from Balance
@@ -2774,106 +2780,117 @@ export default function BakerDispatchPage() {
 
               {filteredHistory.length === 0 && (
                 <div className="bg-white p-8 rounded-2xl border border-[#E2E8F0] text-center text-[#64748B]">
-                  <p className="font-bold text-sm">No slips found.</p>
-                  <p className="text-xs text-slate-400 mt-1">Try another search or record a new delivery or return slip.</p>
+                  <p className="font-bold text-sm">No dispatches found.</p>
+                  <p className="text-xs text-slate-400 mt-1">Try another search or record a new dispatch or return note.</p>
                 </div>
               )}
             </div>
 
-            {/* DESKTOP VIEW: Full Slips Table */}
-            <div className="hidden md:block bg-white rounded-2xl border border-[#E2E8F0] shadow-xs overflow-hidden">
+            {/* DESKTOP VIEW: Responsive Slips Table (No Horizontal Scroll) */}
+            <div className="hidden lg:block bg-white rounded-2xl border border-[#E2E8F0] shadow-xs overflow-hidden">
               {filteredHistory.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[740px] text-left border-collapse">
+                <div className="w-full">
+                  <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider">
-                        <th className="py-3 px-4 whitespace-nowrap">Slip #</th>
-                        <th className="py-3 px-4 whitespace-nowrap">Date &amp; Time</th>
-                        <th className="py-3 px-4 whitespace-nowrap">Store / Client</th>
-                        <th className="py-3 px-4 whitespace-nowrap">Items Summary</th>
-                        <th className="py-3 px-4 whitespace-nowrap">Total Amount</th>
-                        <th className="py-3 px-4 whitespace-nowrap">Status</th>
-                        <th className="py-3 px-4 text-right whitespace-nowrap">Actions</th>
+                      <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[10.5px] xl:text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider">
+                        <th className="py-3 px-2 xl:px-3.5 2xl:px-4">Dispatch #</th>
+                        <th className="py-3 px-2 xl:px-3.5 2xl:px-4">Date &amp; Time</th>
+                        <th className="py-3 px-2 xl:px-3.5 2xl:px-4">Store / Client</th>
+                        <th className="py-3 px-2 xl:px-3.5 2xl:px-4">Items Summary</th>
+                        <th className="py-3 px-2 xl:px-3.5 2xl:px-4">Total Amount</th>
+                        <th className="py-3 px-2 xl:px-3.5 2xl:px-4">Status</th>
+                        <th className="py-3 px-2 xl:px-3.5 2xl:px-4 text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#F1F5F9] text-xs font-semibold text-[#0F172A]">
+                    <tbody className="divide-y divide-[#F1F5F9] text-[11.5px] xl:text-xs font-semibold text-[#0F172A]">
                       {filteredHistory.map((slip) => {
                         const summary = summarizeB2BSlip(slip);
                         const isRet = summary.isPureReturn || (slip.totalAmount || 0) < 0;
                         const isMixed = summary.isMixed;
+                        const formattedCustomer = formatCafeName(slip.customerName);
+                        const fullItemsText = summary.allItems
+                          .map((it) => `${it.isReturn ? "↺ " : ""}${it.qty}x ${capitalizeWords(it.name)}`)
+                          .join(", ");
+                        const previewItemsText = `${summary.allItems
+                          .slice(0, 2)
+                          .map((it) => `${it.isReturn ? "↺ " : ""}${it.qty}x ${capitalizeWords(it.name)}`)
+                          .join(", ")}${summary.allItems.length > 2 ? "..." : ""}`;
 
                         return (
                           <tr key={slip.id} className="hover:bg-slate-50/80 transition-colors">
-                            <td className="py-3.5 px-4 whitespace-nowrap">
-                              <div className="flex items-center gap-1.5 font-mono font-bold whitespace-nowrap">
-                                <span className={isRet ? "text-amber-700" : "text-blue-600"}>
-                                  {slip.invoiceNumber}
+                            <td className="py-3 px-2 xl:px-3.5 2xl:px-4 align-middle">
+                              <div className="flex flex-col items-start gap-1 font-mono font-bold">
+                                <span className={cn("whitespace-nowrap", isRet ? "text-amber-700" : "text-blue-600")}>
+                                  {formatDispatchNumber(slip.invoiceNumber)}
                                 </span>
                                 {isMixed ? (
-                                  <span className="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
+                                  <span className="px-1.5 py-0.5 rounded text-[8.5px] leading-none font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">
                                     ↺ Incl. Return
                                   </span>
                                 ) : isRet ? (
-                                  <span className="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
+                                  <span className="px-1.5 py-0.5 rounded text-[8.5px] leading-none font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">
                                     Return
                                   </span>
                                 ) : null}
                               </div>
                             </td>
-                            <td className="py-3.5 px-4 text-slate-600 whitespace-nowrap">
+                            <td className="py-3 px-2 xl:px-3.5 2xl:px-4 text-slate-600 align-middle">
                               <div className="flex flex-col leading-tight">
-                                <span className="font-semibold text-slate-700">
+                                <span className="font-semibold text-slate-700 whitespace-nowrap">
                                   {formatSlipDisplayDate(slip.date) || slip.date}
                                 </span>
                                 {formatSlipTime(slip) && (
-                                  <span className="text-[10.5px] font-medium text-slate-400 mt-0.5 tabular-nums">
+                                  <span className="text-[10.5px] font-medium text-slate-400 mt-0.5 tabular-nums whitespace-nowrap">
                                     {formatSlipTime(slip)}
                                   </span>
                                 )}
                               </div>
                             </td>
-                            <td className="py-3.5 px-4 whitespace-nowrap">
-                              <div className="flex items-center gap-1.5 font-extrabold text-sm text-[#0F172A] tracking-tight font-sans">
+                            <td className="py-3 px-2 xl:px-3.5 2xl:px-4 align-middle">
+                              <div className="flex items-start gap-1.5 font-extrabold text-xs xl:text-sm text-[#0F172A] tracking-tight font-sans min-w-0">
                                 {isRet ? (
-                                  <RotateCcw size={13} className="text-amber-600 shrink-0" />
+                                  <RotateCcw size={13} className="text-amber-600 shrink-0 mt-0.5" />
                                 ) : (
-                                  <Store size={13} className="text-blue-500 shrink-0" />
+                                  <Store size={13} className="text-blue-500 shrink-0 mt-0.5" />
                                 )}
-                                <span>{formatCafeName(slip.customerName)}</span>
+                                <span className="break-words whitespace-normal leading-snug">{formattedCustomer}</span>
                               </div>
                             </td>
-                            <td className="py-3.5 px-4 text-slate-600 whitespace-nowrap">
-                              {summary.deliveredQty > 0 && (
-                                <span className="font-bold text-[#0F172A]">
-                                  {summary.deliveredQty} pcs
+                            <td className="py-3 px-2 xl:px-3.5 2xl:px-4 text-slate-600 align-middle">
+                              <div className="flex flex-col gap-0.5 min-w-0">
+                                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                  {summary.deliveredQty > 0 && (
+                                    <span className="font-bold text-[#0F172A] whitespace-nowrap">
+                                      {summary.deliveredQty} pcs
+                                    </span>
+                                  )}
+                                  {summary.returnedQty > 0 && (
+                                    <span className="font-bold text-amber-700 whitespace-nowrap">
+                                      {summary.deliveredQty > 0 ? "· " : ""}↺ {summary.returnedQty} ret
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="text-slate-400 text-[11px] break-words whitespace-normal leading-snug">
+                                  {previewItemsText}
                                 </span>
-                              )}
-                              {summary.returnedQty > 0 && (
-                                <span className={cn("font-bold text-amber-700", summary.deliveredQty > 0 && "ml-1.5")}>
-                                  {summary.deliveredQty > 0 ? "· " : ""}↺ {summary.returnedQty} ret
-                                </span>
-                              )}
-                              <span className="text-slate-400 text-[11px] ml-1.5">
-                                ({summary.allItems.slice(0, 2).map((it) => `${it.isReturn ? "↺ " : ""}${it.qty}x ${capitalizeWords(it.name)}`).join(", ")}
-                                {summary.allItems.length > 2 ? "..." : ""})
-                              </span>
+                              </div>
                             </td>
-                            <td className="py-3.5 px-4 whitespace-nowrap">
-                              <div className="flex flex-col">
+                            <td className="py-3 px-2 xl:px-3.5 2xl:px-4 align-middle">
+                              <div className="flex flex-col leading-tight">
                                 <span className={cn(
-                                  "text-sm font-black whitespace-nowrap tabular-nums",
+                                  "text-xs xl:text-sm font-black whitespace-nowrap tabular-nums",
                                   isRet ? "text-amber-700" : "text-[#0F172A]"
                                 )}>
                                   {(slip.totalAmount || 0) < 0 ? `-₹${Math.abs(slip.totalAmount || 0).toLocaleString("en-IN")}` : `₹${(slip.totalAmount || 0).toLocaleString("en-IN")}`}
                                 </span>
                                 {isMixed && (
-                                  <span className="text-[10px] font-bold text-amber-700">
+                                  <span className="text-[10px] font-bold text-amber-700 mt-0.5 leading-snug">
                                     Gross ₹{summary.grossDelivered.toLocaleString("en-IN")} · Ret -₹{summary.returnDeduction.toLocaleString("en-IN")}
                                   </span>
                                 )}
                               </div>
                             </td>
-                            <td className="py-3.5 px-4 whitespace-nowrap">
+                            <td className="py-3 px-2 xl:px-3.5 2xl:px-4 align-middle">
                               {isRet ? (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
                                   🔄 Credit Deducted
@@ -2888,28 +2905,28 @@ export default function BakerDispatchPage() {
                                 </span>
                               )}
                             </td>
-                            <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1">
+                            <td className="py-3 px-2 xl:px-3.5 2xl:px-4 text-right align-middle whitespace-nowrap">
+                              <div className="inline-flex items-center gap-0.5 xl:gap-1">
                                 <button
                                   type="button"
                                   onClick={() => handlePrintSlip(slip)}
-                                  className="p-1.5 rounded-lg text-slate-600 hover:text-[#0F172A] hover:bg-slate-100 transition cursor-pointer"
-                                  title="Print Slip"
+                                  className="p-1 xl:p-1.5 rounded-lg text-slate-600 hover:text-[#0F172A] hover:bg-slate-100 transition cursor-pointer"
+                                  title="Print Dispatch"
                                 >
                                   <Printer size={14} />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleDownloadPdf(slip)}
-                                  className="p-1.5 rounded-lg text-slate-600 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
-                                  title="Download / Print PDF Slip"
+                                  className="p-1 xl:p-1.5 rounded-lg text-slate-600 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
+                                  title="Download / Print Dispatch PDF"
                                 >
                                   <Download size={14} />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleSendWhatsApp(slip)}
-                                  className="p-1.5 rounded-lg text-[#16A34A] hover:bg-[#16A34A]/10 transition cursor-pointer"
+                                  className="p-1 xl:p-1.5 rounded-lg text-[#16A34A] hover:bg-[#16A34A]/10 transition cursor-pointer"
                                   title="Resend on WhatsApp"
                                 >
                                   <Send size={14} />
@@ -2917,8 +2934,8 @@ export default function BakerDispatchPage() {
                                 <button
                                   type="button"
                                   onClick={() => setViewingSlipDetails(slip)}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer"
-                                  title="View Slip Details"
+                                  className="p-1 xl:p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer"
+                                  title="View Dispatch Details"
                                 >
                                   <Eye size={14} />
                                 </button>
@@ -2935,16 +2952,16 @@ export default function BakerDispatchPage() {
                   <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
                     <FileText size={24} />
                   </div>
-                  <h3 className="font-extrabold text-sm text-[#0F172A]">No Delivery Slips Found</h3>
+                  <h3 className="font-extrabold text-sm text-[#0F172A]">No Dispatches Found</h3>
                   <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                    Any delivery slip created from the Quick Sales Entry tab will be saved and visible here.
+                    Any dispatch created from the Quick Dispatch tab will be saved and visible here.
                   </p>
                   <button
                     type="button"
                     onClick={() => setActiveTab("entry")}
                     className="mt-2 px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 text-white"
                   >
-                    Create First Delivery Slip
+                    Create First Dispatch
                   </button>
                 </div>
               )}
@@ -2996,15 +3013,15 @@ export default function BakerDispatchPage() {
                   </div>
                   <h3 className="font-black text-lg text-[#0F172A]">
                     {isMixed
-                      ? "Delivery & Return Slip Recorded! 📦🔄"
+                      ? "Dispatch & Return Note Recorded! 📦🔄"
                       : isRet
-                        ? "Return Slip Recorded! 🔄"
-                        : "Delivery Slip Recorded! 📦"}
+                        ? "Return Credit Note Recorded! 🔄"
+                        : "Dispatch Recorded! 📦"}
                   </h3>
                   <p className="text-xs text-[#64748B]">
-                    {isRet && !isMixed ? "Return Slip " : "Slip "}
+                    {isRet && !isMixed ? "Return Credit Note " : "Dispatch "}
                     <strong className={cn("font-mono", isRet ? "text-amber-700" : "text-blue-600")}>
-                      {createdSlipModal.invoiceNumber}
+                      {formatDispatchNumber(createdSlipModal.invoiceNumber)}
                     </strong>{" "}
                     saved for <strong className="text-[#0F172A]">{formatCafeName(createdSlipModal.customerName)}</strong>.
                   </p>
@@ -3205,7 +3222,7 @@ export default function BakerDispatchPage() {
                     className="w-full py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition cursor-pointer flex items-center justify-center gap-1.5"
                   >
                     <History size={13.5} />
-                    <span>View All Saved Slips History</span>
+                    <span>View All Saved Dispatches</span>
                   </button>
                 </div>
 
@@ -3214,7 +3231,7 @@ export default function BakerDispatchPage() {
                   onClick={() => setCreatedSlipModal(null)}
                   className="w-full text-center text-xs font-semibold text-slate-400 hover:text-slate-600 pt-1 cursor-pointer"
                 >
-                  {isRet ? "Close & Record Another Return" : "Close & Create Another Slip"}
+                  {isRet ? "Close & Record Another Return" : "Close & Create Another Dispatch"}
                 </button>
               </div>
             </div>
@@ -3247,7 +3264,7 @@ export default function BakerDispatchPage() {
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                        {isMixed ? "Delivery & Return Slip" : isRet ? "Return & Credit Slip" : "Delivery Slip Details"}
+                        {isMixed ? "Dispatch & Return Note" : isRet ? "Return Credit Note" : "Dispatch Details"}
                       </span>
                       {(isRet || isMixed) && (
                         <span className="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
@@ -3256,7 +3273,7 @@ export default function BakerDispatchPage() {
                       )}
                     </div>
                     <h3 className={cn("font-black text-base", isRet ? "text-amber-800" : "text-[#0F172A]")}>
-                      {viewingSlipDetails.invoiceNumber}
+                      {formatDispatchNumber(viewingSlipDetails.invoiceNumber)}
                     </h3>
                   </div>
                   <button

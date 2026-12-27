@@ -456,7 +456,7 @@ export default function PosCustomersDirectoryPage() {
       </div>
 
       {/* Mobile Vertical Cards (< md) */}
-      <div className="md:hidden space-y-3">
+      <div className="lg:hidden space-y-3">
         {isLoading ? (
           <div className="bg-white p-8 rounded-2xl border border-[#E2E8F0] text-center text-xs text-slate-500">
             Loading customer directory...
@@ -563,19 +563,19 @@ export default function PosCustomersDirectoryPage() {
         )}
       </div>
 
-      {/* Desktop Table (>= md) */}
-      <div className="hidden md:block bg-white rounded-3xl border border-[#E2E8F0] shadow-xs overflow-hidden">
-        <div className="table-scroll-container">
+      {/* Desktop Table (>= lg) */}
+      <div className="hidden lg:block bg-white rounded-3xl border border-[#E2E8F0] shadow-xs overflow-hidden">
+        <div className="w-full">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[10.5px] font-extrabold text-[#64748B] uppercase tracking-wider">
-                <th className="py-3 px-4 min-w-[180px]">Customer</th>
-                <th className="py-3 px-3 text-center whitespace-nowrap">Visits</th>
-                <th className="py-3 px-3 whitespace-nowrap">Lifetime Spend</th>
-                <th className="py-3 px-3 whitespace-nowrap">Avg Bill</th>
-                <th className="py-3 px-3 whitespace-nowrap">Loyalty Points</th>
-                <th className="py-3 px-3 whitespace-nowrap">Last Visit (Date &amp; Time)</th>
-                <th className="py-3 px-4 text-right whitespace-nowrap">Actions</th>
+              <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[10px] xl:text-[10.5px] font-extrabold text-[#64748B] uppercase tracking-wider">
+                <th className="py-3 px-2.5 xl:px-4">Customer</th>
+                <th className="py-3 px-2 xl:px-3 text-center">Visits</th>
+                <th className="py-3 px-2 xl:px-3">Lifetime Spend</th>
+                <th className="py-3 px-2 xl:px-3">Avg Bill</th>
+                <th className="py-3 px-2 xl:px-3">Loyalty</th>
+                <th className="py-3 px-2 xl:px-3">Last Visit</th>
+                <th className="py-3 px-2.5 xl:px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F1F5F9] text-xs font-semibold text-[#0F172A]">
@@ -594,7 +594,7 @@ export default function PosCustomersDirectoryPage() {
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <p className="font-extrabold text-sm text-[#0F172A] truncate max-w-[180px]">
+                            <p className="font-extrabold text-sm text-[#0F172A] break-words whitespace-normal leading-snug">
                               {c.name}
                             </p>
                             {c.visit_count >= 3 && (

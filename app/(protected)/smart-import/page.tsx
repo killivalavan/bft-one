@@ -1673,7 +1673,7 @@ export default function SmartImportPage() {
                   />
                 </div>
 
-                <div className="table-scroll-container rounded-2xl border border-slate-200 max-h-[380px] overflow-y-auto">
+                <div className="w-full rounded-2xl border border-slate-200 max-h-[380px] overflow-y-auto">
                   <table className="w-full text-left border-collapse">
                     <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-[10px] font-extrabold text-[#64748B] uppercase tracking-wider z-10">
                       <tr>
@@ -1994,35 +1994,35 @@ export default function SmartImportPage() {
               </p>
             </div>
           ) : (
-            <div className="table-scroll-container rounded-2xl border border-slate-200">
+            <div className="w-full rounded-2xl border border-slate-200 overflow-hidden">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider">
-                    <th className="py-3 px-4">Import</th>
-                    <th className="py-3 px-4">Files</th>
-                    <th className="py-3 px-4">Date</th>
-                    <th className="py-3 px-4 text-center">Added / Skipped</th>
-                    <th className="py-3 px-4 text-center">Status</th>
-                    <th className="py-3 px-4 text-right">Actions</th>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[10.5px] xl:text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider">
+                    <th className="py-3 px-2.5 sm:px-4">Import</th>
+                    <th className="hidden md:table-cell py-3 px-2.5 sm:px-4">Files</th>
+                    <th className="hidden sm:table-cell py-3 px-2.5 sm:px-4">Date</th>
+                    <th className="py-3 px-2.5 sm:px-4 text-center">Added / Skipped</th>
+                    <th className="hidden lg:table-cell py-3 px-2.5 sm:px-4 text-center">Status</th>
+                    <th className="py-3 px-2.5 sm:px-4 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 text-xs">
+                <tbody className="divide-y divide-slate-100 text-[11.5px] sm:text-xs">
                   {historyJobs.map((job) => (
                     <tr key={job.id} className="hover:bg-slate-50/80">
-                      <td className="py-3 px-4">
-                        <p className="font-extrabold text-[#0F172A]">{job.import_name}</p>
+                      <td className="py-3 px-2.5 sm:px-4">
+                        <p className="font-extrabold text-[#0F172A] break-words whitespace-normal leading-snug">{job.import_name}</p>
                         {job.target_channel && (
                           <span className="text-[10px] font-bold uppercase text-blue-600">
                             {job.target_channel}
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-[#64748B]">
+                      <td className="hidden md:table-cell py-3 px-2.5 sm:px-4 text-[#64748B] break-words whitespace-normal leading-snug">
                         {Array.isArray(job.file_names) && job.file_names.length > 0
                           ? job.file_names.join(", ")
                           : "Spreadsheet"}
                       </td>
-                      <td className="py-3 px-4 text-[#64748B] whitespace-nowrap">
+                      <td className="hidden sm:table-cell py-3 px-2.5 sm:px-4 text-[#64748B] whitespace-nowrap">
                         {job.created_at
                           ? new Date(job.created_at).toLocaleString("en-IN", {
                               dateStyle: "medium",
@@ -2030,13 +2030,13 @@ export default function SmartImportPage() {
                             })
                           : "—"}
                       </td>
-                      <td className="py-3 px-4 text-center whitespace-nowrap">
+                      <td className="py-3 px-2.5 sm:px-4 text-center whitespace-nowrap">
                         <span className="font-extrabold text-emerald-700">
                           {job.imported_count} added
                         </span>{" "}
                         / <span className="text-slate-500">{job.skipped_count} skipped</span>
                       </td>
-                      <td className="py-3 px-4 text-center whitespace-nowrap">
+                      <td className="hidden lg:table-cell py-3 px-2.5 sm:px-4 text-center whitespace-nowrap">
                         <span
                           className={cn(
                             "px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase border",
@@ -2050,7 +2050,7 @@ export default function SmartImportPage() {
                           {job.status.replace(/_/g, " ")}
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <td className="py-3 px-2.5 sm:px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-2">
                           <button
                             type="button"

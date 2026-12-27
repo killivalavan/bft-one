@@ -252,20 +252,20 @@ export function LiveOrdersActivityTable({
       </div>
 
       {/* 3. PetPooja Styled Orders Table */}
-      <div className="overflow-x-auto scrollbar-none">
-        <table className="w-full text-left text-xs border-collapse">
+      <div className="w-full">
+        <table className="w-full text-left text-[11px] xl:text-xs border-collapse">
           <thead>
-            <tr className="bg-slate-100 text-slate-600 font-extrabold uppercase text-[11px] tracking-wider border-b border-slate-200">
-              <th className="py-3.5 px-4 font-black">Order No.</th>
-              <th className="py-3.5 px-4 font-black">Restaurant / Order From</th>
-              <th className="py-3.5 px-4 font-black">Order Type</th>
-              <th className="py-3.5 px-4 font-black">Customer Name</th>
-              <th className="py-3.5 px-4 font-black">Date Time</th>
-              <th className="py-3.5 px-4 font-black text-right">Total</th>
-              <th className="py-3.5 px-4 font-black text-center">Status</th>
-              <th className="py-3.5 px-4 font-black">Last Updated On</th>
-              <th className="py-3.5 px-2 font-black text-center">AT</th>
-              <th className="py-3.5 px-4 font-black text-center">Actions</th>
+            <tr className="bg-slate-100 text-slate-600 font-extrabold uppercase text-[10px] xl:text-[11px] tracking-wider border-b border-slate-200">
+              <th className="py-3 px-2.5 xl:px-4 font-black">Order No.</th>
+              <th className="hidden lg:table-cell py-3 px-2.5 xl:px-4 font-black">Order From</th>
+              <th className="hidden md:table-cell py-3 px-2.5 xl:px-4 font-black">Order Type</th>
+              <th className="py-3 px-2.5 xl:px-4 font-black">Customer</th>
+              <th className="hidden sm:table-cell py-3 px-2.5 xl:px-4 font-black">Date Time</th>
+              <th className="py-3 px-2.5 xl:px-4 font-black text-right">Total</th>
+              <th className="py-3 px-2.5 xl:px-4 font-black text-center">Status</th>
+              <th className="hidden 2xl:table-cell py-3 px-2.5 xl:px-4 font-black">Updated On</th>
+              <th className="hidden xl:table-cell py-3 px-2 font-black text-center">AT</th>
+              <th className="py-3 px-2.5 xl:px-4 font-black text-center">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
@@ -316,18 +316,18 @@ export function LiveOrdersActivityTable({
                     className="hover:bg-slate-50/80 cursor-pointer transition-colors group"
                   >
                     {/* Order No. */}
-                    <td className="py-3 px-4">
-                      <div className="font-extrabold text-slate-900 group-hover:text-blue-600 transition-colors">
+                    <td className="py-3 px-2.5 xl:px-4">
+                      <div className="font-extrabold text-slate-900 group-hover:text-blue-600 transition-colors whitespace-nowrap">
                         {orderCode}
                       </div>
-                      <div className="text-[10px] text-slate-400 font-medium">
+                      <div className="text-[10px] text-slate-400 font-medium break-words whitespace-normal leading-snug">
                         ({paymentLabel})
                       </div>
                     </td>
 
                     {/* Restaurant Order From */}
-                    <td className="py-3 px-4">
-                      <div className="font-semibold text-slate-800">
+                    <td className="hidden lg:table-cell py-3 px-2.5 xl:px-4">
+                      <div className="font-semibold text-slate-800 break-words whitespace-normal leading-snug">
                         {order.order_source || storeName}
                       </div>
                       <div className="text-[10px] text-slate-400">
@@ -336,8 +336,8 @@ export function LiveOrdersActivityTable({
                     </td>
 
                     {/* Order Type */}
-                    <td className="py-3 px-4">
-                      <div className="font-bold text-slate-900">
+                    <td className="hidden md:table-cell py-3 px-2.5 xl:px-4">
+                      <div className="font-bold text-slate-900 break-words whitespace-normal leading-snug">
                         {order.table_number ? `Dine-in (Table ${order.table_number})` : order.order_type || "Delivery"}
                       </div>
                       <div className="text-[10px] text-slate-400 font-medium">
@@ -346,60 +346,60 @@ export function LiveOrdersActivityTable({
                     </td>
 
                     {/* Customer Name */}
-                    <td className="py-3 px-4">
-                      <div className="font-semibold text-slate-900 truncate max-w-[130px]">
+                    <td className="py-3 px-2.5 xl:px-4">
+                      <div className="font-semibold text-slate-900 break-words whitespace-normal leading-snug">
                         {order.customer_name || "Walk-in Guest"}
                       </div>
-                      <div className="text-[10px] text-slate-500 font-mono">
+                      <div className="text-[10px] text-slate-500 font-mono break-all">
                         {order.customer_phone ? `[${order.customer_phone}]` : "[Unregistered]"}
                       </div>
                     </td>
 
                     {/* Date Time */}
-                    <td className="py-3 px-4 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                    <td className="hidden sm:table-cell py-3 px-2.5 xl:px-4 font-mono text-[11px] text-slate-600 whitespace-nowrap">
                       {dateFormatted}
                     </td>
 
                     {/* Total Amount */}
-                    <td className="py-3 px-4 text-right">
-                      <span className="font-black text-sm text-slate-900">
+                    <td className="py-3 px-2.5 xl:px-4 text-right whitespace-nowrap">
+                      <span className="font-black text-xs xl:text-sm text-slate-900 tabular-nums">
                         {totalRupees}
                       </span>
                     </td>
 
                     {/* Status Badge (Matches PetPooja screenshot colors) */}
-                    <td className="py-3 px-4 text-center">
+                    <td className="py-3 px-2.5 xl:px-4 text-center whitespace-nowrap">
                       {isWaiting ? (
-                        <span className="inline-block px-2.5 py-1 rounded bg-[#64748B] text-white font-extrabold text-[10px] uppercase tracking-wider shadow-2xs">
-                          WAITING FOR ACCEPTANCE
+                        <span className="inline-block px-2 py-0.5 rounded bg-[#64748B] text-white font-extrabold text-[9.5px] uppercase tracking-wider shadow-2xs">
+                          WAITING
                         </span>
                       ) : isAccepted ? (
-                        <span className="inline-block px-2.5 py-1 rounded bg-[#0284C7] text-white font-extrabold text-[10px] uppercase tracking-wider shadow-2xs">
+                        <span className="inline-block px-2 py-0.5 rounded bg-[#0284C7] text-white font-extrabold text-[9.5px] uppercase tracking-wider shadow-2xs">
                           ACCEPTED
                         </span>
                       ) : isCompleted ? (
-                        <span className="inline-block px-2.5 py-1 rounded bg-[#16A34A] text-white font-extrabold text-[10px] uppercase tracking-wider shadow-2xs">
+                        <span className="inline-block px-2 py-0.5 rounded bg-[#16A34A] text-white font-extrabold text-[9.5px] uppercase tracking-wider shadow-2xs">
                           COMPLETED
                         </span>
                       ) : (
-                        <span className="inline-block px-2.5 py-1 rounded bg-slate-200 text-slate-700 font-bold text-[10px] uppercase tracking-wider">
+                        <span className="inline-block px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-bold text-[9.5px] uppercase tracking-wider">
                           {order.status || "LOGGED"}
                         </span>
                       )}
                     </td>
 
                     {/* Last Updated On */}
-                    <td className="py-3 px-4 text-[11px] text-slate-500 font-mono whitespace-nowrap">
+                    <td className="hidden 2xl:table-cell py-3 px-2.5 xl:px-4 text-[11px] text-slate-500 font-mono whitespace-nowrap">
                       {dateFormatted}
                     </td>
 
                     {/* AT (Elapsed time in minutes) */}
-                    <td className="py-3 px-2 text-center font-bold text-xs text-slate-700">
+                    <td className="hidden xl:table-cell py-3 px-2 text-center font-bold text-xs text-slate-700">
                       {elapsedMin}
                     </td>
 
                     {/* Actions */}
-                    <td className="py-3 px-4 text-center">
+                    <td className="py-3 px-2.5 xl:px-4 text-center whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                         {isWaiting && (
                           <button

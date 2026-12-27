@@ -223,11 +223,10 @@ export default function BakerProductsPage() {
       draft: costDraft,
       materials: invMaterials,
     });
-    const mCost = isInventoryOn
-      ? editingProduct
+    const mCost =
+      isInventoryOn && computedCost <= 0 && editingProduct && editingProduct.making_cost > 0
         ? editingProduct.making_cost
-        : computedCost
-      : computedCost;
+        : computedCost;
     const uProfit = sPrice - mCost;
     const marginPct = sPrice > 0 ? parseFloat(((uProfit / sPrice) * 100).toFixed(1)) : 0;
     const cleanName = capitalizeWords(name);
@@ -419,14 +418,14 @@ export default function BakerProductsPage() {
     <div className="w-full max-w-6xl group-data-[sidebar-collapsed=true]:max-w-none mx-auto space-y-6">
       {/* Top Header Card - docks cleanly below AppShell mobile header on mobile */}
       <div className="sticky top-14 md:top-0 z-20 w-full px-1 sm:px-2 md:px-0 bg-[#F8FAFC] pt-1.5 sm:pt-2 md:pt-3 pb-2.5 sm:pb-3 transition-all">
-        <div className="w-full px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3 sm:gap-4 bg-white rounded-3xl border border-[#E2E8F0] shadow-xs">
+        <div className="w-full px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 bg-white rounded-3xl border border-[#E2E8F0] shadow-xs">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 text-blue-600 border border-blue-200 flex items-center justify-center font-bold text-lg sm:text-xl shadow-2xs shrink-0">
               <Package size={18} />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-sm sm:text-xl font-extrabold text-[#0F172A] tracking-tight">
+                <h1 className="text-sm sm:text-xl font-extrabold text-[#0F172A] tracking-tight leading-snug">
                   {isInventoryOn ? "Products & Inventory" : "Product Catalog & Costing"}
                 </h1>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200 shrink-0 whitespace-nowrap">
@@ -441,7 +440,7 @@ export default function BakerProductsPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap xl:shrink-0">
             <InventoryToggleButton
               bizId={bizId}
               channel="b2b"
@@ -571,7 +570,7 @@ export default function BakerProductsPage() {
         </div>
 
         {/* MOBILE VIEW: Vertical Card Feed (Zero horizontal scrolling; scroll vertically to view all details) */}
-        <div className="md:hidden space-y-3">
+        <div className="lg:hidden space-y-3">
           {filteredProducts.map((p) => {
             const capName = capitalizeWords(p.name);
             const { sPrice, metrics, liveCost, liveProfit, liveMargin, linkedReady } =
@@ -703,48 +702,48 @@ export default function BakerProductsPage() {
           )}
         </div>
 
-        {/* DESKTOP VIEW: Full Table (Visible on md and larger) */}
-        <div className="hidden md:block bg-white rounded-3xl border border-[#E2E8F0] shadow-xs overflow-hidden">
-          <div className="table-scroll-container">
+        {/* DESKTOP VIEW: Responsive Table (Visible on lg and larger) */}
+        <div className="hidden lg:block bg-white rounded-3xl border border-[#E2E8F0] shadow-xs overflow-hidden">
+          <div className="w-full">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[10px] sm:text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider">
-                  <th className="py-3 px-4 min-w-[140px] max-w-[200px]">Product Name</th>
-                  <th className="py-3 px-3 text-center whitespace-nowrap">Unit</th>
-                  <th className="py-3 px-3 whitespace-nowrap">Selling (₹)</th>
-                  <th className="py-3 px-3 whitespace-nowrap">Cost (₹)</th>
+                <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[10px] xl:text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider">
+                  <th className="py-3 px-2.5 xl:px-4">Product Name</th>
+                  <th className="py-3 px-2 xl:px-3 text-center">Unit</th>
+                  <th className="py-3 px-2 xl:px-3">Selling (₹)</th>
+                  <th className="py-3 px-2 xl:px-3">Cost (₹)</th>
                   {isInventoryOn && (
-                    <th className="py-3 px-3 whitespace-nowrap">Stock / Recipe</th>
+                    <th className="py-3 px-2 xl:px-3">Stock / Recipe</th>
                   )}
-                  <th className="py-3 px-3 whitespace-nowrap">Profit / Unit</th>
-                  <th className="py-3 px-3 whitespace-nowrap">Margin %</th>
-                  <th className="py-3 px-3 text-center whitespace-nowrap">Status</th>
-                  <th className="py-3 px-4 text-right whitespace-nowrap">Actions</th>
+                  <th className="py-3 px-2 xl:px-3">Profit / Unit</th>
+                  <th className="py-3 px-2 xl:px-3">Margin %</th>
+                  <th className="py-3 px-2 xl:px-3 text-center">Status</th>
+                  <th className="py-3 px-2.5 xl:px-4 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#F1F5F9] text-xs font-semibold text-[#0F172A]">
+              <tbody className="divide-y divide-[#F1F5F9] text-[11.5px] xl:text-xs font-semibold text-[#0F172A]">
                 {filteredProducts.map((p) => {
                   const { sPrice, metrics, liveCost, liveProfit, liveMargin, linkedReady } =
                     getLiveProductMetrics(p);
                   return (
                   <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-3.5 px-4 min-w-[140px] max-w-[200px]">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200/80 flex items-center justify-center text-blue-700 font-bold shrink-0">
+                    <td className="py-3 px-2.5 xl:px-4 max-w-[150px] xl:max-w-[210px]">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-7 h-7 xl:w-8 xl:h-8 rounded-lg bg-blue-50 border border-blue-200/80 flex items-center justify-center text-blue-700 font-bold shrink-0">
                           <Package size={14} />
                         </div>
-                        <p className="font-extrabold text-xs sm:text-sm text-[#0F172A] leading-snug break-words whitespace-normal">
+                        <p className="font-extrabold text-xs xl:text-sm text-[#0F172A] leading-snug break-words whitespace-normal">
                           {capitalizeWords(p.name)}
                         </p>
                       </div>
                     </td>
-                    <td className="py-3.5 px-3 text-[#64748B] font-bold text-center whitespace-nowrap">{p.unit || "Unit"}</td>
-                    <td className="py-3.5 px-3 font-black text-[#0F172A] whitespace-nowrap">₹{sPrice}</td>
-                    <td className="py-3.5 px-3 font-semibold text-[#64748B] whitespace-nowrap">
+                    <td className="py-3 px-2 xl:px-3 text-[#64748B] font-bold text-center whitespace-nowrap">{p.unit || "Unit"}</td>
+                    <td className="py-3 px-2 xl:px-3 font-black text-[#0F172A] whitespace-nowrap tabular-nums">₹{sPrice}</td>
+                    <td className="py-3 px-2 xl:px-3 font-semibold text-[#64748B] whitespace-nowrap tabular-nums">
                       ₹{liveCost}
                     </td>
                     {isInventoryOn && (
-                      <td className="py-3.5 px-3 whitespace-nowrap">
+                      <td className="py-3 px-2 xl:px-3">
                         {metrics && metrics.trackingMode === "none" ? (
                           <button
                             type="button"

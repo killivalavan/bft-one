@@ -3159,7 +3159,7 @@ function LockedCafePosView() {
             href="/b2b/dispatch"
             className="w-full py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs sm:text-sm font-bold text-slate-700 border border-slate-200 text-center"
           >
-            Daily Dispatch Slips
+            Quick Dispatch
           </Link>
         </div>
       </div>

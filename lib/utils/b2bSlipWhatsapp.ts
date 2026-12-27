@@ -296,6 +296,16 @@ export function formatSlipDisplayDate(dateStr?: string): string {
   return `${day} ${month} ${year}`;
 }
 
+/**
+ * Formats a dispatch number for user-facing display.
+ * Converts legacy "SLIP-" prefixes to "DSP-" without mutating stored DB keys.
+ */
+export function formatDispatchNumber(raw?: string | null): string {
+  const value = String(raw || "").trim();
+  if (!value) return "";
+  return value.replace(/^SLIP-/i, "DSP-");
+}
+
 export function formatSlipTime(slipOrIso?: any): string {
   const raw =
     typeof slipOrIso === "string"
@@ -428,7 +438,7 @@ export function generateWhatsAppSlipMessage(params: WhatsAppSlipParams): { messa
       return `📌 *Payment Status:* ✅ Settled (Paid)` + formatCarryForwardLines(0);
     }
     if (safePaid > 0 && safePaid < payable) {
-      const dueLabel = previousDue > 0 ? "Current Slip Due" : "Balance Due";
+      const dueLabel = previousDue > 0 ? "Current Dispatch Due" : "Balance Due";
       return (
         `💵 *Paid on Delivery:* ₹${safePaid.toLocaleString("en-IN")}\n` +
         `📌 *${dueLabel}:* ₹${due.toLocaleString("en-IN")} (Pending Settlement)` +
@@ -444,6 +454,7 @@ export function generateWhatsAppSlipMessage(params: WhatsAppSlipParams): { messa
   const deliveryFooter = customFooter || defaultDeliveryFooter;
   const returnFooter = customFooter || defaultReturnFooter;
 
+  const displayDispatchNo = formatDispatchNumber(slip.invoiceNumber);
   let message: string;
   if (isMixed) {
     const netLine = summary.netTotal > 0
@@ -458,10 +469,10 @@ export function generateWhatsAppSlipMessage(params: WhatsAppSlipParams): { messa
           formatCarryForwardLines(Math.abs(summary.netTotal), true);
 
     message =
-      `🧾 *DELIVERY & RETURN SLIP – ${bizDisplayName}* 🍰\n\n` +
+      `🧾 *DISPATCH & RETURN NOTE – ${bizDisplayName}* 🍰\n\n` +
       `📅 *Date:* ${displayDate}\n` +
       `🏪 *Store:* ${formattedStore}\n` +
-      `🔖 *Slip No:* ${slip.invoiceNumber}\n\n` +
+      `🔖 *Dispatch No:* ${displayDispatchNo}\n\n` +
       `📦 *Dispatched Items:*\n\n` +
       `${deliveredLines.join("\n")}\n\n` +
       `🔄 *Returned / Expired (Deducted):*\n\n` +
@@ -475,10 +486,10 @@ export function generateWhatsAppSlipMessage(params: WhatsAppSlipParams): { messa
       `\n\n${deliveryFooter}`;
   } else if (isPureReturn) {
     message =
-      `🔄 *RETURN & CREDIT SLIP – ${bizDisplayName}* 🧾\n\n` +
+      `🔄 *RETURN CREDIT NOTE – ${bizDisplayName}* 🧾\n\n` +
       `📅 *Date:* ${displayDate}\n` +
       `🏪 *Store:* ${formattedStore}\n` +
-      `🔖 *Slip No:* ${slip.invoiceNumber}\n\n` +
+      `🔖 *Dispatch No:* ${displayDispatchNo}\n\n` +
       `📦 *Returned / Expired Items Taken Back:*\n\n` +
       `${(returnedLines.length > 0 ? returnedLines : legacyItemsLines).join("\n")}\n\n` +
       `${divider}\n` +
@@ -490,10 +501,10 @@ export function generateWhatsAppSlipMessage(params: WhatsAppSlipParams): { messa
       `\n\n${returnFooter}`;
   } else {
     message =
-      `🧾 *DELIVERY SLIP – ${bizDisplayName}* 🍰\n\n` +
+      `🧾 *DISPATCH NOTE – ${bizDisplayName}* 🍰\n\n` +
       `📅 *Date:* ${displayDate}\n` +
       `🏪 *Store:* ${formattedStore}\n` +
-      `🔖 *Slip No:* ${slip.invoiceNumber}\n\n` +
+      `🔖 *Dispatch No:* ${displayDispatchNo}\n\n` +
       `📦 *Dispatched Items:*\n\n` +
       `${(deliveredLines.length > 0 ? deliveredLines : legacyItemsLines).join("\n")}\n\n` +
       `${divider}\n` +
@@ -520,7 +531,7 @@ export function generateWhatsAppSlipMessage(params: WhatsAppSlipParams): { messa
  */
 export function normalizeDispatch(inv: any) {
   if (!inv) return inv;
-  const invoiceNumber = inv.invoiceNumber || inv.slip_number || inv.invoice_number || `SLIP-${inv.id || "0"}`;
+  const invoiceNumber = inv.invoiceNumber || inv.slip_number || inv.invoice_number || `DSP-${inv.id || "0"}`;
   const hasRawTotal =
     (inv.totalAmount !== undefined && inv.totalAmount !== null) ||
     (inv.total_amount !== undefined && inv.total_amount !== null);
@@ -569,13 +580,13 @@ export function normalizeDispatch(inv: any) {
 
   const defaultTitle = isMixed
     ? (summary.isZeroReplacement
-        ? "DELIVERY & REPLACEMENT SLIP"
+        ? "DISPATCH & REPLACEMENT NOTE"
         : isReturn
-          ? "DELIVERY & RETURN CREDIT SLIP"
-          : "DELIVERY & RETURN SLIP")
+          ? "DISPATCH & RETURN CREDIT"
+          : "DISPATCH & RETURN NOTE")
     : isReturn
-      ? "RETURN & CREDIT SLIP"
-      : "DELIVERY SLIP";
+      ? "RETURN CREDIT NOTE"
+      : "DISPATCH NOTE";
 
   const resolvedCreatedAt = inv.createdAt || inv.created_at || inv.updated_at || undefined;
 

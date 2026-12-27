@@ -14,13 +14,21 @@ import {
   Search, ArrowRight, Store, DollarSign, Send, Filter,
   X, Building2, History, Receipt, RotateCcw
 } from "lucide-react";
-import { formatCafeName } from "@/lib/utils/bakerUtils";
+import {
+  formatCafeName,
+  computeB2BPaymentAllocations,
+  computeB2BLedgerTotals,
+  getB2BSlipRemainingDue,
+  getSlipDate,
+  toLocalIsoDate,
+} from "@/lib/utils/bakerUtils";
 import {
   buildWhatsAppPaymentLines,
   resolveBusinessPaymentContact,
   summarizeB2BSlip,
   formatSlipDisplayDate,
   formatSlipTime,
+  formatDispatchNumber,
 } from "@/lib/utils/b2bSlipWhatsapp";
 import { resolveStoreWhatsAppConfig } from "@/lib/whatsapp/whatsappConfig";
 import { openWhatsAppDeepLink } from "@/lib/whatsapp/deepLink";
@@ -137,13 +145,14 @@ export default function BakerPaymentsPage() {
   // Synchronize cloud data reactively from TanStack Query
   useEffect(() => {
     if (cloudWorkspace) {
-      if (Array.isArray(cloudWorkspace.payments) && cloudWorkspace.payments.length > 0) {
+      const hasServerSource = Boolean(cloudWorkspace.source);
+      if (Array.isArray(cloudWorkspace.payments) && (hasServerSource || cloudWorkspace.payments.length > 0)) {
         setPaymentsHistory(cloudWorkspace.payments.map(normalizePaymentRow));
       }
-      if (Array.isArray(cloudWorkspace.invoices) && cloudWorkspace.invoices.length > 0) {
+      if (Array.isArray(cloudWorkspace.invoices) && (hasServerSource || cloudWorkspace.invoices.length > 0)) {
         setInvoices(cloudWorkspace.invoices);
       }
-      if (Array.isArray(cloudWorkspace.stores) && cloudWorkspace.stores.length > 0) {
+      if (Array.isArray(cloudWorkspace.stores) && (hasServerSource || cloudWorkspace.stores.length > 0)) {
         setStores(cloudWorkspace.stores);
       }
     }
@@ -217,48 +226,14 @@ export default function BakerPaymentsPage() {
       });
       const storeObj = stores.find((s) => (s.name || "").toLowerCase().trim() === storeName.toLowerCase().trim());
 
-      const rawBilled = storeInvs.reduce((acc, inv) => {
-        const val = Number(inv.totalAmount !== undefined ? inv.totalAmount : (inv.total_amount ?? 0));
-        return acc + (Number.isFinite(val) ? val : 0);
-      }, 0);
-      const totalBilled = Number.isFinite(rawBilled) ? rawBilled : 0;
-
-      let deliveryDues = 0;
-      let returnCredits = 0;
-      storeInvs.forEach((inv) => {
-        const s = String(inv.status || "").toLowerCase();
-        if (s === "paid") return;
-        const summary = summarizeB2BSlip(inv);
-        const rawTotal = Number(inv.totalAmount ?? inv.total_amount ?? summary.netTotal ?? 0);
-        const isRet = summary.isPureReturn || rawTotal < 0;
-        const total = Math.abs(rawTotal);
-        const paid = Math.abs(Number(inv.paidAmount ?? inv.paid_amount ?? 0));
-
-        if (isRet) {
-          returnCredits += Math.max(0, total - paid);
-        } else {
-          const due = Number(inv.balanceDue ?? inv.balance_due ?? Math.max(0, total - paid));
-          if (s === "unpaid" || s === "pending" || due > 0) {
-            deliveryDues += Math.max(0, due);
-          }
-        }
-      });
-      const unpaidDues = Math.max(0, deliveryDues - returnCredits);
-      const paidAmount = Math.max(0, totalBilled - unpaidDues);
-      const unpaidCount = storeInvs.filter((inv) => {
-        const s = String(inv.status || "").toLowerCase();
-        if (s === "paid") return false;
-        const due = Number(inv.balanceDue ?? inv.balance_due ?? (Number(inv.totalAmount || inv.total_amount || 0) - Number(inv.paidAmount || inv.paid_amount || 0)));
-        return (s === "unpaid" || s === "pending") || due > 0;
-      }).length;
-      const paidCount = storeInvs.filter((inv) => String(inv.status || "").toLowerCase() === "paid").length;
+      const totals = computeB2BLedgerTotals(storeInvs);
 
       map[storeName] = {
-        totalBilled,
-        unpaidDues,
-        paidAmount,
-        unpaidCount,
-        paidCount,
+        totalBilled: totals.totalBilled,
+        unpaidDues: totals.unpaidDues,
+        paidAmount: totals.collectedAmount,
+        unpaidCount: totals.unpaidCount,
+        paidCount: totals.paidCount,
         phone: storeObj?.phone || storeInvs[0]?.customerPhone || storeInvs[0]?.client_phone,
       };
     });
@@ -266,15 +241,17 @@ export default function BakerPaymentsPage() {
     return map;
   }, [availableStores, stores, invoices]);
 
-  // Open modal prefilled from a specific delivery slip or return slip
+  // Open modal prefilled from a specific delivery slip or return slip (uses remaining unsettled balance, not full slip total)
   const handleOpenRecordPaymentModal = (inv: any) => {
     setSelectedInvoiceId(inv.id);
     setSelectedInvoiceNumber(inv.invoiceNumber);
     setSelectedStoreName(inv.customerName);
     const isRet = (inv.totalAmount || 0) < 0 || Boolean(inv.isReturn) || (inv.invoiceNumber || "").startsWith("RET-");
-    const positiveAmt = Math.abs(inv.totalAmount || 0);
+    const remainingAbs = Math.abs(getB2BSlipRemainingDue(inv));
+    const positiveAmt = remainingAbs > 0 ? remainingAbs : Math.abs(inv.totalAmount || 0);
     setAmountReceived(String(positiveAmt));
-    setNotes(isRet ? `Refund / credit settled for return slip ${inv.invoiceNumber}` : `Settlement for slip ${inv.invoiceNumber}`);
+    const displayNo = formatDispatchNumber(inv.invoiceNumber);
+    setNotes(isRet ? `Refund / credit settled for return note ${displayNo}` : `Settlement for dispatch ${displayNo}`);
     setPaymentMode(isRet ? "Cash Refund" : "UPI (GPay / PhonePe)");
     setIsRecordModalOpen(true);
   };
@@ -310,50 +287,43 @@ export default function BakerPaymentsPage() {
       invoices.some((inv) => inv.id === selectedInvoiceId && ((inv.totalAmount || 0) < 0 || inv.isReturn || (inv.invoiceNumber || "").startsWith("RET-")))
     );
 
-    // 1. Mark corresponding invoice(s) as paid
-    let nextInvoices = [...invoices];
-    if (selectedInvoiceId) {
-      nextInvoices = invoices.map((inv) => {
-        if (inv.id === selectedInvoiceId) {
-          const absTotal = Math.abs(Number(inv.totalAmount ?? inv.total_amount ?? amt));
-          return {
-            ...inv,
-            status: "paid",
-            paidAmount: absTotal,
-            paid_amount: absTotal,
-            balanceDue: 0,
-            balance_due: 0,
-          };
-        }
-        return inv;
-      });
-    } else {
-      let remaining = amt;
-      nextInvoices = invoices.map((inv) => {
-        if (
-          remaining > 0 &&
-          (inv.customerName || "").toLowerCase().trim() === selectedStoreName.toLowerCase().trim() &&
-          inv.status !== "paid" &&
-          Number(inv.totalAmount ?? 0) > 0
-        ) {
-          const curPaid = Math.max(0, Number(inv.paidAmount ?? 0));
-          const curTotal = Math.max(0, Number(inv.totalAmount ?? 0));
-          const curDue = Math.max(0, Number(inv.balanceDue ?? Math.max(0, curTotal - curPaid)));
-          if (curDue <= 0) return inv;
-          const apply = Math.min(remaining, curDue);
-          remaining -= apply;
-          const nextPaid = curPaid + apply;
-          const nextDue = Math.max(0, curTotal - nextPaid);
-          return {
-            ...inv,
-            paidAmount: nextPaid,
-            balanceDue: nextDue,
-            status: nextDue <= 0 ? "paid" : "unpaid",
-          };
-        }
-        return inv;
-      });
-    }
+    // 1. Allocate payment FIFO (oldest unpaid first, matching server) or onto the chosen reference slip
+    const matchedStoreObj = stores.find(
+      (s) => (s.name || "").toLowerCase().trim() === selectedStoreName.toLowerCase().trim()
+    );
+    const signedAmt = isRetSlip ? -amt : amt;
+    const fifoCandidates = [...invoices]
+      .filter((inv) => String(inv?.status || "").toLowerCase() !== "paid")
+      .sort((a, b) => getSlipDate(a).getTime() - getSlipDate(b).getTime());
+
+    const allocations = computeB2BPaymentAllocations({
+      slips: fifoCandidates,
+      amount: signedAmt,
+      clientName: selectedStoreName,
+      clientId: matchedStoreObj?.id,
+      referenceNo: selectedInvoiceNumber || undefined,
+    });
+    const allocMap = new Map(allocations.map((a) => [a.id, a.amount]));
+
+    const nextInvoices = invoices.map((inv) => {
+      const applied = allocMap.get(inv.id);
+      if (!applied) return inv;
+      const rawTotal = Number(inv.totalAmount ?? inv.total_amount ?? 0);
+      const absTotal = Math.abs(rawTotal);
+      const curPaid = Math.max(0, Number(inv.paidAmount ?? inv.paid_amount ?? 0));
+      const nextPaid = Math.round(Math.min(absTotal, curPaid + applied) * 100) / 100;
+      const remAbs = Math.round(Math.max(0, absTotal - nextPaid) * 100) / 100;
+      const nextDue = rawTotal < 0 ? -remAbs : remAbs;
+      const nextStatus = remAbs <= 0 ? "paid" : "unpaid";
+      return {
+        ...inv,
+        status: nextStatus,
+        paidAmount: nextPaid,
+        paid_amount: nextPaid,
+        balanceDue: nextDue,
+        balance_due: nextDue,
+      };
+    });
 
     setInvoices(nextInvoices);
     try {
@@ -369,7 +339,7 @@ export default function BakerPaymentsPage() {
       paymentMode,
       date: format(new Date(), "MMM dd, yyyy"),
       invoiceNumber: selectedInvoiceNumber || undefined,
-      notes: notes.trim() || (selectedInvoiceNumber ? (isRetSlip ? `Refund settled for return slip ${selectedInvoiceNumber}` : `Settlement for slip ${selectedInvoiceNumber}`) : "Account balance clearance"),
+      notes: notes.trim() || (selectedInvoiceNumber ? (isRetSlip ? `Refund settled for return note ${formatDispatchNumber(selectedInvoiceNumber)}` : `Settlement for dispatch ${formatDispatchNumber(selectedInvoiceNumber)}`) : "Account balance clearance"),
     };
 
     const nextHistory = [newRecord, ...paymentsHistory];
@@ -382,12 +352,14 @@ export default function BakerPaymentsPage() {
     recordPaymentMutation.mutateAsync({
       payment: {
         id: newRecord.id,
+        client_id: matchedStoreObj?.id || "",
         client_name: newRecord.storeName,
         amount: newRecord.amount,
         payment_method: newRecord.paymentMode,
         reference_no: newRecord.invoiceNumber || "",
         notes: newRecord.notes,
-        date: new Date().toISOString().split("T")[0],
+        date: toLocalIsoDate(new Date()),
+        dateIso: toLocalIsoDate(new Date()),
       },
       updatedInvoices: nextInvoices,
     }).catch((e) => {
@@ -426,7 +398,7 @@ export default function BakerPaymentsPage() {
     const message =
       `Hello *${formatCafeName(inv.customerName)}* 👋\n` +
       `Friendly reminder from *${business?.name || "Dispatch Central"}*:\n` +
-      `Delivery slip *${inv.invoiceNumber}* dated ${inv.date} for *₹${remainingDue.toLocaleString("en-IN")}* is pending payment.\n\n` +
+      `Dispatch *${formatDispatchNumber(inv.invoiceNumber)}* dated ${inv.date} for *₹${remainingDue.toLocaleString("en-IN")}* is pending payment.\n\n` +
       paymentBlock +
       `_Please let us know once paid. Thank you!_`;
 
@@ -466,14 +438,14 @@ export default function BakerPaymentsPage() {
     const paymentBlock = paymentLines.length > 0 ? `\n${paymentLines.join("\n")}\n` : "";
 
     const slipsBreakdown = storeInvs
-      .map((inv) => `• Slip ${inv.invoiceNumber} (${inv.date}): ₹${getSlipDue(inv).toLocaleString("en-IN")}`)
+      .map((inv) => `• Dispatch ${formatDispatchNumber(inv.invoiceNumber)} (${inv.date}): ₹${getSlipDue(inv).toLocaleString("en-IN")}`)
       .join("\n");
 
     const message =
       `Hello *${formatCafeName(storeName)}* 👋\n\n` +
       `Payment summary from *${business?.name || "CounterCub Dispatch"}*:\n` +
-      `Total Outstanding Due: *₹${totalDues.toLocaleString("en-IN")}* (${storeInvs.length} delivery ${storeInvs.length === 1 ? "slip" : "slips"})\n\n` +
-      `*Pending Slips:*\n${slipsBreakdown}\n` +
+      `Total Outstanding Due: *₹${totalDues.toLocaleString("en-IN")}* (${storeInvs.length} ${storeInvs.length === 1 ? "dispatch" : "dispatches"})\n\n` +
+      `*Pending Dispatches:*\n${slipsBreakdown}\n` +
       paymentBlock +
       `\n_Please confirm once transferred. Thank you!_`;
 
@@ -485,7 +457,7 @@ export default function BakerPaymentsPage() {
     });
     toast({
       title: "Consolidated Reminder Opened! 📱",
-      description: `Summary of ${storeInvs.length} slips sent to ${storeName}`,
+      description: `Summary of ${storeInvs.length} dispatches sent to ${storeName}`,
     });
   };
 
@@ -539,7 +511,8 @@ export default function BakerPaymentsPage() {
       const matchesSearch =
         !q ||
         (inv.customerName || "").toLowerCase().includes(q) ||
-        (inv.invoiceNumber || "").toLowerCase().includes(q);
+        (inv.invoiceNumber || "").toLowerCase().includes(q) ||
+        formatDispatchNumber(inv.invoiceNumber).toLowerCase().includes(q);
       return matchesStatus && matchesSearch;
     });
   }, [scopedInvoices, statusFilter, searchQuery]);
@@ -555,6 +528,7 @@ export default function BakerPaymentsPage() {
         (pay.storeName || "").toLowerCase().includes(q) ||
         (pay.notes || "").toLowerCase().includes(q) ||
         (pay.invoiceNumber || "").toLowerCase().includes(q) ||
+        formatDispatchNumber(pay.invoiceNumber).toLowerCase().includes(q) ||
         (pay.paymentMode || "").toLowerCase().includes(q);
       return matchesStore && matchesSearch;
     });
@@ -635,7 +609,7 @@ export default function BakerPaymentsPage() {
                 : "All Bills Paid & Cleared! 🎉"}
             </h4>
             <p className="text-xs text-[#64748B] mt-1 max-w-sm mx-auto leading-relaxed">
-              Zero outstanding dues. All {scopedInvoices.length} delivery {scopedInvoices.length === 1 ? "slip has" : "slips have"} been fully settled.
+              Zero outstanding dues. All {scopedInvoices.length} {scopedInvoices.length === 1 ? "dispatch has" : "dispatches have"} been fully settled.
             </p>
           </div>
           <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
@@ -645,7 +619,7 @@ export default function BakerPaymentsPage() {
                 onClick={() => setStatusFilter("all")}
                 className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 shadow-2xs transition cursor-pointer"
               >
-                View Cleared Slips ({scopedInvoices.length})
+                View Cleared Dispatches ({scopedInvoices.length})
               </button>
             )}
             <button
@@ -667,9 +641,9 @@ export default function BakerPaymentsPage() {
             <Search size={22} />
           </div>
           <div>
-            <h4 className="font-extrabold text-sm text-[#0F172A]">No Matching Delivery Slips</h4>
+            <h4 className="font-extrabold text-sm text-[#0F172A]">No Matching Dispatches</h4>
             <p className="text-xs text-slate-400 mt-0.5">
-              No slips match &ldquo;{searchQuery}&rdquo;.
+              No dispatches match &ldquo;{searchQuery}&rdquo;.
             </p>
           </div>
           <button
@@ -692,7 +666,7 @@ export default function BakerPaymentsPage() {
           <div>
             <h4 className="font-extrabold text-sm text-[#0F172A]">No Cleared Payments Yet</h4>
             <p className="text-xs text-slate-400 mt-0.5">
-              All {scopedInvoices.length} delivery {scopedInvoices.length === 1 ? "slip is" : "slips are"} currently pending payment.
+              All {scopedInvoices.length} {scopedInvoices.length === 1 ? "dispatch is" : "dispatches are"} currently pending payment.
             </p>
           </div>
           <button
@@ -700,7 +674,7 @@ export default function BakerPaymentsPage() {
             onClick={() => setStatusFilter("unpaid")}
             className="px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-2xs transition cursor-pointer"
           >
-            View Pending Slips ({scopedInvoices.length})
+            View Pending Dispatches ({scopedInvoices.length})
           </button>
         </div>
       );
@@ -714,8 +688,8 @@ export default function BakerPaymentsPage() {
         <div>
           <h4 className="font-extrabold text-sm text-[#0F172A]">
             {isSpecificStore
-              ? `No Delivery Slips for ${formatCafeName(selectedStoreFilter)}`
-              : "No Delivery Slips Recorded Yet"}
+              ? `No Dispatches for ${formatCafeName(selectedStoreFilter)}`
+              : "No Dispatches Recorded Yet"}
           </h4>
           <p className="text-xs text-slate-400 mt-0.5">
             Deliveries created from B2B Dispatch will appear here for settlement tracking.
@@ -736,7 +710,7 @@ export default function BakerPaymentsPage() {
     <div className="w-full max-w-6xl group-data-[sidebar-collapsed=true]:max-w-none mx-auto space-y-6">
       {/* Top Header Card - docks cleanly below AppShell mobile header on mobile */}
       <div className="sticky top-14 md:top-0 z-20 w-full px-1 sm:px-2 md:px-0 bg-[#F8FAFC] pt-1.5 sm:pt-2 md:pt-3 pb-2.5 sm:pb-3 transition-all">
-        <div className="w-full px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3 sm:gap-4 bg-white rounded-3xl border border-[#E2E8F0] shadow-xs">
+        <div className="w-full px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 bg-white rounded-3xl border border-[#E2E8F0] shadow-xs">
           <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 flex items-center justify-center font-bold text-lg sm:text-xl shadow-2xs shrink-0">
               <CreditCard size={20} />
@@ -898,7 +872,7 @@ export default function BakerPaymentsPage() {
                   type="button"
                   onClick={() => handleSendStoreConsolidatedReminder(selectedStoreFilter)}
                   className="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-[#16A34A] hover:bg-[#15803D] text-white flex items-center gap-1.5 shadow-xs cursor-pointer transition"
-                  title="Send combined WhatsApp reminder for all pending slips of this store"
+                  title="Send combined WhatsApp reminder for all pending dispatches of this store"
                 >
                   <Send size={13} />
                   <span>Send Store Reminder</span>
@@ -929,7 +903,7 @@ export default function BakerPaymentsPage() {
               </p>
               <h3 className="text-2xl font-black text-rose-600 mt-0.5">₹{totalPendingAmount.toLocaleString("en-IN")}</h3>
               <p className="text-xs text-rose-600/80 font-semibold mt-1">
-                {scopedInvoices.filter((i) => i.status === "unpaid").length} unpaid delivery slips
+                {scopedInvoices.filter((i) => i.status === "unpaid").length} unpaid dispatches
               </p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold">
@@ -944,7 +918,7 @@ export default function BakerPaymentsPage() {
               </p>
               <h3 className="text-2xl font-black text-emerald-600 mt-0.5">₹{totalCollectedAmount.toLocaleString("en-IN")}</h3>
               <p className="text-xs text-emerald-600/80 font-semibold mt-1">
-                {scopedInvoices.filter((i) => i.status === "paid").length} slips cleared into bank/cash
+                {scopedInvoices.filter((i) => i.status === "paid").length} dispatches cleared into bank/cash
               </p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
@@ -958,7 +932,7 @@ export default function BakerPaymentsPage() {
                 {isSpecificStore ? "Store Settlement Rate" : "Global Settlement Rate"}
               </p>
               <h3 className="text-2xl font-black text-[#0F172A] mt-0.5">{settlementRate}%</h3>
-              <p className="text-xs text-[#64748B] font-semibold mt-1">Paid delivery slip percentage</p>
+              <p className="text-xs text-[#64748B] font-semibold mt-1">Paid dispatch percentage</p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
               <Clock size={20} />
@@ -983,7 +957,7 @@ export default function BakerPaymentsPage() {
                 )}
               >
                 <Receipt size={13} />
-                <span>Delivery Slips ({scopedInvoices.length})</span>
+                <span>Dispatches ({scopedInvoices.length})</span>
               </button>
               <button
                 type="button"
@@ -1056,7 +1030,7 @@ export default function BakerPaymentsPage() {
                 type="text"
                 placeholder={
                   activeTab === "slips"
-                    ? "Search slip # or store..."
+                    ? "Search dispatch # or store..."
                     : "Search receipt notes, store, or reference..."
                 }
                 value={searchQuery}
@@ -1072,8 +1046,8 @@ export default function BakerPaymentsPage() {
         {/* ==================================================== */}
         {activeTab === "slips" && (
           <div className="space-y-3">
-            {/* MOBILE VIEW: Vertical Card Feed */}
-            <div className="md:hidden space-y-3">
+            {/* MOBILE & TABLET VIEW: Vertical Card Feed */}
+            <div className="lg:hidden space-y-3">
               {filteredInvoices.map((inv) => {
                 const formattedStore = formatCafeName(inv.customerName);
                 const isRet = (inv.totalAmount || 0) < 0 || Boolean(inv.isReturn) || (inv.invoiceNumber || "").startsWith("RET-");
@@ -1103,7 +1077,7 @@ export default function BakerPaymentsPage() {
                               "font-mono font-bold",
                               isRet ? "text-amber-800" : "text-blue-600"
                             )}>
-                              {inv.invoiceNumber}
+                              {formatDispatchNumber(inv.invoiceNumber)}
                             </span>
                             {isRet ? (
                               <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-200">
@@ -1223,53 +1197,55 @@ export default function BakerPaymentsPage() {
               )}
             </div>
 
-            {/* DESKTOP VIEW: Slips & Payments Table */}
-            <div className="hidden md:block bg-white rounded-3xl border border-[#E2E8F0] shadow-xs overflow-hidden">
-              <div className="table-scroll-container">
-                <table className="w-full min-w-[740px] text-left border-collapse">
+            {/* DESKTOP VIEW: Responsive Slips & Payments Table */}
+            <div className="hidden lg:block bg-white rounded-3xl border border-[#E2E8F0] shadow-xs overflow-hidden">
+              <div className="w-full">
+                <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider">
-                      <th className="py-3 px-4 whitespace-nowrap">Slip Number</th>
-                      <th className="py-3 px-4 whitespace-nowrap">Partner Store</th>
-                      <th className="py-3 px-4 whitespace-nowrap">Date</th>
-                      <th className="py-3 px-4 whitespace-nowrap">Amount (₹)</th>
-                      <th className="py-3 px-4 whitespace-nowrap">Payment Status</th>
-                      <th className="py-3 px-4 text-right whitespace-nowrap">Actions</th>
+                    <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[10.5px] xl:text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider">
+                      <th className="py-3 px-2.5 xl:px-4">Dispatch #</th>
+                      <th className="py-3 px-2.5 xl:px-4">Partner Store</th>
+                      <th className="py-3 px-2.5 xl:px-4">Date</th>
+                      <th className="py-3 px-2.5 xl:px-4">Amount (₹)</th>
+                      <th className="py-3 px-2.5 xl:px-4">Payment Status</th>
+                      <th className="py-3 px-2.5 xl:px-4 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#F1F5F9] text-xs font-semibold text-[#0F172A]">
+                  <tbody className="divide-y divide-[#F1F5F9] text-[11.5px] xl:text-xs font-semibold text-[#0F172A]">
                     {filteredInvoices.map((inv) => {
                       const isRet = (inv.totalAmount || 0) < 0 || Boolean(inv.isReturn) || (inv.invoiceNumber || "").startsWith("RET-");
                       return (
                         <tr key={inv.id} className={cn("transition-colors", isRet ? "bg-amber-50/20 hover:bg-amber-50/40" : "hover:bg-slate-50/80")}>
-                          <td className="py-3.5 px-4 font-mono font-bold whitespace-nowrap">
-                            <span className={isRet ? "text-amber-800" : "text-blue-600"}>
-                              {inv.invoiceNumber}
-                            </span>
-                            {isRet ? (
-                              <span className="ml-1.5 px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-200">
-                                Return
+                          <td className="py-3 px-2.5 xl:px-4 font-mono font-bold align-middle">
+                            <div className="flex flex-col items-start gap-1">
+                              <span className={cn("whitespace-nowrap", isRet ? "text-amber-800" : "text-blue-600")}>
+                                {formatDispatchNumber(inv.invoiceNumber)}
                               </span>
-                            ) : summarizeB2BSlip(inv).isMixed ? (
-                              <span className="ml-1.5 px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200">
-                                ↺ Incl. Return
-                              </span>
-                            ) : null}
+                              {isRet ? (
+                                <span className="px-1.5 py-0.5 rounded text-[8.5px] leading-none font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-200 whitespace-nowrap">
+                                  Return
+                                </span>
+                              ) : summarizeB2BSlip(inv).isMixed ? (
+                                <span className="px-1.5 py-0.5 rounded text-[8.5px] leading-none font-black uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+                                  ↺ Incl. Return
+                                </span>
+                              ) : null}
+                            </div>
                           </td>
-                          <td className="py-3.5 px-4 whitespace-nowrap">
+                          <td className="py-3 px-2.5 xl:px-4 align-middle">
                             <button
                               type="button"
                               onClick={() => setSelectedStoreFilter(inv.customerName)}
-                              className="flex items-center gap-2 hover:text-blue-600 transition text-left cursor-pointer"
+                              className="flex items-start gap-1.5 xl:gap-2 hover:text-blue-600 transition text-left cursor-pointer min-w-0"
                               title={`Filter to ${inv.customerName}`}
                             >
-                              <Store size={14} className={isRet ? "text-amber-600 shrink-0" : "text-blue-500 shrink-0"} />
-                              <span className="font-extrabold text-sm text-[#0F172A] tracking-tight font-sans whitespace-nowrap hover:underline">
+                              <Store size={14} className={cn("shrink-0 mt-0.5", isRet ? "text-amber-600" : "text-blue-500")} />
+                              <span className="font-extrabold text-xs xl:text-sm text-[#0F172A] tracking-tight font-sans break-words whitespace-normal leading-snug hover:underline">
                                 {formatCafeName(inv.customerName)}
                               </span>
                             </button>
                           </td>
-                          <td className="py-3.5 px-4 text-[#64748B] font-medium whitespace-nowrap">
+                          <td className="py-3 px-2.5 xl:px-4 text-[#64748B] font-medium align-middle whitespace-nowrap">
                             <div className="flex flex-col leading-tight">
                               <span>{formatSlipDisplayDate(inv.date) || inv.date}</span>
                               {formatSlipTime(inv) && (
@@ -1279,7 +1255,7 @@ export default function BakerPaymentsPage() {
                               )}
                             </div>
                           </td>
-                          <td className="py-3.5 px-4 font-black text-base whitespace-nowrap">
+                          <td className="py-3 px-2.5 xl:px-4 font-black text-sm xl:text-base align-middle whitespace-nowrap tabular-nums">
                             {isRet ? (
                               <span className="text-amber-800 font-mono">
                                 -₹{Math.abs(inv.totalAmount).toLocaleString("en-IN")}
@@ -1290,38 +1266,38 @@ export default function BakerPaymentsPage() {
                               </span>
                             )}
                           </td>
-                          <td className="py-3.5 px-4 whitespace-nowrap">
+                          <td className="py-3 px-2.5 xl:px-4 align-middle">
                             {inv.status === "unpaid" ? (
                               isRet ? (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-200 whitespace-nowrap">
-                                  <RotateCcw size={10} />
-                                  <span>Refund Due to Client</span>
+                                <span className="inline-flex items-center gap-1 px-2 xl:px-2.5 py-0.5 xl:py-1 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-200 whitespace-nowrap">
+                                  <RotateCcw size={10} className="shrink-0" />
+                                  <span>Refund Due</span>
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
-                                  <AlertCircle size={10} />
+                                <span className="inline-flex items-center gap-1 px-2 xl:px-2.5 py-0.5 xl:py-1 rounded-full text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
+                                  <AlertCircle size={10} className="shrink-0" />
                                   <span>Pending Payment</span>
                                 </span>
                               )
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
-                                <CheckCircle2 size={10} />
+                              <span className="inline-flex items-center gap-1 px-2 xl:px-2.5 py-0.5 xl:py-1 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                                <CheckCircle2 size={10} className="shrink-0" />
                                 <span>{isRet ? "Refund Settled" : "Settled (Paid)"}</span>
                               </span>
                             )}
                           </td>
-                          <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                          <td className="py-3 px-2.5 xl:px-4 text-right align-middle whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1 xl:gap-1.5 whitespace-nowrap">
                               {inv.status === "unpaid" ? (
                                 <>
                                   <button
                                     type="button"
                                     onClick={() => handleOpenRecordPaymentModal(inv)}
                                     className={cn(
-                                      "px-3 py-1.5 rounded-lg text-xs font-extrabold text-white shadow-2xs transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap",
+                                      "px-2.5 xl:px-3 py-1.5 rounded-lg text-[11px] xl:text-xs font-extrabold text-white shadow-2xs transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap",
                                       isRet ? "bg-amber-600 hover:bg-amber-700" : "bg-emerald-600 hover:bg-emerald-700"
                                     )}
-                                    title={isRet ? "Settle return refund payout to client" : "Record payment to mark slip as paid"}
+                                    title={isRet ? "Settle return refund payout to client" : "Record payment to mark dispatch as paid"}
                                   >
                                     {isRet ? <RotateCcw size={13} /> : <CheckCircle2 size={13} />}
                                     <span>{isRet ? "Settle Refund" : "Mark Paid"}</span>
@@ -1366,27 +1342,73 @@ export default function BakerPaymentsPage() {
         {/* ==================================================== */}
         {activeTab === "history" && (
           <div className="bg-white rounded-3xl border border-[#E2E8F0] shadow-xs overflow-hidden">
-            <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-              <div>
+            <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-2">
+              <div className="min-w-0">
                 <h3 className="font-extrabold text-sm text-[#0F172A]">Payment Receipts &amp; Collections Log</h3>
                 <p className="text-xs text-slate-400 mt-0.5">
                   {isSpecificStore ? `Showing payments recorded for ${selectedStoreFilter}` : "All incoming UPI and cash logs"}
                 </p>
               </div>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 shrink-0">
                 {filteredHistory.length} Recorded
               </span>
             </div>
 
-            <div className="table-scroll-container">
-              <table className="w-full min-w-[680px] text-left border-collapse">
+            {/* Mobile & Tablet Card View */}
+            <div className="lg:hidden divide-y divide-slate-100">
+              {filteredHistory.map((pay) => {
+                const isRefund = pay.amount < 0 || (pay.notes || "").toLowerCase().includes("refund");
+                return (
+                  <div key={pay.id} className="p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-extrabold text-sm text-[#0F172A] truncate">
+                          {formatCafeName(pay.storeName)}
+                        </p>
+                        <p className="text-[11px] text-slate-400 font-medium mt-0.5">{pay.date}</p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className={cn("font-black text-sm tabular-nums", isRefund ? "text-amber-800" : "text-emerald-600")}>
+                          {isRefund ? `-₹${Math.abs(pay.amount).toLocaleString("en-IN")}` : `₹${pay.amount.toLocaleString("en-IN")}`}
+                        </span>
+                        <div className="mt-0.5 flex items-center justify-end gap-1">
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                            {pay.paymentMode}
+                          </span>
+                          {isRefund && (
+                            <span className="text-[9px] font-black uppercase bg-amber-100 text-amber-900 border border-amber-200 px-1.5 py-0.5 rounded">
+                              Refund
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    <p className="text-xs text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-100 break-words">
+                      {pay.notes || (pay.invoiceNumber ? `Dispatch #${formatDispatchNumber(pay.invoiceNumber)}` : "Balance payment")}
+                    </p>
+                  </div>
+                );
+              })}
+              {filteredHistory.length === 0 && (
+                <div className="py-12 px-4 text-center text-[#64748B]">
+                  <p className="font-bold text-sm">No payment history recorded yet.</p>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Payments recorded using &ldquo;Record Payment&rdquo; will be logged here.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Desktop Table View */}
+            <div className="hidden lg:block w-full">
+              <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider">
-                    <th className="py-3 px-4 whitespace-nowrap">Date</th>
-                    <th className="py-3 px-4 whitespace-nowrap">Store / Client</th>
-                    <th className="py-3 px-4 whitespace-nowrap">Amount (₹)</th>
-                    <th className="py-3 px-4 whitespace-nowrap">Payment Mode</th>
-                    <th className="py-3 px-4 whitespace-nowrap">Slip / Reference Notes</th>
+                  <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[10.5px] xl:text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider">
+                    <th className="py-3 px-3 xl:px-4">Date</th>
+                    <th className="py-3 px-3 xl:px-4">Store / Client</th>
+                    <th className="py-3 px-3 xl:px-4">Amount (₹)</th>
+                    <th className="py-3 px-3 xl:px-4">Payment Mode</th>
+                    <th className="py-3 px-3 xl:px-4">Dispatch / Reference Notes</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F1F5F9] text-xs font-semibold text-[#0F172A]">
@@ -1394,12 +1416,12 @@ export default function BakerPaymentsPage() {
                     const isRefund = pay.amount < 0 || (pay.notes || "").toLowerCase().includes("refund");
                     return (
                       <tr key={pay.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="py-3.5 px-4 text-[#64748B] font-medium whitespace-nowrap">{pay.date}</td>
-                        <td className="py-3.5 px-4 font-extrabold text-[#0F172A] whitespace-nowrap">
+                        <td className="py-3.5 px-3 xl:px-4 text-[#64748B] font-medium whitespace-nowrap">{pay.date}</td>
+                        <td className="py-3.5 px-3 xl:px-4 font-extrabold text-[#0F172A] break-words whitespace-normal leading-snug">
                           {formatCafeName(pay.storeName)}
                         </td>
                         <td className={cn(
-                          "py-3.5 px-4 font-black whitespace-nowrap",
+                          "py-3.5 px-3 xl:px-4 font-black whitespace-nowrap tabular-nums",
                           isRefund ? "text-amber-800" : "text-emerald-600"
                         )}>
                           {isRefund ? `-₹${Math.abs(pay.amount).toLocaleString("en-IN")}` : `₹${pay.amount.toLocaleString("en-IN")}`}
@@ -1409,13 +1431,13 @@ export default function BakerPaymentsPage() {
                             </span>
                           )}
                         </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap">
+                        <td className="py-3.5 px-3 xl:px-4 whitespace-nowrap">
                           <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
                             {pay.paymentMode}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 text-slate-600 font-medium whitespace-nowrap">
-                          {pay.notes || (pay.invoiceNumber ? `Slip #${pay.invoiceNumber}` : "Balance payment")}
+                        <td className="py-3.5 px-3 xl:px-4 text-slate-600 font-medium break-words whitespace-normal leading-snug">
+                          {pay.notes || (pay.invoiceNumber ? `Dispatch #${formatDispatchNumber(pay.invoiceNumber)}` : "Balance payment")}
                         </td>
                       </tr>
                     );
@@ -1455,13 +1477,13 @@ export default function BakerPaymentsPage() {
                   <h3 className="font-extrabold text-base text-[#0F172A]">
                     {isSelectedSlipReturn
                       ? "Settle Client Return Refund"
-                      : (selectedInvoiceNumber ? "Settle Delivery Slip" : "Record Store Payment")}
+                      : (selectedInvoiceNumber ? "Settle Dispatch" : "Record Store Payment")}
                   </h3>
                   <p className="text-xs text-[#64748B]">
                     {isSelectedSlipReturn
-                      ? `Record refund payout or return credit settlement for Slip #${selectedInvoiceNumber}`
+                      ? `Record refund payout or return credit settlement for Return #${formatDispatchNumber(selectedInvoiceNumber)}`
                       : (selectedInvoiceNumber
-                          ? `Record payment received for Slip #${selectedInvoiceNumber}`
+                          ? `Record payment received for Dispatch #${formatDispatchNumber(selectedInvoiceNumber)}`
                           : "Clear dues and record incoming UPI or cash")}
                   </p>
                 </div>
@@ -1482,7 +1504,7 @@ export default function BakerPaymentsPage() {
               )}>
                 <div>
                   <p className={cn("text-xs font-bold", isSelectedSlipReturn ? "text-amber-950" : "text-blue-900")}>
-                    Slip #{selectedInvoiceNumber}
+                    Dispatch #{formatDispatchNumber(selectedInvoiceNumber)}
                   </p>
                   <p className={cn("text-[11px]", isSelectedSlipReturn ? "text-amber-800/80" : "text-blue-700/80")}>
                     {selectedStoreName}
@@ -1492,7 +1514,7 @@ export default function BakerPaymentsPage() {
                   "font-mono font-extrabold text-xs px-2 py-0.5 rounded-full border",
                   isSelectedSlipReturn ? "bg-amber-100 text-amber-900 border-amber-200" : "bg-blue-100 text-blue-800 border border-blue-200"
                 )}>
-                  {isSelectedSlipReturn ? `Return Credit (-₹${Math.abs(selectedSlip?.totalAmount || 0).toLocaleString("en-IN")})` : "Target Slip"}
+                  {isSelectedSlipReturn ? `Return Credit (-₹${Math.abs(selectedSlip?.totalAmount || 0).toLocaleString("en-IN")})` : "Target Dispatch"}
                 </span>
               </div>
             )}
@@ -1604,7 +1626,7 @@ export default function BakerPaymentsPage() {
                   )}
                 >
                   {isSelectedSlipReturn ? <RotateCcw size={14} /> : <CheckCircle2 size={14} />}
-                  <span>{isSelectedSlipReturn ? "Confirm Refund / Settle Slip" : "Record Payment"}</span>
+                  <span>{isSelectedSlipReturn ? "Confirm Refund / Settle Return" : "Record Payment"}</span>
                 </button>
               </div>
             </form>

@@ -1506,20 +1506,20 @@ export default function InvoicesPage() {
 
             {/* Invoices Table */}
             <div className="bg-white rounded-xl border border-[#E2E8F0] shadow-xs overflow-hidden">
-              <div className="table-scroll-container">
-                <table className="w-full min-w-[700px] text-left border-collapse">
+              <div className="w-full">
+                <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-[#EFF6FF] border-b border-[#DBEAFE] text-[11px] font-bold text-[#1E3A8A] uppercase tracking-wider">
-                      <th className="py-3.5 px-4">Invoice #</th>
-                      <th className="py-3.5 px-4">Date &amp; Due</th>
-                      <th className="py-3.5 px-4">Billed To (Client)</th>
-                      <th className="py-3.5 px-4">Items</th>
-                      <th className="py-3.5 px-4 text-center">Amount</th>
-                      <th className="py-3.5 px-4 text-center">Status</th>
-                      <th className="py-3.5 px-4 text-right">Actions</th>
+                    <tr className="bg-[#EFF6FF] border-b border-[#DBEAFE] text-[10.5px] xl:text-[11px] font-bold text-[#1E3A8A] uppercase tracking-wider">
+                      <th className="py-3 px-2.5 sm:px-3 xl:px-4">Invoice #</th>
+                      <th className="hidden md:table-cell py-3 px-2.5 sm:px-3 xl:px-4">Date &amp; Due</th>
+                      <th className="py-3 px-2.5 sm:px-3 xl:px-4">Billed To</th>
+                      <th className="hidden lg:table-cell py-3 px-2.5 sm:px-3 xl:px-4">Items</th>
+                      <th className="py-3 px-2.5 sm:px-3 xl:px-4 text-center">Amount</th>
+                      <th className="hidden sm:table-cell py-3 px-2.5 sm:px-3 xl:px-4 text-center">Status</th>
+                      <th className="py-3 px-2.5 sm:px-3 xl:px-4 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E2E8F0] text-xs bg-white">
+                  <tbody className="divide-y divide-[#E2E8F0] text-[11.5px] xl:text-xs bg-white">
                     {filteredInvoices.length === 0 ? (
                       <tr>
                         <td colSpan={7} className="py-12 text-center text-[#64748B]">
@@ -1535,7 +1535,7 @@ export default function InvoicesPage() {
                           className="hover:bg-[#F8FAFC] transition-colors border-b border-[#E2E8F0]"
                         >
                           {/* Invoice # - Clicking here opens in same tab */}
-                          <td className="py-3.5 px-4 font-bold text-[#2563EB]">
+                          <td className="py-3 px-2.5 sm:px-3 xl:px-4 font-bold text-[#2563EB] whitespace-nowrap">
                             <button
                               onClick={() => handleEditInvoice(inv)}
                               title="Click to open and edit invoice"
@@ -1543,28 +1543,29 @@ export default function InvoicesPage() {
                             >
                               {inv.invoiceNumber}
                             </button>
+                            <div className="md:hidden text-[10px] font-medium text-[#64748B] mt-0.5">{inv.date}</div>
                           </td>
-                          <td className="py-3.5 px-4">
+                          <td className="hidden md:table-cell py-3 px-2.5 sm:px-3 xl:px-4 whitespace-nowrap">
                             <div className="font-semibold text-[#0F172A]">{inv.date}</div>
                             <div className="text-[10px] text-[#64748B]">Due: {inv.dueDate}</div>
                           </td>
-                          <td className="py-3.5 px-4 max-w-[240px]">
-                            <div className="font-semibold text-[#0F172A] truncate">{inv.customerName}</div>
-                            <div className="text-[10px] text-[#64748B] truncate">{inv.customerAddress}</div>
+                          <td className="py-3 px-2.5 sm:px-3 xl:px-4">
+                            <div className="font-semibold text-[#0F172A] break-words whitespace-normal leading-snug">{inv.customerName}</div>
+                            <div className="text-[10px] text-[#64748B] break-words whitespace-normal leading-snug">{inv.customerAddress}</div>
                           </td>
-                          <td className="py-3.5 px-4">
+                          <td className="hidden lg:table-cell py-3 px-2.5 sm:px-3 xl:px-4 whitespace-nowrap">
                             <span className="px-2 py-0.5 rounded-md bg-slate-100 font-semibold text-slate-700 text-[10px] border border-slate-200">
                               {inv.items.length} items
                             </span>
                           </td>
-                          <td className="py-3.5 px-4 text-center font-bold text-[#0F172A] text-sm">
+                          <td className="py-3 px-2.5 sm:px-3 xl:px-4 text-center font-bold text-[#0F172A] text-xs xl:text-sm whitespace-nowrap tabular-nums">
                             ₹{inv.totalAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                           </td>
                           {/* Non-clickable static status badge */}
-                          <td className="py-3.5 px-4 text-center">
+                          <td className="hidden sm:table-cell py-3 px-2.5 sm:px-3 xl:px-4 text-center whitespace-nowrap">
                             <span
                               className={cn(
-                                "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider border select-none",
+                                "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border select-none",
                                 inv.status === "paid"
                                   ? "bg-[#F0FDF4] text-[#15803D] border-[#BBF7D0]"
                                   : "bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]"
@@ -1575,7 +1576,7 @@ export default function InvoicesPage() {
                             </span>
                           </td>
                           {/* Action icons with dedicated Mark as Paid icon */}
-                          <td className="py-3.5 px-4 text-right">
+                          <td className="py-3 px-2.5 sm:px-3 xl:px-4 text-right whitespace-nowrap">
                             <div className="flex items-center justify-end gap-1">
                               {/* Dedicated Mark as Paid / Unpaid toggle icon */}
                               <button
@@ -1745,19 +1746,19 @@ export default function InvoicesPage() {
                       No store sales found yet. Create invoices for your client stores to see analytics.
                     </div>
                   ) : (
-                    <div className="table-scroll-container">
-                      <table className="w-full min-w-[650px] text-left border-collapse">
+                    <div className="w-full">
+                      <table className="w-full text-left border-collapse">
                         <thead>
-                          <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[11px] font-bold text-[#64748B] uppercase tracking-wider">
-                            <th className="py-3 px-4">Store Name</th>
-                            <th className="py-3 px-4">Invoices</th>
-                            <th className="py-3 px-4">Pieces Supplied</th>
-                            <th className="py-3 px-4">Top Item Sold</th>
-                            <th className="py-3 px-4">Total Billed</th>
-                            <th className="py-3 px-4">Status &amp; Dues</th>
+                          <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[10.5px] xl:text-[11px] font-bold text-[#64748B] uppercase tracking-wider">
+                            <th className="py-3 px-2.5 sm:px-3 xl:px-4">Store Name</th>
+                            <th className="py-3 px-2.5 sm:px-3 xl:px-4">Invoices</th>
+                            <th className="hidden sm:table-cell py-3 px-2.5 sm:px-3 xl:px-4">Pieces</th>
+                            <th className="hidden lg:table-cell py-3 px-2.5 sm:px-3 xl:px-4">Top Item</th>
+                            <th className="py-3 px-2.5 sm:px-3 xl:px-4">Total Billed</th>
+                            <th className="py-3 px-2.5 sm:px-3 xl:px-4">Status &amp; Dues</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#E2E8F0] text-xs">
+                        <tbody className="divide-y divide-[#E2E8F0] text-[11.5px] xl:text-xs">
                           {storeAnalytics.storesList.map(st => {
                             const isExpanded = expandedStoreKey === st.name;
                             return (
@@ -1769,36 +1770,36 @@ export default function InvoicesPage() {
                                     isExpanded && "bg-indigo-50/40"
                                   )}
                                 >
-                                  <td className="py-3.5 px-4 font-bold text-[#0F172A]">
-                                    <div className="flex items-center gap-2">
-                                      <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center font-bold text-xs shrink-0">
+                                  <td className="py-3 px-2.5 sm:px-3 xl:px-4 font-bold text-[#0F172A]">
+                                    <div className="flex items-start gap-2 min-w-0">
+                                      <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">
                                         {st.name.charAt(0).toUpperCase()}
                                       </div>
-                                      <div>
-                                        <div className="font-bold text-[#0F172A]">{st.name}</div>
-                                        {st.phone && <div className="text-[11px] text-[#64748B] font-normal">{st.phone}</div>}
+                                      <div className="min-w-0">
+                                        <div className="font-bold text-[#0F172A] break-words whitespace-normal leading-snug">{st.name}</div>
+                                        {st.phone && <div className="text-[11px] text-[#64748B] font-normal break-words">{st.phone}</div>}
                                       </div>
                                     </div>
                                   </td>
-                                  <td className="py-3.5 px-4">
+                                  <td className="py-3 px-2.5 sm:px-3 xl:px-4 whitespace-nowrap">
                                     <span className="inline-flex items-center gap-1 font-semibold text-[#2563EB] hover:text-[#1D4ED8]">
                                       <span>{st.invoiceCount} {st.invoiceCount === 1 ? "bill" : "bills"}</span>
                                       {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                                     </span>
                                   </td>
-                                  <td className="py-3.5 px-4">
+                                  <td className="hidden sm:table-cell py-3 px-2.5 sm:px-3 xl:px-4 whitespace-nowrap">
                                     <span className="font-bold text-[#0F172A]">{st.totalUnits.toLocaleString()}</span>
                                     <span className="text-[11px] text-[#64748B] ml-1">pcs</span>
                                   </td>
-                                  <td className="py-3.5 px-4">
-                                    <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                                  <td className="hidden lg:table-cell py-3 px-2.5 sm:px-3 xl:px-4">
+                                    <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 inline-block break-words whitespace-normal leading-snug">
                                       {st.topItemName}
                                     </span>
                                   </td>
-                                  <td className="py-3.5 px-4 font-bold text-[#0F172A]">
+                                  <td className="py-3 px-2.5 sm:px-3 xl:px-4 font-bold text-[#0F172A] whitespace-nowrap tabular-nums">
                                     ₹{st.totalAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                                   </td>
-                                  <td className="py-3.5 px-4">
+                                  <td className="py-3 px-2.5 sm:px-3 xl:px-4">
                                     {st.unpaidAmount > 0 ? (
                                       <div className="inline-flex flex-col">
                                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 w-fit">

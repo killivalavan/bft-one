@@ -1201,17 +1201,17 @@ export default function DailySalesPage() {
               </Link>
             </div>
           ) : (
-            <div className="table-scroll-container rounded-xl border border-slate-200 shadow-xs">
-              <table className="w-full text-left border-collapse text-xs sm:text-sm min-w-[640px]">
+            <div className="w-full rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+              <table className="w-full text-left border-collapse text-xs sm:text-sm">
                 <thead>
-                  <tr className="bg-slate-50 text-slate-600 font-semibold text-[11px] border-b border-slate-200 uppercase tracking-wider">
-                    <th className="py-3 px-4 text-center w-12"># Rank</th>
-                    <th className="py-3 px-4">Item & Category</th>
-                    <th className="py-3 px-4 text-center">Unit Price</th>
-                    <th className="py-3 px-4 text-center font-bold text-slate-800">Qty Sold</th>
-                    <th className="py-3 px-4 text-right font-bold text-slate-800">Total Revenue</th>
-                    <th className="py-3 px-4 text-right">Share %</th>
-                    <th className="py-3 px-4 text-center hidden md:table-cell">Bills</th>
+                  <tr className="bg-slate-50 text-slate-600 font-semibold text-[10.5px] sm:text-[11px] border-b border-slate-200 uppercase tracking-wider">
+                    <th className="py-3 px-2 sm:px-3 xl:px-4 text-center w-10 sm:w-12">#</th>
+                    <th className="py-3 px-2 sm:px-3 xl:px-4">Item & Category</th>
+                    <th className="hidden md:table-cell py-3 px-2 sm:px-3 xl:px-4 text-center">Unit Price</th>
+                    <th className="py-3 px-2 sm:px-3 xl:px-4 text-center font-bold text-slate-800">Qty</th>
+                    <th className="py-3 px-2 sm:px-3 xl:px-4 text-right font-bold text-slate-800">Revenue</th>
+                    <th className="hidden sm:table-cell py-3 px-2 sm:px-3 xl:px-4 text-right">Share %</th>
+                    <th className="py-3 px-2 sm:px-3 xl:px-4 text-center hidden lg:table-cell">Bills</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
@@ -1226,7 +1226,7 @@ export default function DailySalesPage() {
                         className="hover:bg-slate-50/80 transition group"
                       >
                         {/* Rank Badge */}
-                        <td className="py-3.5 px-4 text-center">
+                        <td className="py-3 px-2 sm:px-3 xl:px-4 text-center">
                           {isTop1 ? (
                             <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-100 text-amber-800 font-bold text-xs border border-amber-300" title="#1 Top Seller">
                               🥇
@@ -1247,43 +1247,43 @@ export default function DailySalesPage() {
                         </td>
 
                         {/* Product Info */}
-                        <td className="py-3.5 px-4">
-                          <div className="font-bold text-slate-900 group-hover:text-[#2563EB] transition flex items-center gap-2">
-                            <span>{item.productName}</span>
+                        <td className="py-3 px-2 sm:px-3 xl:px-4">
+                          <div className="font-bold text-slate-900 group-hover:text-[#2563EB] transition flex items-center gap-1.5 flex-wrap min-w-0">
+                            <span className="break-words whitespace-normal leading-snug">{item.productName}</span>
                             {item.unitLabel && (
-                              <span className="text-[10px] font-normal text-slate-500 px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200">
+                              <span className="hidden sm:inline text-[10px] font-normal text-slate-500 px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 shrink-0">
                                 {item.unitLabel}
                               </span>
                             )}
                           </div>
-                          <div className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5">
+                          <div className="text-[11px] sm:text-xs text-slate-500 flex items-center gap-1.5 mt-0.5 flex-wrap">
                             <span>{item.categoryEmoji}</span>
-                            <span>{item.categoryName}</span>
+                            <span className="break-words whitespace-normal">{item.categoryName}</span>
                           </div>
                         </td>
 
                         {/* Unit Price */}
-                        <td className="py-3.5 px-4 text-center font-mono text-slate-700">
+                        <td className="hidden md:table-cell py-3 px-2 sm:px-3 xl:px-4 text-center font-mono text-slate-700 whitespace-nowrap">
                           ₹{(item.unitPriceCents / 100).toFixed(2)}
                         </td>
 
                         {/* Quantity Sold */}
-                        <td className="py-3.5 px-4 text-center">
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 text-[#2563EB] border border-blue-200 font-bold font-mono text-sm">
+                        <td className="py-3 px-2 sm:px-3 xl:px-4 text-center whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-blue-50 text-[#2563EB] border border-blue-200 font-bold font-mono text-xs sm:text-sm">
                             {item.totalQty}
-                            <span className="text-[10px] font-normal text-blue-600">units</span>
+                            <span className="hidden sm:inline text-[10px] font-normal text-blue-600">units</span>
                           </span>
                         </td>
 
                         {/* Total Revenue */}
-                        <td className="py-3.5 px-4 text-right">
-                          <div className="font-bold text-slate-900 font-mono text-sm sm:text-base">
+                        <td className="py-3 px-2 sm:px-3 xl:px-4 text-right whitespace-nowrap">
+                          <div className="font-bold text-slate-900 font-mono text-xs sm:text-sm xl:text-base">
                             ₹{(item.totalRevenueCents / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </div>
                         </td>
 
                         {/* Revenue Share % */}
-                        <td className="py-3.5 px-4 text-right">
+                        <td className="hidden sm:table-cell py-3 px-2 sm:px-3 xl:px-4 text-right whitespace-nowrap">
                           <div className="flex items-center justify-end gap-2">
                             <div className="w-16 h-1.5 rounded-full bg-slate-100 overflow-hidden hidden sm:block">
                               <div

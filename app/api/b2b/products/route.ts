@@ -59,9 +59,12 @@ export async function GET(req: Request) {
       .eq("id", businessId)
       .maybeSingle();
 
-    const privateB2bData = isAdmin
-      ? await readPrivateStoreKey<any>(supa, businessId, "_b2b_data", biz?.enabled_modules?._b2b_data)
-      : biz?.enabled_modules?._b2b_data;
+    const privateB2bData = await readPrivateStoreKey<any>(
+      supa,
+      businessId,
+      "_b2b_data",
+      biz?.enabled_modules?._b2b_data
+    );
     const rawProducts = privateB2bData?.products;
     if (Array.isArray(rawProducts)) {
       const normalized = rawProducts.map(normalizeB2BProduct);
@@ -196,35 +199,54 @@ export async function POST(req: Request) {
       );
     }
 
-    // 2. Dual-engine fallback
+    if (!tableError) {
+      return NextResponse.json({
+        ok: true,
+        product: tableData ? { ...tableData, making_cost: mCost, unit_profit: uProfit, profit_margin_pct: mPct, selling_price: sPrice } : productPayload,
+        source: "table",
+      });
+    }
+
+    // 2. Dual-engine fallback (strictly via business_private_store so making_cost is never exposed in enabled_modules)
     const { data: biz } = await supa
       .from("businesses")
       .select("enabled_modules")
       .eq("id", businessId)
       .maybeSingle();
 
-    const b2bData = biz?.enabled_modules?._b2b_data || {};
+    const b2bData =
+      (await readPrivateStoreKey<any>(
+        supa,
+        businessId,
+        "_b2b_data",
+        biz?.enabled_modules?._b2b_data
+      )) || {};
     const existing: any[] = Array.isArray(b2bData.products) ? b2bData.products : [];
     const updated = [productPayload, ...existing.filter((p) => p.id !== id)];
-
-    const nextModules = {
-      ...(biz?.enabled_modules || {}),
-      _b2b_data: {
-        ...b2bData,
-        products: updated,
-        lastUpdated: new Date().toISOString(),
-      },
+    const nextB2bData = {
+      ...b2bData,
+      products: updated,
+      lastUpdated: new Date().toISOString(),
     };
 
-    await supa
-      .from("businesses")
-      .update({ enabled_modules: nextModules })
-      .eq("id", businessId);
+    const { error: privateErr } = await supa.from("business_private_store").upsert(
+      {
+        business_id: businessId,
+        key: "_b2b_data",
+        data: nextB2bData,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "business_id,key" }
+    );
+
+    if (privateErr) {
+      return NextResponse.json({ error: tableError.message || privateErr.message }, { status: 500 });
+    }
 
     return NextResponse.json({
       ok: true,
-      product: tableData || productPayload,
-      source: !tableError ? "table" : "modules_fallback",
+      product: productPayload,
+      source: "modules_fallback",
     });
   } catch (err: any) {
     console.error("POST /api/b2b/products error:", err);

@@ -2,6 +2,7 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { format } from "date-fns";
 import { formatCafeName } from "./bakerUtils";
+import { formatDispatchNumber } from "./b2bSlipWhatsapp";
 
 export interface StatementPdfData {
   businessName: string;
@@ -209,7 +210,7 @@ export function generateStatementPdf(data: StatementPdfData): void {
     return [
       String(index + 1),
       inv.date,
-      inv.invoiceNumber,
+      formatDispatchNumber(inv.invoiceNumber),
       itemsText || "Bakery Assorted Items",
       `${sym}${inv.totalAmount.toLocaleString("en-IN")}`,
       inv.status === "paid" ? "PAID" : "PENDING",
@@ -219,8 +220,8 @@ export function generateStatementPdf(data: StatementPdfData): void {
   autoTable(doc, {
     startY: currentY,
     margin: { left: leftMargin, right: rightMargin },
-    head: [["#", "Date", "Slip No.", "Items Dispatched & Rates", "Amount (Rs.)", "Status"]],
-    body: tableBody.length > 0 ? tableBody : [["-", "-", "-", "No delivery slips recorded", "-", "-"]],
+    head: [["#", "Date", "Dispatch No.", "Items Dispatched & Rates", "Amount (Rs.)", "Status"]],
+    body: tableBody.length > 0 ? tableBody : [["-", "-", "-", "No dispatches recorded", "-", "-"]],
     theme: "grid",
     styles: {
       font: fontName,

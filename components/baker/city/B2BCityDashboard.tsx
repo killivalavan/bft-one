@@ -718,7 +718,7 @@ export function B2BCityDashboard({
                   href="/b2b/dispatch"
                   className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold text-center transition whitespace-nowrap"
                 >
-                  + New Dispatch Slip
+                  + New Dispatch
                 </Link>
                 <Link
                   href="/b2b/reports"
@@ -906,7 +906,7 @@ export function B2BCityDashboard({
                     className="text-base sm:text-lg font-black text-slate-900 tabular-nums mt-0.5 block"
                   />
                   <span className="text-[10px] font-semibold text-slate-500">
-                    Per delivery slip
+                    Per dispatch
                   </span>
                 </div>
               </div>
@@ -948,7 +948,7 @@ export function B2BCityDashboard({
                 href="/b2b/dispatch"
                 className="block w-full py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold text-center transition"
               >
-                Dispatch New Delivery Slip →
+                Dispatch New Order →
               </Link>
             </div>
           )}
@@ -984,7 +984,7 @@ export function B2BCityDashboard({
                     className="text-base sm:text-lg font-black text-slate-900 tabular-nums mt-0.5 block"
                   />
                   <span className="text-[10px] font-semibold text-slate-500">
-                    {activeSelectedPlacement.storeNode.slipsCount} delivery slips
+                    {activeSelectedPlacement.storeNode.slipsCount} dispatches
                   </span>
                 </div>
 
@@ -1057,7 +1057,7 @@ export function B2BCityDashboard({
                   className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold text-center transition flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
                   <Send size={12} className="shrink-0" />
-                  <span>New Slip</span>
+                  <span>New Dispatch</span>
                 </Link>
                 {activeSelectedPlacement.storeNode.unpaidDues > 0 && (
                   <Link

@@ -25,7 +25,7 @@ export default function B2BStoreSettingsPage() {
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-[#64748B] hidden sm:block mt-0.5">
-                {business?.name || "B2B Supply Hub"} — Brand logos, delivery slip headers, authorized signature &amp; business location
+                {business?.name || "B2B Supply Hub"} — Brand logos, dispatch note headers, authorized signature &amp; business location
               </p>
             </div>
           </div>

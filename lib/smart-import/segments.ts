@@ -130,10 +130,10 @@ export const SMART_IMPORT_SEGMENTS: SmartImportSegmentDef[] = [
         destLabel: "Open Invoices",
       },
       b2b: {
-        title: "Dispatch Slips & Bills",
+        title: "Dispatches & Bills",
         description: "Import historical wholesale bills, dues, and customer sales.",
         destHref: "/b2b/dispatch",
-        destLabel: "Open Dispatch Slips",
+        destLabel: "Open Quick Dispatch",
       },
     },
     templateFileName: "CounterCub_Sales_Template.xlsx",

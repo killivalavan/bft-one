@@ -100,7 +100,7 @@ export async function POST(req: Request) {
 
     const businessId = caller.businessId;
     const id = body.id || `inv-disp-${Date.now()}`;
-    const slipNumber = body.invoiceNumber || body.slip_number || `SLIP-${Date.now().toString().slice(-5)}`;
+    const slipNumber = body.invoiceNumber || body.slip_number || `DSP-${Date.now().toString().slice(-5)}`;
 
     const rawItems = Array.isArray(body.items) ? body.items : [];
     if (rawItems.length === 0 || rawItems.length > 200) {
@@ -133,7 +133,7 @@ export async function POST(req: Request) {
       const rate = Number(raw?.rate);
       if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(rate) || rate < 0) {
         return NextResponse.json(
-          { error: "Each slip item must have a positive quantity and non-negative rate." },
+          { error: "Each dispatch item must have a positive quantity and non-negative rate." },
           { status: 400 }
         );
       }
@@ -160,7 +160,7 @@ export async function POST(req: Request) {
 
     if ((!Number.isFinite(grossDelivered) && !Number.isFinite(returnDeduction)) || (grossDelivered <= 0 && returnDeduction <= 0)) {
       return NextResponse.json(
-        { error: "Slip must have a non-zero delivered or returned value." },
+        { error: "Dispatch must have a non-zero delivered or returned value." },
         { status: 400 }
       );
     }

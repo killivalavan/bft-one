@@ -1,5 +1,5 @@
 import { formatCafeName, capitalizeWords } from "./bakerUtils.ts";
-import { summarizeB2BSlip, formatSlipDateWithTime } from "./b2bSlipWhatsapp.ts";
+import { summarizeB2BSlip, formatSlipDateWithTime, formatDispatchNumber } from "./b2bSlipWhatsapp.ts";
 import { numberToIndianRupeesWords } from "./numberToWords.ts";
 
 export type PrintPaperSize =
@@ -116,15 +116,15 @@ export function buildB2BPrintSlipHtml(params: PrintB2BSlipParams): string {
 
   const title = isMixed
     ? summary.isZeroReplacement
-      ? "DELIVERY & REPLACEMENT SLIP"
-      : "DELIVERY & RETURN SLIP"
+      ? "DISPATCH & REPLACEMENT NOTE"
+      : "DISPATCH & RETURN NOTE"
     : isRet
-      ? "RETURN & CREDIT SLIP"
-      : String(slip?.title || "DELIVERY SLIP").toUpperCase();
+      ? "RETURN CREDIT NOTE"
+      : String(slip?.title || "DISPATCH NOTE").toUpperCase();
 
   const bizTitle = formatCafeName(businessName || "Merchant");
   const custTitle = formatCafeName(slip?.customerName || "Client / Recipient");
-  const invNo = escapeHtml(slip?.invoiceNumber || slip?.slip_number || "");
+  const invNo = escapeHtml(formatDispatchNumber(slip?.invoiceNumber || slip?.slip_number || ""));
   const dateStr = escapeHtml(formatSlipDateWithTime(slip) || slip?.date || "");
   const custPhone = String(slip?.customerPhone || "").trim();
   const custAddr = String(slip?.customerAddress || "").trim();
@@ -215,7 +215,7 @@ export function buildB2BPrintSlipHtml(params: PrintB2BSlipParams): string {
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>${invNo || "Dispatch Slip"}</title>
+  <title>${invNo || "Dispatch Note"}</title>
   <style>
     @page { ${pageRule} }
     * { box-sizing: border-box; }
@@ -283,7 +283,7 @@ export function buildB2BPrintSlipHtml(params: PrintB2BSlipParams): string {
   <div class="title">${escapeHtml(title)}</div>
 
   <div class="meta">
-    <div class="meta-row"><span>Slip: <strong>${invNo}</strong></span><span>${dateStr}</span></div>
+    <div class="meta-row"><span>Dispatch: <strong>${invNo}</strong></span><span>${dateStr}</span></div>
     <div>To: <strong>${escapeHtml(custTitle)}</strong></div>
     ${custPhone ? `<div>Ph: ${escapeHtml(custPhone)}</div>` : ""}
   </div>
@@ -370,7 +370,7 @@ export function buildB2BPrintSlipHtml(params: PrintB2BSlipParams): string {
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>${invNo || "Dispatch Slip"}</title>
+  <title>${invNo || "Dispatch Note"}</title>
   <style>
     @page { ${pageSizeCss} }
     * { box-sizing: border-box; }
@@ -521,8 +521,8 @@ export function buildB2BPrintSlipHtml(params: PrintB2BSlipParams): string {
       <div>
         <h1 class="title">${escapeHtml(title)}</h1>
         <table class="meta-table">
-          <tr><td class="meta-lbl">Slip No #</td><td class="meta-val">${invNo}</td></tr>
-          <tr><td class="meta-lbl">Slip Date</td><td class="meta-val">${dateStr}</td></tr>
+          <tr><td class="meta-lbl">Dispatch No #</td><td class="meta-val">${invNo}</td></tr>
+          <tr><td class="meta-lbl">Dispatch Date</td><td class="meta-val">${dateStr}</td></tr>
         </table>
       </div>
       ${cleanLogoUrl ? `<div class="logo-wrap"><img src="${escapeHtml(cleanLogoUrl)}" alt="" /></div>` : `<div style="text-align:right;font-weight:800;font-size:${isA5 ? "13px" : "15px"};color:#0F172A;">${escapeHtml(bizTitle)}</div>`}
