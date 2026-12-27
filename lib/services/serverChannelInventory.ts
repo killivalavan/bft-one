@@ -63,13 +63,13 @@ export async function loadChannelInventorySnapshot(
       .eq("channel", channel),
     isAdmin
       ? supa
-          .from("channel_waste_logs")
-          .select("*")
-          .eq("business_id", businessId)
-          .eq("channel", channel)
-          .order("date", { ascending: false })
-          .order("created_at", { ascending: false })
-          .limit(500)
+        .from("channel_waste_logs")
+        .select("*")
+        .eq("business_id", businessId)
+        .eq("channel", channel)
+        .order("date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(500)
       : Promise.resolve({ data: [], error: null }),
   ]);
 
@@ -94,8 +94,8 @@ export async function loadChannelInventorySnapshot(
     {};
   const materials = Array.isArray(fallback.materials)
     ? fallback.materials
-        .map((m: any) => normalizeChannelMaterial(m, channel))
-        .filter((m: ChannelMaterial) => m.is_active !== false)
+      .map((m: any) => normalizeChannelMaterial(m, channel))
+      .filter((m: ChannelMaterial) => m.is_active !== false)
     : [];
   const recipes = Array.isArray(fallback.recipes)
     ? fallback.recipes.map((r: any) => normalizeChannelRecipe(r, channel))

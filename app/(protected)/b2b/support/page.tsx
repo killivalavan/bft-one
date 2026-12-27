@@ -3,6 +3,7 @@
 import React from "react";
 import RaiseIssueModal from "@/components/support/RaiseIssueModal";
 import { ReplayTourCard } from "@/components/onboarding/ReplayTourCard";
+import { InstallAppDemoCard } from "@/components/offline/MobileAppInstallPrompt";
 import { LifeBuoy, ShieldCheck } from "lucide-react";
 import { useTenant } from "@/lib/context/TenantContext";
 
@@ -47,6 +48,7 @@ export default function BakerSupportPage() {
       <div className="w-full space-y-4">
         <RaiseIssueModal isOpen={true} isInline={true} onClose={() => {}} />
         <ReplayTourCard />
+        <InstallAppDemoCard />
       </div>
     </div>
   );

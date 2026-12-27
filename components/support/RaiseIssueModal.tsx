@@ -238,32 +238,38 @@ export default function RaiseIssueModal({ isOpen, onClose, initialTab = "list", 
       )}>
         {/* Inline KPI Strip — Matches Payment Tracking & Users & Roles standard */}
         {isInline && (
-          <div className="grid grid-cols-3 gap-3 sm:gap-4">
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 flex items-center justify-between gap-3">
-              <div>
-                <p className="text-[11px] font-semibold text-slate-500">Total Raised</p>
-                <p className="text-2xl font-extrabold text-slate-900 tabular-nums mt-0.5">{tickets.length}</p>
+          <div className="grid grid-cols-3 gap-2 sm:gap-4">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-3 sm:p-4 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3">
+              <div className="min-w-0">
+                <p className="text-[10.5px] sm:text-[11px] font-semibold text-slate-500 truncate">
+                  <span className="sm:hidden">Total</span>
+                  <span className="hidden sm:inline">Total Raised</span>
+                </p>
+                <p className="text-xl sm:text-2xl font-extrabold text-slate-900 tabular-nums mt-0.5 leading-tight">{tickets.length}</p>
               </div>
-              <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
-                <MessageSquare size={17} />
-              </div>
-            </div>
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 flex items-center justify-between gap-3">
-              <div>
-                <p className="text-[11px] font-semibold text-slate-500">Open / In Progress</p>
-                <p className="text-2xl font-extrabold text-amber-600 tabular-nums mt-0.5">{openTicketsCount}</p>
-              </div>
-              <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-100 text-amber-600 flex items-center justify-center shrink-0">
-                <Clock size={17} />
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                <MessageSquare size={16} />
               </div>
             </div>
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 flex items-center justify-between gap-3">
-              <div>
-                <p className="text-[11px] font-semibold text-slate-500">Resolved</p>
-                <p className="text-2xl font-extrabold text-emerald-600 tabular-nums mt-0.5">{resolvedTicketsCount}</p>
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-3 sm:p-4 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3">
+              <div className="min-w-0">
+                <p className="text-[10.5px] sm:text-[11px] font-semibold text-slate-500 truncate">
+                  <span className="sm:hidden">Open</span>
+                  <span className="hidden sm:inline">Open / In Progress</span>
+                </p>
+                <p className="text-xl sm:text-2xl font-extrabold text-amber-600 tabular-nums mt-0.5 leading-tight">{openTicketsCount}</p>
               </div>
-              <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
-                <CheckCircle2 size={17} />
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-amber-50 border border-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                <Clock size={16} />
+              </div>
+            </div>
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-3 sm:p-4 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3">
+              <div className="min-w-0">
+                <p className="text-[10.5px] sm:text-[11px] font-semibold text-slate-500 truncate">Resolved</p>
+                <p className="text-xl sm:text-2xl font-extrabold text-emerald-600 tabular-nums mt-0.5 leading-tight">{resolvedTicketsCount}</p>
+              </div>
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+                <CheckCircle2 size={16} />
               </div>
             </div>
           </div>
@@ -345,9 +351,9 @@ export default function RaiseIssueModal({ isOpen, onClose, initialTab = "list", 
               </div>
             </div>
           ) : (
-            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="px-4 sm:px-5 py-3 sm:py-3.5 border-b border-slate-100 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               {/* Segmented Tab Switcher */}
-              <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200/70 self-start">
+              <div className="grid grid-cols-2 sm:inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200/70 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={() => {
@@ -355,7 +361,7 @@ export default function RaiseIssueModal({ isOpen, onClose, initialTab = "list", 
                     setSubmittedTicket(null);
                   }}
                   className={cn(
-                    "flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer",
+                    "flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 sm:py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer",
                     activeTab === "list"
                       ? "bg-white text-slate-900 shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
@@ -378,7 +384,7 @@ export default function RaiseIssueModal({ isOpen, onClose, initialTab = "list", 
                     setSubmittedTicket(null);
                   }}
                   className={cn(
-                    "flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer",
+                    "flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 sm:py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer",
                     activeTab === "create"
                       ? "bg-white text-blue-700 shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
@@ -389,7 +395,7 @@ export default function RaiseIssueModal({ isOpen, onClose, initialTab = "list", 
                 </button>
               </div>
 
-              {/* Right Contextual Action */}
+              {/* Right Contextual Action (desktop only for list view to avoid duplicate mobile CTA) */}
               {activeTab === "list" ? (
                 <Button
                   type="button"
@@ -397,7 +403,7 @@ export default function RaiseIssueModal({ isOpen, onClose, initialTab = "list", 
                     setActiveTab("create");
                     setSubmittedTicket(null);
                   }}
-                  className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl h-9 px-4 shadow-xs gap-1.5 self-start sm:self-auto"
+                  className="hidden sm:inline-flex bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl h-9 px-4 shadow-xs gap-1.5 shrink-0"
                 >
                   <Plus size={15} />
                   <span>Raise New Issue</span>
@@ -409,7 +415,7 @@ export default function RaiseIssueModal({ isOpen, onClose, initialTab = "list", 
                     setActiveTab("list");
                     setSubmittedTicket(null);
                   }}
-                  className="text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors cursor-pointer self-start sm:self-auto"
+                  className="hidden sm:inline-flex text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors cursor-pointer shrink-0"
                 >
                   ← Back to Raised Tickets
                 </button>
@@ -438,14 +444,14 @@ export default function RaiseIssueModal({ isOpen, onClose, initialTab = "list", 
                     />
                   </div>
 
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0 no-scrollbar">
                     {(["all", "open", "in_progress", "resolved"] as const).map((st) => (
                       <button
                         key={st}
                         type="button"
                         onClick={() => setStatusFilter(st)}
                         className={cn(
-                          "px-3 py-1.5 rounded-lg text-[11px] font-bold capitalize transition-all shrink-0 cursor-pointer",
+                          "px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] font-bold capitalize transition-all shrink-0 cursor-pointer whitespace-nowrap",
                           statusFilter === st
                             ? "bg-blue-600 text-white shadow-xs"
                             : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -459,7 +465,7 @@ export default function RaiseIssueModal({ isOpen, onClose, initialTab = "list", 
                       type="button"
                       onClick={fetchTickets}
                       disabled={loadingTickets}
-                      className="p-2 rounded-lg border border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
+                      className="p-2 rounded-lg border border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer shrink-0 ml-auto sm:ml-0"
                       title="Refresh tickets"
                     >
                       <RefreshCw size={13} className={cn(loadingTickets && "animate-spin")} />
