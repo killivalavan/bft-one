@@ -1434,6 +1434,18 @@ export function AdminSidebar({
                 <span>Install App on Home Screen</span>
               </button>
             )}
+            {onboardingTour?.isEligibleAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  onboardingTour.replayTour({ mode: "tour" });
+                }}
+                className="w-full flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold text-blue-300 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-400/30 active:scale-95 transition-all min-h-[40px]"
+              >
+                <Sparkles size={14} className="shrink-0" />
+                <span>Replay Workspace Tour</span>
+              </button>
+            )}
             <button
               onClick={handleLogout}
               className="w-full flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 active:scale-95 transition-all min-h-[40px]"
@@ -1670,6 +1682,20 @@ export function AdminSidebar({
                       <LifeBuoy size={15} className="text-amber-400 shrink-0" />
                       <span>Support & Issues Hub</span>
                     </Link>
+
+                    {onboardingTour?.isEligibleAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          onboardingTour.replayTour({ mode: "tour" });
+                        }}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-semibold text-blue-300 hover:text-white rounded-xl hover:bg-blue-500/15 transition-colors text-left cursor-pointer"
+                      >
+                        <Sparkles size={15} className="text-blue-400 shrink-0" />
+                        <span>Replay Workspace Tour</span>
+                      </button>
+                    )}
                   </>
                 ) : (
                   <Link

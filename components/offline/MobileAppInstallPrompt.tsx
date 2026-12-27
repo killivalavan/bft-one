@@ -21,6 +21,9 @@ import {
   ChevronRight,
   Bookmark,
   Search,
+  MonitorDown,
+  Star,
+  Check,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { useToast } from "@/components/ui/Toast";
@@ -45,7 +48,7 @@ interface StoredPromptState {
   ts: number;
 }
 
-type BrowserGuideTab = "safari" | "chrome";
+type BrowserGuideTab = "safari" | "chrome" | "desktop";
 
 function isStandaloneMode(): boolean {
   if (typeof window === "undefined") return false;
@@ -345,6 +348,135 @@ function ChromeInstallReference() {
   );
 }
 
+/**
+ * Modern Desktop Chrome visual reference mockup matching the real Chrome desktop UI:
+ * Address bar monitor-download icon -> "Install app" (Next) -> "Add desktop shortcut" (Install)
+ */
+function DesktopChromeInstallReference() {
+  return (
+    <div className="space-y-2.5">
+      {/* Step 1: Chrome Desktop Address Bar with Monitor-Download Icon + Star */}
+      <div className="rounded-2xl bg-slate-50 border border-slate-200/90 p-3 space-y-2">
+        <p className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+          <span className="w-4.5 h-4.5 rounded-full bg-[#2563EB] text-white text-[10px] font-black flex items-center justify-center shrink-0">
+            1
+          </span>
+          Click the <strong className="text-slate-900">Install</strong> icon in Chrome&apos;s address bar
+        </p>
+
+        <div className="rounded-xl bg-[#1F1F23] text-slate-300 px-2.5 py-2 flex items-center gap-2 shadow-xs">
+          <div className="flex-1 min-w-0 h-8 rounded-full bg-[#2B2B30] px-3 flex items-center justify-between gap-2 border border-white/5">
+            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-300 truncate">
+              <Lock size={10} className="text-slate-400 shrink-0" aria-hidden="true" />
+              <span className="truncate">countercub.com</span>
+            </span>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="relative flex items-center justify-center">
+                <span
+                  className="absolute -inset-1 rounded-full bg-blue-400/35 animate-ping"
+                  aria-hidden="true"
+                />
+                <span className="relative w-6 h-6 rounded-full bg-[#2563EB] text-white flex items-center justify-center ring-2 ring-blue-300/60">
+                  <MonitorDown size={13} strokeWidth={2.2} aria-hidden="true" />
+                </span>
+              </div>
+              <Star size={14} className="text-slate-400 shrink-0" aria-hidden="true" />
+            </div>
+          </div>
+          <MoreVertical size={14} className="text-slate-400 shrink-0" aria-hidden="true" />
+        </div>
+      </div>
+
+      {/* Step 2: Real Chrome "Install app" Dialog ("Next") */}
+      <div className="rounded-2xl bg-slate-50 border border-slate-200/90 p-3 space-y-2">
+        <p className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+          <span className="w-4.5 h-4.5 rounded-full bg-[#2563EB] text-white text-[10px] font-black flex items-center justify-center shrink-0">
+            2
+          </span>
+          Click <strong className="text-slate-900">Next</strong> in the Install app popup
+        </p>
+
+        <div className="rounded-xl bg-[#2B2B30] text-slate-200 p-3 shadow-xs space-y-2.5 border border-white/10">
+          <div>
+            <p className="text-[12px] font-bold text-white leading-tight">Install app</p>
+            <p className="text-[9.5px] text-slate-400 mt-0.5 leading-snug">
+              Access this site in a dedicated window on your computer
+            </p>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <BrandAppIcon size="sm" />
+            <div className="min-w-0 flex-1">
+              <p className="text-[10.5px] font-bold text-white leading-tight truncate">
+                CounterCub — Free POS &amp; B2B Billing
+              </p>
+              <p className="text-[9.5px] text-slate-400 leading-tight mt-0.5 truncate">
+                countercub.com
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <span className="px-2.5 py-1 rounded-full border border-white/20 text-slate-300 text-[10px] font-semibold">
+              Learn more
+            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="px-3.5 py-1 rounded-full bg-[#2563EB] text-white text-[10px] font-extrabold ring-2 ring-blue-300/40">
+                Next
+              </span>
+              <span className="px-3 py-1 rounded-full bg-blue-200/90 text-slate-900 text-[10px] font-semibold">
+                Cancel
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Step 3: Real Chrome Start Menu & Desktop Shortcut Dialog ("Install") */}
+      <div className="rounded-2xl bg-[#1F1F23] text-white p-3 space-y-2">
+        <p className="text-[11px] font-bold text-slate-200 flex items-center gap-1.5">
+          <span className="w-4.5 h-4.5 rounded-full bg-emerald-500 text-white text-[10px] font-black flex items-center justify-center shrink-0">
+            3
+          </span>
+          Keep shortcut checked &amp; click <strong className="text-emerald-300">Install</strong>
+        </p>
+
+        <div className="rounded-xl bg-[#2B2B30] border border-emerald-400/40 p-3 space-y-2.5">
+          <div className="flex items-center gap-2.5">
+            <BrandAppIcon size="sm" />
+            <div className="min-w-0 flex-1">
+              <p className="text-[9.5px] text-slate-400 leading-tight">Adding to Start Menu</p>
+              <p className="text-[10.5px] font-bold leading-tight text-white truncate mt-0.5">
+                Chrome Apps &gt; CounterCub
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 text-[10.5px] text-slate-200 font-medium">
+            <span className="w-4 h-4 rounded-sm bg-blue-400 text-slate-950 flex items-center justify-center shrink-0">
+              <Check size={11} strokeWidth={3.2} aria-hidden="true" />
+            </span>
+            <span>Add desktop shortcut</span>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <span className="px-2.5 py-1 rounded-full border border-white/20 text-slate-300 text-[10px] font-semibold">
+              Learn more
+            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="px-3.5 py-1 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-extrabold ring-2 ring-emerald-300/40">
+                Install
+              </span>
+              <span className="px-3 py-1 rounded-full bg-blue-200/90 text-slate-900 text-[10px] font-semibold">
+                Cancel
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function MobileAppInstallPrompt() {
   const { toast } = useToast();
   const prefersReducedMotion = useReducedMotion();
@@ -556,38 +688,52 @@ export function MobileAppInstallPrompt() {
               )}
 
               {/* Browser Reference Tabs */}
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200/70 text-[11px] font-bold">
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200/70 text-[11px] font-bold">
                 <button
                   type="button"
                   onClick={() => setActiveTab("safari")}
                   className={cn(
-                    "py-1.5 rounded-lg transition-all cursor-pointer",
+                    "py-1.5 rounded-lg transition-all cursor-pointer truncate px-1",
                     activeTab === "safari"
                       ? "bg-white text-slate-900 shadow-2xs font-extrabold"
                       : "text-slate-500 hover:text-slate-800"
                   )}
                 >
-                  Safari (iPhone)
+                  Safari
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab("chrome")}
                   className={cn(
-                    "py-1.5 rounded-lg transition-all cursor-pointer",
+                    "py-1.5 rounded-lg transition-all cursor-pointer truncate px-1",
                     activeTab === "chrome"
                       ? "bg-white text-slate-900 shadow-2xs font-extrabold"
                       : "text-slate-500 hover:text-slate-800"
                   )}
                 >
-                  Chrome (Android)
+                  Android
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("desktop")}
+                  className={cn(
+                    "py-1.5 rounded-lg transition-all cursor-pointer truncate px-1",
+                    activeTab === "desktop"
+                      ? "bg-white text-slate-900 shadow-2xs font-extrabold"
+                      : "text-slate-500 hover:text-slate-800"
+                  )}
+                >
+                  Desktop
                 </button>
               </div>
 
               {/* Visual Browser Reference Guide */}
               {activeTab === "safari" ? (
                 <SafariInstallReference />
-              ) : (
+              ) : activeTab === "chrome" ? (
                 <ChromeInstallReference />
+              ) : (
+                <DesktopChromeInstallReference />
               )}
             </div>
 
@@ -638,10 +784,10 @@ export function InstallAppDemoCard() {
         </div>
         <div className="min-w-0">
           <h2 className="text-xs sm:text-sm font-bold text-slate-900 tracking-tight">
-            Mobile App Install Guide &amp; Demo
+            App Install Guide &amp; Demo
           </h2>
           <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 leading-snug">
-            Preview the Chrome &amp; Safari Home Screen install guide shown to mobile users (repeats every 7 days until installed).
+            Preview the Safari (iPhone), Chrome (Android), and Chrome (Desktop) install guides (repeats every 7 days on mobile until installed).
           </p>
         </div>
       </div>
@@ -650,18 +796,26 @@ export function InstallAppDemoCard() {
         <button
           type="button"
           onClick={() => openDemo("safari")}
-          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
         >
           <Share size={12} aria-hidden="true" />
-          <span>Safari Demo</span>
+          <span>Safari</span>
         </button>
         <button
           type="button"
           onClick={() => openDemo("chrome")}
-          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 hover:text-slate-800 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 hover:text-slate-800 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
         >
           <Download size={12} aria-hidden="true" />
-          <span>Chrome Demo</span>
+          <span>Android</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => openDemo("desktop")}
+          className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 hover:text-slate-800 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+        >
+          <Monitor size={12} aria-hidden="true" />
+          <span>Desktop</span>
         </button>
       </div>
     </div>
