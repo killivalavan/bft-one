@@ -123,16 +123,20 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, count: incomingList.length, source: "table" });
       }
 
-      // Fallback: merge into businesses.enabled_modules._b2b_clients
+      // Fallback: merge into business_private_store._b2b_clients (and enabled_modules if unavailable)
       const { data: biz } = await supa
         .from("businesses")
         .select("enabled_modules")
         .eq("id", business_id)
         .maybeSingle();
 
-      const existing: any[] = Array.isArray(biz?.enabled_modules?._b2b_clients)
-        ? biz.enabled_modules._b2b_clients
-        : [];
+      const existingRaw = await readPrivateStoreKey<any[]>(
+        supa,
+        business_id,
+        "_b2b_clients",
+        biz?.enabled_modules?._b2b_clients
+      );
+      const existing: any[] = Array.isArray(existingRaw) ? existingRaw : [];
 
       const map = new Map<string, any>();
       // Preserve existing
@@ -154,15 +158,27 @@ export async function POST(req: Request) {
       });
 
       const merged = Array.from(map.values());
-      const nextModules = {
-        ...(biz?.enabled_modules || {}),
-        _b2b_clients: merged,
-      };
+      const { error: privateErr } = await supa.from("business_private_store").upsert(
+        {
+          business_id,
+          key: "_b2b_clients",
+          data: merged,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "business_id,key" }
+      );
 
-      await supa
-        .from("businesses")
-        .update({ enabled_modules: nextModules })
-        .eq("id", business_id);
+      if (privateErr) {
+        const nextModules = {
+          ...(biz?.enabled_modules || {}),
+          _b2b_clients: merged,
+        };
+
+        await supa
+          .from("businesses")
+          .update({ enabled_modules: nextModules })
+          .eq("id", business_id);
+      }
 
       return NextResponse.json({ ok: true, clients: merged, source: "modules_fallback" });
     }

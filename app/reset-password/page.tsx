@@ -314,6 +314,8 @@ export default function ResetPasswordPage() {
                       autoComplete="new-password"
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
+                      onCopy={(e) => e.preventDefault()}
+                      onCut={(e) => e.preventDefault()}
                       required
                       placeholder="Enter strong new password"
                       aria-invalid={error ? true : undefined}
@@ -378,6 +380,10 @@ export default function ResetPasswordPage() {
                       autoComplete="new-password"
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
+                      onCopy={(e) => e.preventDefault()}
+                      onCut={(e) => e.preventDefault()}
+                      onPaste={(e) => e.preventDefault()}
+                      onDrop={(e) => e.preventDefault()}
                       required
                       placeholder="Re-enter new password"
                       aria-invalid={error ? true : undefined}

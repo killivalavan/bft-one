@@ -106,7 +106,7 @@ export async function POST(req: Request) {
     const rawCost = Number(body.making_cost !== undefined && body.making_cost !== null ? body.making_cost : (sPrice > 0 ? Math.round(sPrice * 0.42) : 0));
     const mCost = Number.isFinite(rawCost) ? Math.max(0, rawCost) : 0;
     const rawProfit = Number(body.unit_profit !== undefined && body.unit_profit !== null ? body.unit_profit : (sPrice - mCost));
-    const uProfit = Number.isFinite(rawProfit) ? rawProfit : sPrice - mCost;
+    const uProfit = Math.round((Number.isFinite(rawProfit) ? rawProfit : sPrice - mCost) * 100) / 100;
     const rawMargin = Number(
       body.profit_margin_pct !== undefined && body.profit_margin_pct !== null
         ? body.profit_margin_pct
@@ -288,24 +288,57 @@ export async function DELETE(req: Request) {
       .eq("id", id)
       .eq("business_id", businessId);
 
-    // 2. Dual-engine fallback: also remove from businesses.enabled_modules._b2b_data.products
+    // 2. Dual-engine fallback: remove from business_private_store._b2b_data.products
+    // and legacy businesses.enabled_modules._b2b_data.products
     const { data: biz, error: bizReadErr } = await supa
       .from("businesses")
       .select("enabled_modules")
       .eq("id", businessId)
       .maybeSingle();
 
-    const b2bData = biz?.enabled_modules?._b2b_data || {};
-    const existing: any[] = Array.isArray(b2bData.products) ? b2bData.products : [];
-    const updated = existing.filter((p) => String(p?.id) !== id);
+    const privateB2bData =
+      (await readPrivateStoreKey<any>(
+        supa,
+        businessId,
+        "_b2b_data",
+        biz?.enabled_modules?._b2b_data
+      )) || {};
+    const privateExisting: any[] = Array.isArray(privateB2bData.products)
+      ? privateB2bData.products
+      : [];
+    const privateUpdated = privateExisting.filter((p) => String(p?.id) !== id);
+
+    let privateUpdateErr: any = null;
+    if (privateExisting.length !== privateUpdated.length) {
+      const { error: pErr } = await supa.from("business_private_store").upsert(
+        {
+          business_id: businessId,
+          key: "_b2b_data",
+          data: {
+            ...privateB2bData,
+            products: privateUpdated,
+            lastUpdated: new Date().toISOString(),
+          },
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "business_id,key" }
+      );
+      privateUpdateErr = pErr;
+    }
+
+    const legacyB2bData = biz?.enabled_modules?._b2b_data || {};
+    const legacyExisting: any[] = Array.isArray(legacyB2bData.products)
+      ? legacyB2bData.products
+      : [];
+    const legacyUpdated = legacyExisting.filter((p) => String(p?.id) !== id);
 
     let bizUpdateErr: any = null;
-    if (existing.length !== updated.length) {
+    if (legacyExisting.length !== legacyUpdated.length) {
       const nextModules = {
         ...(biz?.enabled_modules || {}),
         _b2b_data: {
-          ...b2bData,
-          products: updated,
+          ...legacyB2bData,
+          products: legacyUpdated,
           lastUpdated: new Date().toISOString(),
         },
       };
@@ -317,9 +350,15 @@ export async function DELETE(req: Request) {
       bizUpdateErr = upErr;
     }
 
-    if (tableError && (bizReadErr || bizUpdateErr)) {
+    if (tableError && (bizReadErr || privateUpdateErr || bizUpdateErr)) {
       return NextResponse.json(
-        { error: tableError.message || bizUpdateErr?.message || "Failed to delete product" },
+        {
+          error:
+            tableError.message ||
+            privateUpdateErr?.message ||
+            bizUpdateErr?.message ||
+            "Failed to delete product",
+        },
         { status: 500 }
       );
     }

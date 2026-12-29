@@ -197,6 +197,9 @@ export default function B2CProductsPage() {
             ? {
                 batch_yield: Math.max(1, Number(costDraft.batchYield) || 1),
                 ingredients: validIngredients,
+                extra_charges: costDraft.extraCharges
+                  .map((c) => ({ label: c.label.trim(), amount: Math.max(0, Number(c.amount) || 0) }))
+                  .filter((c) => c.label.length > 0 && c.amount > 0),
               }
             : {
                 ready_stock: Math.max(0, Number(costDraft.readyStock) || 0),

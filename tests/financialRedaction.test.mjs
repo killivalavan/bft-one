@@ -21,6 +21,7 @@ test("redactCost strips all cost/profit fields including nested b2c_meta", () =>
     purchase_cost: 30,
     bill_amount: 500,
     ready_cost: 34,
+    extra_charges: [{ label: "Labour", amount: 50 }],
     b2c_meta: {
       is_returnable_container: true,
       making_cost: 15,
@@ -46,6 +47,7 @@ test("redactCost strips all cost/profit fields including nested b2c_meta", () =>
   assert.equal("purchase_cost" in out, false);
   assert.equal("bill_amount" in out, false);
   assert.equal("ready_cost" in out, false);
+  assert.equal("extra_charges" in out, false);
   assert.equal(out.b2c_meta.is_returnable_container, true);
   assert.equal("making_cost" in out.b2c_meta, false);
   assert.equal("unit_cost" in out.b2c_meta, false);

@@ -11,7 +11,7 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { cn } from "@/lib/utils/cn";
 import {
   Plus, Trash2, Edit3, TrendingUp, Sparkles,
-  ArrowRight, Search, Check, RefreshCw, DollarSign, Package, Eye
+  ArrowRight, Search, Check, RefreshCw, DollarSign, Package, Eye, X
 } from "lucide-react";
 import { useB2BProducts, useSaveProductMutation, useDeleteProductMutation } from "@/lib/hooks/useB2BData";
 import { useChannelInventory, useChannelInventoryActions } from "@/lib/hooks/useChannelInventory";
@@ -41,6 +41,27 @@ import {
   normalizeBakerProduct,
   INITIAL_BAKER_PRODUCTS,
 } from "@/lib/utils/bakerUtils";
+
+const B2B_UNIT_OPTIONS = [
+  { value: "Pcs", label: "Pcs (Pieces)" },
+  { value: "L", label: "L (Liters)" },
+  { value: "ml", label: "ml (Milliliters)" },
+  { value: "Kg", label: "Kg (Kilograms)" },
+  { value: "g", label: "g (Grams)" },
+  { value: "Box", label: "Box" },
+  { value: "Pack", label: "Pack" },
+  { value: "Cup", label: "Cup" },
+  { value: "Slice", label: "Slice" },
+  { value: "Tray", label: "Tray" },
+  { value: "Bottle", label: "Bottle" },
+  { value: "Can", label: "Can" },
+  { value: "Dozen", label: "Dozen" },
+] as const;
+
+const B2B_PRESET_UNIT_VALUES = new Set<string>(B2B_UNIT_OPTIONS.map((o) => o.value));
+const B2B_PRESET_UNIT_BY_LOWER = new Map<string, string>(
+  B2B_UNIT_OPTIONS.map((o) => [o.value.toLowerCase(), o.value])
+);
 
 export default function BakerProductsPage() {
   const { business, isModuleEnabled } = useTenant();
@@ -90,10 +111,31 @@ export default function BakerProductsPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<BakerProduct | null>(null);
 
+  // Lock background page scroll & close on Escape while product modal is open
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyOverflow = document.body.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsModalOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => {
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.overflow = prevBodyOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isModalOpen]);
+
   // Form State
   const [name, setName] = useState("");
   const [sellingPrice, setSellingPrice] = useState("");
   const [unit, setUnit] = useState("Pcs");
+  const [isCustomUnit, setIsCustomUnit] = useState(false);
   const [costDraft, setCostDraft] = useState<ProductCostAndStockDraft>(() =>
     buildInitialProductCostDraft({ rawMaterials: [] })
   );
@@ -165,6 +207,7 @@ export default function BakerProductsPage() {
     setName("");
     setSellingPrice("");
     setUnit("Pcs");
+    setIsCustomUnit(false);
     setCostDraft(
       buildInitialProductCostDraft({
         rawMaterials: invMaterials.filter((m) => m.kind !== "ready_item"),
@@ -178,7 +221,10 @@ export default function BakerProductsPage() {
     setEditingProduct(p);
     setName(p.name);
     setSellingPrice(String(p.selling_price));
-    setUnit(p.unit);
+    const rawUnit = (p.unit || "").trim();
+    const matchedPresetUnit = B2B_PRESET_UNIT_BY_LOWER.get(rawUnit.toLowerCase());
+    setUnit(matchedPresetUnit || rawUnit || "Pcs");
+    setIsCustomUnit(Boolean(rawUnit) && !matchedPresetUnit);
     setCostDraft(
       buildInitialProductCostDraft({
         manualCost: p.making_cost,
@@ -230,6 +276,7 @@ export default function BakerProductsPage() {
     const uProfit = sPrice - mCost;
     const marginPct = sPrice > 0 ? parseFloat(((uProfit / sPrice) * 100).toFixed(1)) : 0;
     const cleanName = capitalizeWords(name);
+    const cleanUnit = unit.trim() || "Pcs";
     const normalizedNameKey = cleanName.trim().replace(/\s+/g, " ").toLowerCase();
     const duplicateProduct = products.find(
       (p) =>
@@ -258,7 +305,7 @@ export default function BakerProductsPage() {
           making_cost: mCost,
           unit_profit: uProfit,
           profit_margin_pct: marginPct,
-          unit,
+          unit: cleanUnit,
         };
         const savedRes = await syncProductToCloud(editedProd);
         canonicalProductId = String(savedRes?.product?.id || editedProd.id);
@@ -274,7 +321,7 @@ export default function BakerProductsPage() {
           making_cost: mCost,
           unit_profit: uProfit,
           profit_margin_pct: marginPct,
-          unit,
+          unit: cleanUnit,
           is_active: true,
         };
         const savedRes = await syncProductToCloud(newProd);
@@ -287,12 +334,15 @@ export default function BakerProductsPage() {
         await invActions.saveProductSetup.mutateAsync({
           product_id: canonicalProductId,
           product_name: cleanName,
-          product_unit: unit,
+          product_unit: cleanUnit,
           tracking_mode: costDraft.trackingMode,
           ...(costDraft.trackingMode === "recipe"
             ? {
                 batch_yield: Math.max(1, Number(costDraft.batchYield) || 1),
                 ingredients: validIngredients,
+                extra_charges: costDraft.extraCharges
+                  .map((c) => ({ label: c.label.trim(), amount: Math.max(0, Number(c.amount) || 0) }))
+                  .filter((c) => c.label.length > 0 && c.amount > 0),
               }
             : {
                 ready_stock: Math.max(0, Number(costDraft.readyStock) || 0),
@@ -884,20 +934,29 @@ export default function BakerProductsPage() {
 
       {/* Add / Edit Product Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto border border-slate-200 shadow-2xl p-5 sm:p-6 space-y-5 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center font-bold">
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overscroll-contain"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsModalOpen(false);
+          }}
+        >
+          <form
+            onSubmit={handleSaveProduct}
+            className="bg-white rounded-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200/90 shadow-2xl animate-in fade-in zoom-in-95 duration-150"
+          >
+            {/* Sticky Header */}
+            <div className="shrink-0 flex items-center justify-between px-5 sm:px-6 py-4 border-b border-slate-100 bg-white">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-100 text-[#2563EB] flex items-center justify-center shrink-0">
                   <Package size={18} />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-base text-[#0F172A]">
+                  <h3 className="font-bold text-[15px] text-[#0F172A] leading-tight">
                     {editingProduct ? "Edit Product" : "New Catalog Product"}
                   </h3>
-                  <p className="text-xs text-[#64748B]">
+                  <p className="text-xs text-slate-500 mt-0.5">
                     {isInventoryOn
-                      ? "Set price, recipe or ready stock & live profit"
+                      ? "Set price, recipe or ready stock & live margin"
                       : "Set item name, selling price & production cost"}
                   </p>
                 </div>
@@ -905,62 +964,91 @@ export default function BakerProductsPage() {
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center font-bold cursor-pointer"
+                aria-label="Close modal"
+                className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
               >
-                ✕
+                <X size={16} />
               </button>
             </div>
 
-            <form onSubmit={handleSaveProduct} className="space-y-4">
+            {/* Scrollable Body (scrollbar only appears when content overflows) */}
+            <div className="flex-1 min-h-0 modal-scroll px-5 sm:px-6 py-4 space-y-4">
               <div>
-                <label className="text-xs font-bold text-[#0F172A] block mb-1">
+                <label className="text-xs font-semibold text-slate-700 block mb-1.5">
                   Product Name <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Standard Pack or Item Name"
+                  placeholder="e.g. Plain Tea, Standard Pack"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-semibold capitalize"
+                  className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-900 capitalize focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all"
                 />
               </div>
 
-              <div>
-                <label className="text-xs font-bold text-[#0F172A] block mb-1">
-                  Selling Price ({sym}) <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="1"
-                  required
-                  placeholder="40"
-                  value={sellingPrice}
-                  onChange={(e) => setSellingPrice(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-black text-[#0F172A]"
-                />
-                <span className="text-[10px] text-slate-400 block mt-0.5">Charged to client / store</span>
-              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
+                <div className="sm:col-span-5">
+                  <label className="text-xs font-semibold text-slate-700 block mb-1.5">
+                    Selling Price ({sym}) <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
+                      {sym}
+                    </span>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="1"
+                      required
+                      placeholder="40"
+                      value={sellingPrice}
+                      onChange={(e) => setSellingPrice(e.target.value)}
+                      className="w-full h-10 pl-7 pr-3 rounded-lg border border-slate-200 bg-white text-sm font-bold text-slate-900 tabular-nums focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all"
+                    />
+                  </div>
+                  <span className="text-[11px] text-slate-400 block mt-1">Charged to client / store</span>
+                </div>
 
-              <div>
-                <label className="text-xs font-bold text-[#0F172A] block mb-1">Unit of Measurement</label>
-                <div className="flex gap-2">
-                  {["Pcs", "Box", "Kg", "Slice"].map((u) => (
-                    <button
-                      key={u}
-                      type="button"
-                      onClick={() => setUnit(u)}
-                      className={cn(
-                        "flex-1 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer",
-                        unit === u
-                          ? "bg-[#0F172A] text-white border-[#0F172A]"
-                          : "bg-white text-slate-600 border-slate-200 hover:border-slate-400"
-                      )}
+                <div className="sm:col-span-7">
+                  <label className="text-xs font-semibold text-slate-700 block mb-1.5">
+                    Unit of Measurement
+                  </label>
+                  <div className="flex gap-2">
+                    <select
+                      aria-label="Unit of Measurement"
+                      value={isCustomUnit || (unit && !B2B_PRESET_UNIT_VALUES.has(unit)) ? "__custom__" : unit || "Pcs"}
+                      onChange={(e) => {
+                        if (e.target.value === "__custom__") {
+                          setIsCustomUnit(true);
+                          if (B2B_PRESET_UNIT_VALUES.has(unit)) {
+                            setUnit("");
+                          }
+                        } else {
+                          setIsCustomUnit(false);
+                          setUnit(e.target.value);
+                        }
+                      }}
+                      className="flex-1 h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-900 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all"
                     >
-                      {u}
-                    </button>
-                  ))}
+                      {B2B_UNIT_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                      <option value="__custom__">Other (Custom)…</option>
+                    </select>
+                    {(isCustomUnit || (unit && !B2B_PRESET_UNIT_VALUES.has(unit))) && (
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. Jar, Bag"
+                        value={unit}
+                        onChange={(e) => setUnit(e.target.value)}
+                        className="w-32 h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-900 capitalize focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all"
+                      />
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -975,24 +1063,25 @@ export default function BakerProductsPage() {
                 draft={costDraft}
                 onChange={setCostDraft}
               />
+            </div>
 
-              <div className="flex items-center gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="flex-1 py-2.5 rounded-xl text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition-all cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 rounded-xl text-xs font-extrabold text-white bg-[#2563EB] hover:bg-blue-700 transition-all shadow-xs cursor-pointer"
-                >
-                  {editingProduct ? "Save Changes" : "Create Product"}
-                </button>
-              </div>
-            </form>
-          </div>
+            {/* Sticky Footer */}
+            <div className="shrink-0 flex items-center justify-end gap-2.5 px-5 sm:px-6 py-3.5 border-t border-slate-100 bg-slate-50/70">
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="px-4 h-10 rounded-lg text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-5 h-10 rounded-lg text-xs font-bold text-white bg-[#2563EB] hover:bg-[#1D4ED8] transition-colors shadow-xs cursor-pointer"
+              >
+                {editingProduct ? "Save Changes" : "Create Product"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

@@ -156,6 +156,8 @@ export default function SetPasswordPage() {
                   required
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
+                  onCopy={(e) => e.preventDefault()}
+                  onCut={(e) => e.preventDefault()}
                   placeholder="Min 8 chars, upper, lower, digit, symbol"
                   className="w-full h-11 px-3.5 pr-10 rounded-xl bg-white border border-[#E2E8F0] text-[#0F172A] placeholder:text-slate-400 text-sm outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-blue-500/10"
                 />
@@ -176,6 +178,10 @@ export default function SetPasswordPage() {
                 required
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
+                onCopy={(e) => e.preventDefault()}
+                onCut={(e) => e.preventDefault()}
+                onPaste={(e) => e.preventDefault()}
+                onDrop={(e) => e.preventDefault()}
                 placeholder="Re-enter password"
                 className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#E2E8F0] text-[#0F172A] placeholder:text-slate-400 text-sm outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-blue-500/10"
               />

@@ -7,7 +7,9 @@ import {
   computeWasteDeductions,
   convertInventoryQty,
   formatProductStockBadge,
+  normalizeChannelRecipe,
   resolveProductInventoryMetrics,
+  serializeRecipeIngredients,
 } from "../../lib/services/channelInventoryEngine.ts";
 import { computeB2CPeriodAnalytics } from "../../lib/services/b2cAnalytics.ts";
 
@@ -549,5 +551,69 @@ test("Channel Inventory Engine & B2C Profit Toggle Isolation", async (t) => {
     const cupAfter = updatedMaterials.find((m) => m.id === "mat-pos-cup");
     assert.equal(milkAfter?.current_stock, 0); // clamped at 0, non-blocking
     assert.equal(cupAfter?.current_stock, 14);
+  });
+
+  await t.test("recipe extra_charges round-trip, divide by batch_yield, and never affect stock deduction", () => {
+    const packed = serializeRecipeIngredients(
+      [{ material_id: "mat-flour", qty: 500, unit: "g" }],
+      [
+        { label: "Gas", amount: 20 },
+        { label: "Labour", amount: 30 },
+        { label: "   ", amount: 15 },
+      ]
+    );
+    assert.equal(packed.length, 3);
+
+    const normalized = normalizeChannelRecipe(
+      {
+        id: "rec-extra",
+        product_id: "bp-cake",
+        tracking_mode: "recipe",
+        batch_yield: 10,
+        ingredients: packed,
+      },
+      "b2b"
+    );
+    assert.equal(normalized.ingredients.length, 1);
+    assert.deepEqual(normalized.extra_charges, [
+      { label: "Gas", amount: 20 },
+      { label: "Labour", amount: 30 },
+    ]);
+
+    const materials = [
+      {
+        id: "mat-flour",
+        channel: "b2b",
+        name: "Flour",
+        kind: "ingredient",
+        unit: "kg",
+        cost_per_unit: 60,
+        current_stock: 5,
+        low_stock_level: 1,
+        is_active: true,
+      },
+    ];
+    // 500g flour (₹30) + Gas (₹20) + Labour (₹30) = ₹80 / 10 batch_yield = ₹8/unit
+    const unitCost = computeRecipeUnitCost(normalized, new Map(materials.map((m) => [m.id, m])));
+    assert.equal(unitCost, 8);
+
+    const metrics = resolveProductInventoryMetrics({
+      inventoryEnabled: true,
+      product: { id: "bp-cake", name: "Cake", making_cost: 0, unit: "Pcs" },
+      materials,
+      recipes: [normalized],
+    });
+    assert.equal(metrics.effectiveCost, 8);
+    assert.equal(metrics.stockStatus, "ok");
+    assert.deepEqual(metrics.outMaterials, []);
+
+    const { updatedMaterials } = computeSaleStockDeductions({
+      materials,
+      recipes: [normalized],
+      products: [{ id: "bp-cake", name: "Cake", unit: "Pcs" }],
+      items: [{ product_id: "bp-cake", qty: 4 }],
+    });
+    // 4 / 10 of 0.5kg = 0.2kg deducted -> 4.8kg remaining
+    assert.equal(updatedMaterials[0].current_stock, 4.8);
   });
 });

@@ -501,7 +501,6 @@ export function MobileAppInstallPrompt() {
   const prefersReducedMotion = useReducedMotion();
   const [isOpen, setIsOpen] = useState(false);
   const [hostLabel, setHostLabel] = useState("countercub.com");
-  const prevUrlRef = useRef<string | null>(null);
   const [isManualPreview, setIsManualPreview] = useState(false);
   const [activeTab, setActiveTab] = useState<BrowserGuideTab>("chrome");
   const [isIOSSafari, setIsIOSSafari] = useState(true);
@@ -583,25 +582,6 @@ export function MobileAppInstallPrompt() {
       if (timer) window.clearTimeout(timer);
     };
   }, [toast, user, userLoading, pathname]);
-
-  // Temporarily set address bar to "/" while modal is open so iOS Safari "Add to Home Screen"
-  // and Chrome "Create shortcut" save the tenant root URL (https://<tenant>.countercub.com/)
-  useEffect(() => {
-    if (!isOpen || typeof window === "undefined") return;
-    const currentUrl =
-      window.location.pathname + window.location.search + window.location.hash;
-    if (currentUrl !== "/") {
-      prevUrlRef.current = currentUrl;
-      window.history.replaceState(window.history.state, "", "/");
-    }
-    return () => {
-      if (prevUrlRef.current) {
-        const restoreUrl = prevUrlRef.current;
-        prevUrlRef.current = null;
-        window.history.replaceState(window.history.state, "", restoreUrl);
-      }
-    };
-  }, [isOpen]);
 
   // Lock background page scroll without setting overflow:hidden on html/body
   // (which jumps the sticky desktop sidebar to the top of the document)

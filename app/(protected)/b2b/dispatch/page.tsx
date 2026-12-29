@@ -714,7 +714,7 @@ export default function BakerDispatchPage() {
       const rawProfit = hasLiveInvCost
         ? validPrice - validCost
         : Number(p.unit_profit !== undefined && p.unit_profit !== null ? p.unit_profit : (validPrice - validCost));
-      const validProfit = Number.isFinite(rawProfit) ? rawProfit : validPrice - validCost;
+      const validProfit = Math.round((Number.isFinite(rawProfit) ? rawProfit : validPrice - validCost) * 100) / 100;
 
       const normalizedProd: BakerProduct = {
         ...p,
@@ -2004,7 +2004,7 @@ export default function BakerDispatchPage() {
                       const rawProfit = hasLiveInvCost
                         ? safePrice - safeCost
                         : Number(p.unit_profit !== undefined && p.unit_profit !== null ? p.unit_profit : (safePrice - safeCost));
-                      const safeProfit = Number.isFinite(rawProfit) ? rawProfit : safePrice - safeCost;
+                      const safeProfit = Math.round((Number.isFinite(rawProfit) ? rawProfit : safePrice - safeCost) * 100) / 100;
                       const delItemTotal = Number.isFinite(delQty * safePrice) ? delQty * safePrice : 0;
                       const retItemTotal = Number.isFinite(retQty * safePrice) ? retQty * safePrice : 0;
 
@@ -2249,7 +2249,7 @@ export default function BakerDispatchPage() {
                   const rawProfit = hasLiveInvCost
                     ? safePrice - safeCost
                     : Number(p.unit_profit !== undefined && p.unit_profit !== null ? p.unit_profit : (safePrice - safeCost));
-                  const safeProfit = Number.isFinite(rawProfit) ? rawProfit : safePrice - safeCost;
+                  const safeProfit = Math.round((Number.isFinite(rawProfit) ? rawProfit : safePrice - safeCost) * 100) / 100;
                   const delItemTotal = Number.isFinite(delQty * safePrice) ? delQty * safePrice : 0;
                   const retItemTotal = Number.isFinite(retQty * safePrice) ? retQty * safePrice : 0;
 

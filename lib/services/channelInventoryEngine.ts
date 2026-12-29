@@ -25,6 +25,13 @@ export interface RecipeIngredientLine {
   unit: string;
 }
 
+export interface RecipeExtraCharge {
+  label: string;
+  amount: number;
+}
+
+export const RECIPE_CHARGE_PREFIX = "__charge__:";
+
 export interface ChannelProductRecipe {
   id: string;
   business_id?: string;
@@ -33,6 +40,7 @@ export interface ChannelProductRecipe {
   tracking_mode: ProductTrackingMode;
   batch_yield: number;
   ingredients: RecipeIngredientLine[];
+  extra_charges?: RecipeExtraCharge[];
   updated_at?: string;
 }
 
@@ -173,6 +181,33 @@ export function normalizeChannelMaterial(
   };
 }
 
+export function serializeRecipeIngredients(
+  ingredients: RecipeIngredientLine[],
+  extraCharges?: RecipeExtraCharge[]
+): Array<Record<string, unknown>> {
+  const realRows: Array<Record<string, unknown>> = (ingredients || [])
+    .filter((ing) => ing && ing.material_id && !ing.material_id.startsWith(RECIPE_CHARGE_PREFIX))
+    .map((ing) => ({
+      material_id: String(ing.material_id),
+      qty: Math.max(0, Number(ing.qty) || 0),
+      unit: String(ing.unit || "pcs").trim() || "pcs",
+    }));
+
+  const chargeRows: Array<Record<string, unknown>> = (extraCharges || [])
+    .filter((c) => c && String(c.label || "").trim() && Number(c.amount) > 0)
+    .map((c, idx) => {
+      const cleanLabel = String(c.label).trim();
+      const slug = cleanLabel.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `item-${idx}`;
+      return {
+        material_id: `${RECIPE_CHARGE_PREFIX}${slug}-${idx}`,
+        qty: Math.max(0, Number(c.amount) || 0),
+        unit: cleanLabel,
+      };
+    });
+
+  return [...realRows, ...chargeRows];
+}
+
 export function normalizeChannelRecipe(
   raw: Record<string, unknown> | null | undefined,
   channel: InventoryChannel
@@ -183,16 +218,38 @@ export function normalizeChannelRecipe(
       : "none";
   const yieldVal = Number(raw?.batch_yield);
   const rawIngredients = Array.isArray(raw?.ingredients) ? raw.ingredients : [];
-  const ingredients = rawIngredients
-    .filter(
-      (ing): ing is Record<string, unknown> =>
-        Boolean(ing && typeof ing === "object" && "material_id" in ing && ing.material_id)
-    )
-    .map((ing) => ({
-      material_id: String(ing.material_id),
+
+  const ingredients: RecipeIngredientLine[] = [];
+  const embeddedCharges: RecipeExtraCharge[] = [];
+
+  for (const ing of rawIngredients) {
+    if (!ing || typeof ing !== "object" || !("material_id" in ing) || !ing.material_id) continue;
+    const matId = String(ing.material_id);
+    if (matId.startsWith(RECIPE_CHARGE_PREFIX)) {
+      const label = String(ing.unit || "").trim();
+      const amount = Math.max(0, Number(ing.qty) || 0);
+      if (label && amount > 0) {
+        embeddedCharges.push({ label, amount });
+      }
+      continue;
+    }
+    ingredients.push({
+      material_id: matId,
       qty: Math.max(0, Number(ing.qty) || 0),
       unit: String(ing.unit || "pcs").trim() || "pcs",
-    }));
+    });
+  }
+
+  const rawExtraCharges = Array.isArray(raw?.extra_charges) ? raw.extra_charges : [];
+  const explicitCharges: RecipeExtraCharge[] = rawExtraCharges
+    .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === "object"))
+    .map((c) => ({
+      label: String(c.label || "").trim(),
+      amount: Math.max(0, Number(c.amount) || 0),
+    }))
+    .filter((c) => c.label.length > 0 && c.amount > 0);
+
+  const extra_charges = explicitCharges.length > 0 ? explicitCharges : embeddedCharges;
 
   return {
     id: String(raw?.id || `rec-${String(raw?.product_id || Date.now())}`),
@@ -202,15 +259,16 @@ export function normalizeChannelRecipe(
     tracking_mode: mode,
     batch_yield: Number.isFinite(yieldVal) && yieldVal > 0 ? yieldVal : 1,
     ingredients,
+    ...(extra_charges.length > 0 ? { extra_charges } : {}),
     updated_at: typeof raw?.updated_at === "string" ? raw.updated_at : undefined,
   };
 }
 
 /**
- * Computes the cost per 1 sold unit from a recipe and its material prices.
+ * Computes the cost per 1 sold unit from a recipe, its material prices, and approx extra charges.
  */
 export function computeRecipeUnitCost(
-  recipe: Pick<ChannelProductRecipe, "batch_yield" | "ingredients">,
+  recipe: Pick<ChannelProductRecipe, "batch_yield" | "ingredients" | "extra_charges">,
   materialsById: Map<string, ChannelMaterial>
 ): number {
   const batchYield = Number(recipe.batch_yield) > 0 ? Number(recipe.batch_yield) : 1;
@@ -221,6 +279,10 @@ export function computeRecipeUnitCost(
     if (!mat) continue;
     const qtyInBaseUnit = convertInventoryQty(ing.qty, ing.unit, mat.unit);
     batchCost += qtyInBaseUnit * Math.max(0, Number(mat.cost_per_unit) || 0);
+  }
+
+  for (const charge of recipe.extra_charges || []) {
+    batchCost += Math.max(0, Number(charge.amount) || 0);
   }
 
   return roundCurrency(batchCost / batchYield);

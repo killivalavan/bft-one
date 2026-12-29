@@ -644,11 +644,26 @@ export function RawMaterialsPanel({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!matName.trim()) return;
+    const cleanName = matName.trim().replace(/\s+/g, " ");
+    if (!cleanName) return;
+    const duplicate = rawMaterials.find(
+      (m) =>
+        m.id !== editingMat?.id &&
+        m.name.trim().replace(/\s+/g, " ").toLowerCase() === cleanName.toLowerCase()
+    );
+    if (duplicate) {
+      toast({
+        title: "Material already exists",
+        description: `"${duplicate.name}" is already in Raw Materials.`,
+        variant: "error",
+      });
+      return;
+    }
+    const formattedName = cleanName.replace(/\b\w/g, (c) => c.toUpperCase());
     try {
       const res = await actions.saveMaterial.mutateAsync({
         id: editingMat?.id,
-        name: matName.trim(),
+        name: formattedName,
         kind: matKind,
         unit: matUnit,
         current_stock: Math.max(0, Number(matStock) || 0),
@@ -1429,6 +1444,36 @@ export function ProductInventoryPreviewModal({
                         >
                           + Restock
                         </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+              {(recipe.extra_charges || []).map((charge, idx) => {
+                const perUnitCharge = roundCurrency(
+                  Math.max(0, Number(charge.amount) || 0) / batchYield
+                );
+                return (
+                  <div
+                    key={`charge-${charge.label}-${idx}`}
+                    className="p-2.5 bg-amber-50/40 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold text-[#0F172A] truncate">
+                        {charge.label}
+                      </p>
+                      <p className="text-[10.5px] text-slate-500">
+                        Additional charge (approx.)
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="font-black text-[#0F172A] tabular-nums block">
+                        {currencySymbol}{perUnitCharge}/{product.unit}
+                      </span>
+                      {batchYield > 1 && (
+                        <span className="text-[10px] text-slate-400">
+                          {currencySymbol}{charge.amount}/batch
+                        </span>
                       )}
                     </div>
                   </div>

@@ -68,14 +68,17 @@ export async function readPrivateStoreKey<T = any>(
   key: string,
   legacyValue?: T
 ): Promise<T | undefined> {
-  if (legacyValue !== undefined && legacyValue !== null) {
-    return legacyValue;
-  }
   const { data } = await supa
     .from("business_private_store")
     .select("data")
     .eq("business_id", businessId)
     .eq("key", key)
     .maybeSingle();
-  return (data?.data as T) ?? undefined;
+  if (data?.data !== undefined && data?.data !== null) {
+    return data.data as T;
+  }
+  if (legacyValue !== undefined && legacyValue !== null) {
+    return legacyValue;
+  }
+  return undefined;
 }

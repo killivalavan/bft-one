@@ -178,7 +178,7 @@ export function normalizeB2BProduct(p: any) {
   );
   const mCost = Number.isFinite(rawCost) ? Math.max(0, rawCost) : 0;
   const rawProfit = Number(p.unit_profit !== undefined && p.unit_profit !== null ? p.unit_profit : (sPrice - mCost));
-  const uProfit = Number.isFinite(rawProfit) ? rawProfit : sPrice - mCost;
+  const uProfit = Math.round((Number.isFinite(rawProfit) ? rawProfit : sPrice - mCost) * 100) / 100;
   const rawMargin = Number(
     p.profit_margin_pct !== undefined && p.profit_margin_pct !== null
       ? p.profit_margin_pct
@@ -362,7 +362,7 @@ export function normalizeBakerProduct(p: any): BakerProduct {
   const validCost = Number.isFinite(rawCost) ? Math.max(0, rawCost) : 0;
 
   const rawProfit = Number(p.unit_profit !== undefined && p.unit_profit !== null ? p.unit_profit : (validPrice - validCost));
-  const validProfit = Number.isFinite(rawProfit) ? rawProfit : validPrice - validCost;
+  const validProfit = Math.round((Number.isFinite(rawProfit) ? rawProfit : validPrice - validCost) * 100) / 100;
 
   const rawMargin = Number(
     p.profit_margin_pct !== undefined && p.profit_margin_pct !== null

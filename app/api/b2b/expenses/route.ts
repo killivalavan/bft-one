@@ -216,27 +216,58 @@ export async function DELETE(req: Request) {
       .eq("id", businessId)
       .maybeSingle();
 
+    // Remove from business_private_store (_b2b_data & _b2c_data) so fallback deletes persist
+    for (const storeKey of ["_b2b_data", "_b2c_data"] as const) {
+      const privateData = await readPrivateStoreKey<any>(
+        supa,
+        businessId,
+        storeKey,
+        biz?.enabled_modules?.[storeKey]
+      );
+      const existingList: any[] = Array.isArray(privateData?.expenses) ? privateData.expenses : [];
+      const filteredList = existingList.filter((e: any) => String(e?.id) !== String(id));
+      if (existingList.length !== filteredList.length) {
+        await supa.from("business_private_store").upsert(
+          {
+            business_id: businessId,
+            key: storeKey,
+            data: {
+              ...privateData,
+              expenses: filteredList,
+              lastUpdated: new Date().toISOString(),
+            },
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "business_id,key" }
+        );
+      }
+    }
+
     if (biz?.enabled_modules) {
       const mods = biz.enabled_modules || {};
       const b2bData = mods._b2b_data || {};
       const b2cData = mods._b2c_data || {};
       const nextB2BExpenses = Array.isArray(b2bData.expenses)
-        ? b2bData.expenses.filter((e: any) => e.id !== id)
+        ? b2bData.expenses.filter((e: any) => String(e?.id) !== String(id))
         : [];
       const nextB2CExpenses = Array.isArray(b2cData.expenses)
-        ? b2cData.expenses.filter((e: any) => e.id !== id)
+        ? b2cData.expenses.filter((e: any) => String(e?.id) !== String(id))
         : [];
 
-      await supa
-        .from("businesses")
-        .update({
-          enabled_modules: {
-            ...mods,
-            _b2b_data: { ...b2bData, expenses: nextB2BExpenses },
-            _b2c_data: { ...b2cData, expenses: nextB2CExpenses },
-          },
-        })
-        .eq("id", businessId);
+      const b2bChanged = Array.isArray(b2bData.expenses) && nextB2BExpenses.length !== b2bData.expenses.length;
+      const b2cChanged = Array.isArray(b2cData.expenses) && nextB2CExpenses.length !== b2cData.expenses.length;
+      if (b2bChanged || b2cChanged) {
+        await supa
+          .from("businesses")
+          .update({
+            enabled_modules: {
+              ...mods,
+              ...(b2bChanged ? { _b2b_data: { ...b2bData, expenses: nextB2BExpenses } } : {}),
+              ...(b2cChanged ? { _b2c_data: { ...b2cData, expenses: nextB2CExpenses } } : {}),
+            },
+          })
+          .eq("id", businessId);
+      }
     }
 
     return NextResponse.json({ ok: true, id });

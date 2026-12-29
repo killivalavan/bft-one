@@ -12,6 +12,7 @@ const COST_AND_PROFIT_KEYS = [
   "purchase_cost",
   "bill_amount",
   "ready_cost",
+  "extra_charges",
 ] as const;
 
 export function redactCost<T extends Record<string, any>>(obj: T): T {

@@ -8,6 +8,7 @@ import type {
   ChannelWasteLog,
   InventoryChannel,
   ProductTrackingMode,
+  RecipeExtraCharge,
   RecipeIngredientLine,
 } from "@/lib/services/channelInventoryEngine";
 
@@ -119,6 +120,7 @@ export function useChannelInventoryActions(
       tracking_mode: ProductTrackingMode;
       batch_yield?: number;
       ingredients?: RecipeIngredientLine[];
+      extra_charges?: RecipeExtraCharge[];
       ready_stock?: number;
       ready_cost?: number;
       ready_low_level?: number;

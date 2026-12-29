@@ -4323,6 +4323,8 @@ export default function SuperAdminPage() {
                   required
                   value={saNewPassword}
                   onChange={(e) => setSaNewPassword(e.target.value)}
+                  onCopy={(e) => e.preventDefault()}
+                  onCut={(e) => e.preventDefault()}
                   placeholder="Enter new Super Admin password"
                 />
               </div>
@@ -4333,6 +4335,10 @@ export default function SuperAdminPage() {
                   required
                   value={saConfirmPassword}
                   onChange={(e) => setSaConfirmPassword(e.target.value)}
+                  onCopy={(e) => e.preventDefault()}
+                  onCut={(e) => e.preventDefault()}
+                  onPaste={(e) => e.preventDefault()}
+                  onDrop={(e) => e.preventDefault()}
                   placeholder="Re-enter new password"
                 />
               </div>

@@ -8,6 +8,7 @@ import {
   computeWasteDeductions,
   normalizeChannelMaterial,
   normalizeChannelRecipe,
+  serializeRecipeIngredients,
   type ChannelMaterial,
   type ChannelProductRecipe,
   type ChannelWasteLog,
@@ -222,6 +223,23 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Material name is required" }, { status: 400 });
       }
 
+      if (material.kind !== "ready_item") {
+        const normalizedCandidate = material.name.trim().replace(/\s+/g, " ").toLowerCase();
+        const duplicate = snapshot.materials.find(
+          (m) =>
+            m.is_active !== false &&
+            m.kind !== "ready_item" &&
+            m.id !== material.id &&
+            m.name.trim().replace(/\s+/g, " ").toLowerCase() === normalizedCandidate
+        );
+        if (duplicate) {
+          return NextResponse.json(
+            { error: `"${duplicate.name}" already exists in Raw Materials.` },
+            { status: 409 }
+          );
+        }
+      }
+
       let loggedExpense: any = null;
       const shouldLogOpeningExpense =
         channel === "b2b" &&
@@ -371,9 +389,25 @@ export async function POST(req: Request) {
             body.batch_yield !== undefined ? body.batch_yield : existingRecipe?.batch_yield,
           ingredients:
             body.ingredients !== undefined ? body.ingredients : existingRecipe?.ingredients,
+          extra_charges:
+            body.extra_charges !== undefined ? body.extra_charges : existingRecipe?.extra_charges,
         },
         channel
       );
+
+      if (recipe.tracking_mode === "recipe") {
+        const seenMatIds = new Set<string>();
+        for (const ing of recipe.ingredients) {
+          if (!ing.material_id) continue;
+          if (seenMatIds.has(ing.material_id)) {
+            return NextResponse.json(
+              { error: "Each ingredient can only be added once per recipe." },
+              { status: 400 }
+            );
+          }
+          seenMatIds.add(ing.material_id);
+        }
+      }
 
       let savedReadyMaterial: ChannelMaterial | null = null;
 
@@ -417,7 +451,7 @@ export async function POST(req: Request) {
             product_id: recipe.product_id,
             tracking_mode: recipe.tracking_mode,
             batch_yield: recipe.batch_yield,
-            ingredients: recipe.ingredients,
+            ingredients: serializeRecipeIngredients(recipe.ingredients, recipe.extra_charges),
             updated_at: new Date().toISOString(),
           },
           { onConflict: "business_id,channel,product_id" }

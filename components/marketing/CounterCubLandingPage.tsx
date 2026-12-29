@@ -23,6 +23,7 @@ import {
   Coffee,
   Gauge,
   Globe,
+  Loader2,
   MapPin,
   Mail,
   Menu,
@@ -653,6 +654,7 @@ export function CounterCubLandingPage({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [storeSlug, setStoreSlug] = useState("");
   const [slugError, setSlugError] = useState("");
+  const [checkingSlug, setCheckingSlug] = useState(false);
   const [activeFeatureTab, setActiveFeatureTab] = useState<FeatureTabId>("pos");
   const [featuresInView, setFeaturesInView] = useState(false);
   const featuresSectionRef = useRef<HTMLElement | null>(null);
@@ -757,15 +759,40 @@ export function CounterCubLandingPage({
     return () => window.clearInterval(interval);
   }, []);
 
-  const openStoreWorkspace = (event: FormEvent<HTMLFormElement>) => {
+  const openStoreWorkspace = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (checkingSlug) return;
+
     const check = validateTenantSlug(storeSlug);
     if (!check.valid || !check.normalizedSlug) {
       setSlugError(check.error || "Enter a valid store URL using letters, numbers or hyphens.");
       return;
     }
+
     setSlugError("");
-    window.location.assign(getTenantUrl(check.normalizedSlug, "/login"));
+    setCheckingSlug(true);
+    try {
+      const res = await fetch("/api/public/workspace-lookup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slug: check.normalizedSlug }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok || !data?.slug) {
+        setSlugError(
+          data?.error ||
+            `We couldn't find a store workspace for '${check.normalizedSlug}.countercub.com'. Please check your store name and try again.`
+        );
+        return;
+      }
+      window.location.assign(getTenantUrl(data.slug, "/login"));
+    } catch {
+      setSlugError("Unable to verify store workspace right now. Please try again.");
+    } finally {
+      setCheckingSlug(false);
+    }
   };
 
   useEffect(() => {
@@ -1675,6 +1702,7 @@ export function CounterCubLandingPage({
                     id="cc-store-slug"
                     autoComplete="off"
                     value={storeSlug}
+                    disabled={checkingSlug}
                     onChange={(event) => {
                       setStoreSlug(event.target.value);
                       setSlugError("");
@@ -1683,8 +1711,21 @@ export function CounterCubLandingPage({
                   />
                   <span className="cc-url-suffix">.countercub.com</span>
                 </div>
-                <button type="submit" className="cc-secondary-btn cc-inline-login-btn">
-                  Log in <ArrowRight size={14} />
+                <button
+                  type="submit"
+                  disabled={checkingSlug}
+                  className="cc-secondary-btn cc-inline-login-btn"
+                >
+                  {checkingSlug ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                      Checking…
+                    </>
+                  ) : (
+                    <>
+                      Log in <ArrowRight size={14} />
+                    </>
+                  )}
                 </button>
               </div>
               {slugError && (
