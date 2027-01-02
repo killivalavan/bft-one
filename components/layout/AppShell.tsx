@@ -26,6 +26,7 @@ import { ClientWelcomeModal } from "@/components/onboarding/ClientWelcomeModal";
 import { SidebarSpotlightTour } from "@/components/onboarding/SidebarSpotlightTour";
 import { PageFirstVisitBanner } from "@/components/onboarding/PageFirstVisitBanner";
 import { MobileAppInstallPrompt } from "@/components/offline/MobileAppInstallPrompt";
+import { WorkspaceActivityTracker } from "@/components/activity/WorkspaceActivityTracker";
 
 // Module scope: survives client-side navigation, resets only on a full page load,
 // so the splash appears once per app open.
@@ -653,6 +654,7 @@ function AppShellContent({
       <ClientWelcomeModal />
       <SidebarSpotlightTour />
       <MobileAppInstallPrompt />
+      <WorkspaceActivityTracker />
       </OnboardingTourProvider>
     );
   }

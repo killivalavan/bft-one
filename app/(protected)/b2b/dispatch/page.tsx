@@ -1476,51 +1476,50 @@ export default function BakerDispatchPage() {
           activeTab === "entry" && "lg:static"
         )}
       >
-        <div className="w-full px-3.5 sm:px-4 py-2 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 bg-white rounded-2xl border border-[#E2E8F0] shadow-xs">
+        <div className="w-full px-3.5 sm:px-4 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 bg-white rounded-2xl border border-slate-200/90 shadow-2xs">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 bg-slate-100 border border-slate-200/80 text-slate-700">
+            <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 bg-[#EFF6FF] border border-blue-200/80 text-[#2563EB]">
               <Package size={16} aria-hidden="true" />
             </div>
             <div className="flex items-center gap-2 flex-wrap min-w-0">
               <h1 className="text-sm sm:text-base font-extrabold text-[#0F172A] tracking-tight leading-tight">
                 Quick Dispatch
               </h1>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 whitespace-nowrap bg-slate-50 text-slate-600 border-slate-200 tabular-nums">
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold border shrink-0 whitespace-nowrap bg-[#EFF6FF] text-[#1D4ED8] border-blue-200/80 tabular-nums">
                 {displayChipCount} {displayChipLabel}
               </span>
             </div>
           </div>
 
-          {/* Segmented Tab Switcher: Elevated White Pill on Neutral Track */}
-          <div className="grid grid-cols-2 sm:flex sm:items-center gap-1 p-1 bg-slate-100/90 rounded-xl border border-slate-200/80 w-full md:w-auto shrink-0">
+          {/* Segmented Tab Switcher: CounterCub Blue Active Pill */}
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-1 p-1 bg-slate-100/90 rounded-xl border border-slate-200/80 w-full sm:w-auto shrink-0">
             <button
               type="button"
               onClick={() => {
                 setActiveTab("entry");
               }}
               className={cn(
-                "px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold border transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap min-w-0 leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40",
+                "px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap min-w-0 leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40",
                 activeTab === "entry"
-                  ? "bg-white text-[#0F172A] shadow-xs font-extrabold border-slate-200/60"
-                  : "border-transparent text-slate-600 hover:text-slate-900"
+                  ? "bg-[#2563EB] text-white shadow-2xs"
+                  : "text-slate-600 hover:text-[#2563EB]"
               )}
             >
-              <Send size={12} className={cn("shrink-0", activeTab === "entry" ? "text-[#2563EB]" : "text-slate-400")} aria-hidden="true" />
-              <span className="sm:hidden">New Dispatch</span>
-              <span className="hidden sm:inline">New Dispatch</span>
+              <Send size={12.5} className="shrink-0" aria-hidden="true" />
+              <span>New Dispatch</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab("history")}
               className={cn(
-                "px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold border transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap min-w-0 leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40",
+                "px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap min-w-0 leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40",
                 activeTab === "history"
-                  ? "bg-white text-[#0F172A] shadow-xs font-extrabold border-slate-200/60"
-                  : "border-transparent text-slate-600 hover:text-slate-900"
+                  ? "bg-[#2563EB] text-white shadow-2xs"
+                  : "text-slate-600 hover:text-[#2563EB]"
               )}
             >
-              <History size={12} className={cn("shrink-0", activeTab === "history" ? "text-[#2563EB]" : "text-slate-400")} aria-hidden="true" />
+              <History size={12.5} className="shrink-0" aria-hidden="true" />
               <span className="sm:hidden">Bills ({displayChipCount})</span>
               <span className="hidden sm:inline">Recent Bills ({displayChipCount})</span>
             </button>
@@ -1545,19 +1544,19 @@ export default function BakerDispatchPage() {
         {activeTab === "entry" ? (
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_400px] lg:items-stretch lg:flex-1 lg:min-h-0 gap-4 sm:gap-5">
             {/* LEFT SURFACE: Viewport-Fitted Store Bar + Independently Scrollable Product List */}
-            <div className="min-w-0 bg-white rounded-3xl border border-[#E2E8F0] shadow-xs flex flex-col lg:h-full lg:min-h-0">
+            <div className="min-w-0 bg-white rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col lg:h-full lg:min-h-0">
               {/* ==================================================== */}
               {/* BAND 1: CLEAN STORE SELECTOR & UTILITY BAR           */}
               {/* ==================================================== */}
               <div
                 id="dispatch-step-1"
                 className={cn(
-                  "rounded-t-3xl shrink-0 px-3.5 sm:px-4 py-3 border-b border-slate-100 scroll-mt-28 relative space-y-2.5",
+                  "rounded-t-2xl shrink-0 px-3.5 sm:px-4 py-3 border-b border-slate-100 scroll-mt-28 relative space-y-2.5",
                   isStorePickerOpen && "z-30"
                 )}
               >
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative flex-1 min-w-[210px]" ref={storePickerRef}>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <div className="relative flex-1 min-w-0" ref={storePickerRef}>
                       <button
                         type="button"
                         id="store-picker-trigger"
@@ -1568,16 +1567,16 @@ export default function BakerDispatchPage() {
                           if (!isStorePickerOpen) setStoreSearch("");
                         }}
                         className={cn(
-                          "relative w-full pl-8 h-9.5 rounded-xl border text-xs font-bold bg-white cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 flex items-center justify-between gap-2 text-left transition-colors",
+                          "relative w-full pl-9 h-10 rounded-xl border text-xs sm:text-[13px] font-bold bg-white cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-[#2563EB] flex items-center justify-between gap-2 text-left transition-colors",
                           selectedStore
-                            ? "pr-12 border-slate-300 text-[#0F172A] hover:border-slate-400"
-                            : "pr-8 border-slate-200 text-slate-500 font-semibold hover:border-slate-300"
+                            ? "pr-13 border-blue-200/90 bg-[#EFF6FF]/25 text-[#0F172A] hover:border-blue-300"
+                            : "pr-8 border-slate-200 text-slate-500 font-semibold hover:border-blue-300"
                         )}
                       >
                         {isWalkinSelected ? (
-                          <UserRound size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-indigo-600 pointer-events-none shrink-0" />
+                          <UserRound size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#2563EB] pointer-events-none shrink-0" />
                         ) : (
-                          <Store size={14} className={cn("absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none shrink-0", selectedStore ? "text-slate-700" : "text-slate-400")} />
+                          <Store size={15} className={cn("absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none shrink-0", selectedStore ? "text-[#2563EB]" : "text-slate-400")} />
                         )}
                         <span className="truncate flex items-center gap-2 min-w-0">
                           <span className="truncate">
@@ -1589,12 +1588,12 @@ export default function BakerDispatchPage() {
                           </span>
                           {selectedStore && !isWalkinSelected && (
                             selectedStorePendingDue > 0 ? (
-                              <span className="hidden sm:inline-flex px-1.5 py-0.2 rounded-md text-[10px] font-bold bg-rose-50 text-rose-700 whitespace-nowrap shrink-0 tabular-nums">
+                              <span className="inline-flex px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200/70 whitespace-nowrap shrink-0 tabular-nums">
                                 ₹{selectedStorePendingDue.toLocaleString("en-IN")} due
                               </span>
                             ) : (
-                              <span className="hidden sm:inline-flex px-1.5 py-0.2 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-700 whitespace-nowrap shrink-0">
-                                ✓ Clear
+                              <span className="inline-flex px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/70 whitespace-nowrap shrink-0">
+                                Clear
                               </span>
                             )
                           )}
@@ -1744,8 +1743,8 @@ export default function BakerDispatchPage() {
                       )}
                   </div>
 
-                  {/* Restrained Neutral Utility Actions */}
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  {/* Responsive Store Utility Actions */}
+                  <div className="grid grid-cols-2 sm:flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => {
@@ -1754,25 +1753,24 @@ export default function BakerDispatchPage() {
                       }}
                       aria-pressed={isWalkinSelected}
                       className={cn(
-                        "h-9.5 px-3 rounded-xl text-xs font-bold border transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap",
+                        "h-10 px-3 rounded-xl text-xs font-bold border transition-colors flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap",
                         isWalkinSelected
-                          ? "bg-indigo-50 text-indigo-700 border-indigo-300"
-                          : "bg-slate-50/80 hover:bg-slate-100 text-slate-700 border-slate-200"
+                          ? "bg-[#2563EB] text-white border-[#2563EB] shadow-2xs"
+                          : "bg-white hover:bg-[#EFF6FF] text-slate-700 hover:text-[#2563EB] border-slate-200 hover:border-blue-200"
                       )}
                       title="Toggle Walk-in / Cash Supply"
                     >
-                      <UserRound size={13} aria-hidden="true" />
+                      <UserRound size={13.5} aria-hidden="true" />
                       <span>Walk-in</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setIsAddStoreOpen(true)}
-                      className="h-9.5 px-3 rounded-xl text-xs font-bold text-slate-800 bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 transition-colors flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+                      className="h-10 px-3 rounded-xl text-xs font-bold text-[#2563EB] bg-[#EFF6FF]/80 hover:bg-[#EFF6FF] border border-blue-200/80 hover:border-blue-300 transition-colors flex items-center justify-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
                     >
-                      <Plus size={13.5} className="shrink-0 text-slate-600" aria-hidden="true" />
-                      <span className="hidden sm:inline">New Store</span>
-                      <span className="sm:hidden">Add</span>
+                      <Plus size={14} className="shrink-0" aria-hidden="true" />
+                      <span>New Store</span>
                     </button>
                   </div>
                 </div>
@@ -1810,16 +1808,16 @@ export default function BakerDispatchPage() {
               {/* ==================================================== */}
               {/* BAND 2: SEARCH & FILTER SUB-BAR                      */}
               {/* ==================================================== */}
-              <div className="shrink-0 px-3.5 sm:px-4 py-2.5 border-b border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-2">
-                <div className="relative flex-1 min-w-[150px]">
-                  <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+              <div className="shrink-0 px-3.5 sm:px-4 py-2.5 border-b border-slate-100 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="relative flex-1 min-w-0">
+                  <Search size={13.5} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                   <input
                     ref={productSearchInputRef}
                     type="text"
                     placeholder="Search products…"
                     value={productSearch}
                     onChange={(e) => setProductSearch(e.target.value)}
-                    className="w-full pl-8 pr-10 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors"
+                    className="w-full h-9 pl-8.5 pr-10 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB] transition-colors"
                   />
                   {productSearch ? (
                     <button
@@ -1831,23 +1829,23 @@ export default function BakerDispatchPage() {
                       <X size={12} />
                     </button>
                   ) : (
-                    <kbd className="hidden sm:inline-flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-400 pointer-events-none">
+                    <kbd className="hidden sm:inline-flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-slate-50 border border-slate-200 text-[10px] font-mono font-semibold text-slate-400 pointer-events-none">
                       /
                     </kbd>
                   )}
                 </div>
 
                 {/* Quick Filter Pills + Contextual Actions */}
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <div className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-slate-100 border border-slate-200/90">
+                <div className="flex items-center justify-between sm:justify-end gap-1.5 flex-wrap">
+                  <div className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-white border border-slate-200/90">
                     <button
                       type="button"
                       onClick={() => setProductFilter("all")}
                       className={cn(
                         "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap",
                         productFilter === "all"
-                          ? "bg-white text-[#0F172A] shadow-2xs font-extrabold"
-                          : "text-slate-600 hover:text-slate-900"
+                          ? "bg-[#2563EB] text-white shadow-2xs"
+                          : "text-slate-600 hover:text-[#2563EB]"
                       )}
                     >
                       All ({products.length})
@@ -1858,8 +1856,8 @@ export default function BakerDispatchPage() {
                       className={cn(
                         "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap",
                         productFilter === "selected"
-                          ? "bg-white text-[#2563EB] shadow-2xs font-extrabold"
-                          : "text-slate-600 hover:text-slate-900"
+                          ? "bg-[#2563EB] text-white shadow-2xs"
+                          : "text-slate-600 hover:text-[#2563EB]"
                       )}
                     >
                       In Slip ({selectedProductCount})
@@ -1870,69 +1868,71 @@ export default function BakerDispatchPage() {
                       className={cn(
                         "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap",
                         productFilter === "returns"
-                          ? "bg-white text-amber-700 shadow-2xs font-extrabold"
-                          : "text-slate-600 hover:text-slate-900"
+                          ? "bg-amber-600 text-white shadow-2xs"
+                          : "text-slate-600 hover:text-amber-700"
                       )}
                     >
                       Returns ({returnProductCount})
                     </button>
                   </div>
 
-                  {hasAnyItems && selectedStore && !isWalkinSelected && lastStoreSlipSummary && (
-                    <button
-                      type="button"
-                      onClick={handleRepeatLastSlip}
-                      className="text-[11px] font-bold text-slate-500 hover:text-[#2563EB] px-2 py-1 rounded-lg hover:bg-blue-50 transition-colors cursor-pointer inline-flex items-center gap-1"
-                      title="Replace draft with this store's last delivered order"
-                    >
-                      <History size={11.5} aria-hidden="true" />
-                      <span>Repeat Last</span>
-                    </button>
-                  )}
+                  <div className="flex items-center gap-1.5">
+                    {hasAnyItems && selectedStore && !isWalkinSelected && lastStoreSlipSummary && (
+                      <button
+                        type="button"
+                        onClick={handleRepeatLastSlip}
+                        className="text-[11px] font-bold text-[#2563EB] hover:bg-[#EFF6FF] px-2 py-1 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1"
+                        title="Replace draft with this store's last delivered order"
+                      >
+                        <History size={11.5} aria-hidden="true" />
+                        <span className="hidden xl:inline">Repeat</span>
+                      </button>
+                    )}
 
-                  {hasAnyItems && (
-                    <button
-                      type="button"
-                      onClick={resetSlipDraft}
-                      className="text-[11px] font-bold text-slate-500 hover:text-rose-600 px-2 py-1 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
-                      title="Clear all quantities"
-                    >
-                      Reset
-                    </button>
-                  )}
+                    {hasAnyItems && (
+                      <button
+                        type="button"
+                        onClick={resetSlipDraft}
+                        className="text-[11px] font-bold text-slate-500 hover:text-rose-600 px-2 py-1 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
+                        title="Clear all quantities"
+                      >
+                        Reset
+                      </button>
+                    )}
 
-                  {/* Product Layout Switcher: Card Grid | Compact List */}
-                  <div className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-slate-100 border border-slate-200/90 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleSelectProductViewMode("grid")}
-                      aria-pressed={productViewMode === "grid"}
-                      title="Card grid view"
-                      aria-label="Product card grid view"
-                      className={cn(
-                        "w-7 h-7 rounded-lg transition-all flex items-center justify-center cursor-pointer",
-                        productViewMode === "grid"
-                          ? "bg-white text-[#0F172A] shadow-2xs"
-                          : "text-slate-500 hover:text-slate-800"
-                      )}
-                    >
-                      <LayoutGrid size={13.5} aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectProductViewMode("list")}
-                      aria-pressed={productViewMode === "list"}
-                      title="Compact list view (fast keyboard entry)"
-                      aria-label="Product compact list view"
-                      className={cn(
-                        "w-7 h-7 rounded-lg transition-all flex items-center justify-center cursor-pointer",
-                        productViewMode === "list"
-                          ? "bg-white text-[#0F172A] shadow-2xs"
-                          : "text-slate-500 hover:text-slate-800"
-                      )}
-                    >
-                      <List size={13.5} aria-hidden="true" />
-                    </button>
+                    {/* Product Layout Switcher: Card Grid | Compact List */}
+                    <div className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-white border border-slate-200/90 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleSelectProductViewMode("grid")}
+                        aria-pressed={productViewMode === "grid"}
+                        title="Card grid view"
+                        aria-label="Product card grid view"
+                        className={cn(
+                          "w-7 h-7 rounded-lg transition-all flex items-center justify-center cursor-pointer",
+                          productViewMode === "grid"
+                            ? "bg-[#EFF6FF] text-[#2563EB]"
+                            : "text-slate-400 hover:text-slate-700"
+                        )}
+                      >
+                        <LayoutGrid size={13.5} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectProductViewMode("list")}
+                        aria-pressed={productViewMode === "list"}
+                        title="Compact list view (fast keyboard entry)"
+                        aria-label="Product compact list view"
+                        className={cn(
+                          "w-7 h-7 rounded-lg transition-all flex items-center justify-center cursor-pointer",
+                          productViewMode === "list"
+                            ? "bg-[#EFF6FF] text-[#2563EB]"
+                            : "text-slate-400 hover:text-slate-700"
+                        )}
+                      >
+                        <List size={13.5} aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2232,7 +2232,7 @@ export default function BakerDispatchPage() {
                     )}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-2.5 sm:gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-2.5 sm:gap-3">
                 {filteredProducts.map((p) => {
                   const delQty = deliveryQuantities[p.id] || 0;
                   const retQty = returnQuantities[p.id] || 0;
@@ -2257,14 +2257,14 @@ export default function BakerDispatchPage() {
                     <div
                       key={p.id}
                       className={cn(
-                        "p-3 sm:p-3.5 rounded-2xl border transition-all flex flex-col justify-between gap-2.5 min-w-0 select-none",
+                        "p-3 sm:p-3.5 rounded-xl border transition-all flex flex-col justify-between gap-3 min-w-0 select-none",
                         delQty > 0 && retQty > 0
-                          ? "bg-gradient-to-b from-blue-50/35 to-amber-50/30 border-blue-500/80 ring-2 ring-blue-500/10 shadow-2xs"
+                          ? "bg-gradient-to-b from-[#EFF6FF]/60 to-amber-50/35 border-[#2563EB] ring-1 ring-[#2563EB]/20 shadow-2xs"
                           : delQty > 0
-                            ? "bg-blue-50/30 border-blue-500/80 ring-2 ring-blue-500/10 shadow-2xs"
+                            ? "bg-[#EFF6FF]/40 border-[#2563EB] ring-1 ring-[#2563EB]/20 shadow-2xs"
                             : retQty > 0
-                              ? "bg-amber-50/35 border-amber-400/90 ring-2 ring-amber-400/10 shadow-2xs"
-                              : "bg-white border-slate-200/90 hover:border-slate-300 hover:shadow-2xs"
+                              ? "bg-amber-50/35 border-amber-400/90 ring-1 ring-amber-400/20 shadow-2xs"
+                              : "bg-white border-slate-200/90 hover:border-[#2563EB]/50 hover:shadow-2xs"
                       )}
                     >
                       {/* ROW 1: Full-Width Product Title + Price/Margin + Active Subtotal */}
@@ -2361,13 +2361,13 @@ export default function BakerDispatchPage() {
                               onClick={() => handleDeliveryQtyChange(p.id, 1)}
                               aria-label={`Increase ${capName} delivered quantity`}
                               className={cn(
-                                "w-6 h-6 xl:w-7 xl:h-7 rounded-lg flex items-center justify-center font-black cursor-pointer transition-all active:scale-95",
+                                "w-7 h-7 rounded-lg flex items-center justify-center font-black cursor-pointer transition-all active:scale-95",
                                 delQty > 0
                                   ? "bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-2xs"
-                                  : "bg-white hover:bg-[#2563EB] text-slate-700 hover:text-white border border-slate-200/80 hover:border-[#2563EB]"
+                                  : "bg-[#EFF6FF] hover:bg-[#2563EB] text-[#2563EB] hover:text-white border border-blue-200/80 hover:border-[#2563EB]"
                               )}
                             >
-                              <Plus size={12} aria-hidden="true" />
+                              <Plus size={12.5} aria-hidden="true" />
                             </button>
                           </div>
 
@@ -2375,10 +2375,10 @@ export default function BakerDispatchPage() {
                             type="button"
                             onClick={() => handleDeliveryQtyChange(p.id, 5)}
                             className={cn(
-                              "h-7 xl:h-8 px-1.5 xl:px-2 rounded-xl border text-[11px] font-bold transition-colors cursor-pointer active:scale-95 flex items-center justify-center shrink-0",
+                              "h-8 px-2 rounded-xl border text-[11px] font-bold transition-colors cursor-pointer active:scale-95 flex items-center justify-center shrink-0 tabular-nums",
                               delQty > 0
-                                ? "bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200"
-                                : "bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-blue-700 border-slate-200 hover:border-blue-200"
+                                ? "bg-[#EFF6FF] hover:bg-blue-100 text-[#2563EB] border-blue-200"
+                                : "bg-white hover:bg-[#EFF6FF] text-[#2563EB] border-blue-200/70 hover:border-blue-300"
                             )}
                             title="Add 5 delivered pieces"
                           >
@@ -2460,22 +2460,22 @@ export default function BakerDispatchPage() {
                 {products.length > 0 && isAdmin && (
                   <Link
                     href="/b2b/products"
-                    className="group p-3.5 rounded-2xl border border-dashed border-slate-200 hover:border-slate-300 bg-slate-50/40 hover:bg-slate-50 transition-all flex items-center justify-between gap-2.5 min-h-[104px]"
+                    className="group p-3.5 rounded-xl border border-dashed border-blue-200 hover:border-[#2563EB] bg-[#EFF6FF]/25 hover:bg-[#EFF6FF]/60 transition-all flex items-center justify-between gap-2.5 min-h-[104px]"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-xl bg-white border border-slate-200 group-hover:border-slate-300 text-slate-600 group-hover:text-[#0F172A] flex items-center justify-center shrink-0 transition-colors">
+                      <div className="w-8 h-8 rounded-xl bg-white border border-blue-200 group-hover:bg-[#2563EB] group-hover:border-[#2563EB] text-[#2563EB] group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
                         <Plus size={15} aria-hidden="true" />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-[13px] font-bold text-slate-700 group-hover:text-[#0F172A] tracking-tight leading-snug transition-colors">
+                        <p className="text-[13px] font-bold text-[#1E3A8A] group-hover:text-[#2563EB] tracking-tight leading-snug transition-colors">
                           Add Product
                         </p>
-                        <p className="text-[11px] text-slate-400 leading-snug">
+                        <p className="text-[11px] text-slate-500 leading-snug">
                           Open Product Catalog
                         </p>
                       </div>
                     </div>
-                    <ArrowRight size={14} className="text-slate-300 group-hover:text-slate-600 group-hover:translate-x-0.5 shrink-0 transition-all" aria-hidden="true" />
+                    <ArrowRight size={14} className="text-blue-300 group-hover:text-[#2563EB] group-hover:translate-x-0.5 shrink-0 transition-all" aria-hidden="true" />
                   </Link>
                 )}
                   </div>
@@ -2536,8 +2536,8 @@ export default function BakerDispatchPage() {
 
             {/* MOBILE & TABLET FLOATING QUICK-DISPATCH BAR (< lg) */}
             {hasAnyItems && !createdSlipModal && !viewingSlipDetails && !isAddStoreOpen && (
-              <div className="lg:hidden fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-4 left-3 right-3 md:left-[262px] md:group-data-[sidebar-collapsed=true]:left-[76px] z-30 animate-in fade-in slide-in-from-bottom-2 duration-150">
-                <div className="bg-[#0F172A] text-white rounded-2xl px-3.5 py-2.5 shadow-xl border border-slate-700/80 flex items-center justify-between gap-2.5">
+              <div className="lg:hidden fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom))] md:bottom-4 left-3 right-3 md:left-[262px] md:group-data-[sidebar-collapsed=true]:left-[76px] z-30 animate-in fade-in slide-in-from-bottom-2 duration-150">
+                <div className="bg-white/95 backdrop-blur-md text-[#0F172A] rounded-2xl px-3.5 py-2.5 shadow-xl border border-blue-200 ring-1 ring-blue-500/10 flex items-center justify-between gap-2.5">
                   <button
                     type="button"
                     onClick={() => {
@@ -2546,13 +2546,13 @@ export default function BakerDispatchPage() {
                     }}
                     className="min-w-0 text-left cursor-pointer"
                   >
-                    <p className="text-[10.5px] font-bold text-slate-300 leading-tight truncate tabular-nums">
+                    <p className="text-[10.5px] font-bold text-slate-500 leading-tight truncate tabular-nums">
                       {totalUnitsDelivered > 0 ? `${totalUnitsDelivered} delivered` : ""}
                       {totalUnitsDelivered > 0 && totalUnitsReturned > 0 ? " · " : ""}
                       {totalUnitsReturned > 0 ? `↺ ${totalUnitsReturned} returned` : ""}
                       {selectedStore ? ` · ${isWalkinSelected ? "Walk-in" : formatCafeName(selectedStore.name)}` : " · Pick Store"}
                     </p>
-                    <p className="text-sm font-black tracking-tight tabular-nums leading-snug">
+                    <p className="text-base font-black tracking-tight text-[#2563EB] tabular-nums leading-snug">
                       {netBillTotal < 0
                         ? `-₹${Math.abs(netBillTotal).toLocaleString("en-IN")}`
                         : `₹${netBillTotal.toLocaleString("en-IN")}`}
@@ -2566,7 +2566,7 @@ export default function BakerDispatchPage() {
                         const reviewEl = document.getElementById("dispatch-review-section");
                         if (reviewEl) reviewEl.scrollIntoView({ behavior: "smooth", block: "start" });
                       }}
-                      className="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold transition cursor-pointer"
+                      className="px-2.5 py-2 rounded-xl bg-[#EFF6FF] hover:bg-blue-100 text-[#2563EB] text-[11px] font-bold transition cursor-pointer"
                     >
                       Review
                     </button>

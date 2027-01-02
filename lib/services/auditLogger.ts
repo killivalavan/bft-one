@@ -39,7 +39,9 @@ export type AuditAction =
   | "EMAIL_CAMPAIGN_CANCELLED"
   | "MANUAL_SUBSCRIPTION_ALERT_SENT"
   | "MANUAL_SUBSCRIPTION_ALERT_FAILED"
-  | "ORDER_CANCELLED";
+  | "ORDER_CANCELLED"
+  | "CLIENT_FOLLOWUP_LOGGED"
+  | "CLIENT_CHECKIN_EMAIL_SENT";
 
 export interface AuditEventParams {
   businessId?: string | null;

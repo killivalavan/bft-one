@@ -16,7 +16,7 @@ import {
   ChevronRight, KeyRound, Sparkle, Store, BarChart3, Layers, Trash2, Download,
   MapPin, Clock, DollarSign, LayoutGrid, List, AlertOctagon, CheckSquare, ShieldAlert,
   LifeBuoy, Bug, MessageSquare, Tag, Image as ImageIcon, Send, FileText, PackageCheck, Smartphone,
-  Droplets, UtensilsCrossed, Milk
+  Droplets, UtensilsCrossed, Milk, Activity
 } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/lib/utils/cn";
@@ -40,6 +40,17 @@ import { RenewalRequestsPanel } from "@/components/super-admin/RenewalRequestsPa
 import { ManageMfaModal } from "@/components/super-admin/ManageMfaModal";
 import { EmailCentrePanel } from "@/components/super-admin/EmailCentrePanel";
 import { SubscriptionAlertsPanel } from "@/components/super-admin/SubscriptionAlertsPanel";
+import { ActivityMonitorPanel } from "@/components/super-admin/ActivityMonitorPanel";
+import {
+  ClientActivityDrawer,
+  FOLLOWUP_STATUS_META,
+  HEALTH_STATUS_META,
+} from "@/components/super-admin/ClientActivityDrawer";
+import {
+  formatActiveDuration,
+  formatRelativeActivityTime,
+} from "@/lib/services/clientActivityEngine";
+import type { ClientActivityReport } from "@/app/api/super-admin/activity/route";
 import {
   KpiStripShimmer,
   StoreCardsShimmer,
@@ -361,6 +372,7 @@ export default function SuperAdminPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [planFilter, setPlanFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [usageFilter, setUsageFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useState<string>("newest");
 
   // Onboard modal state
@@ -435,12 +447,41 @@ export default function SuperAdminPage() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Plans & Subscriptions state
-  const [superAdminSection, setSuperAdminSection] = useState<"tenants" | "plans" | "alerts" | "email">("tenants");
+  const [superAdminSection, setSuperAdminSection] = useState<"tenants" | "activity" | "plans" | "alerts" | "email">("tenants");
   const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlan[]>(() =>
     DEFAULT_PLAN_DEFINITIONS.map((p, idx) => ({ ...p, id: `default-${idx}` }))
   );
   const [subscriptionRequests, setSubscriptionRequests] = useState<SubscriptionRequest[]>([]);
   const [managingSubBiz, setManagingSubBiz] = useState<ClientBusiness | null>(null);
+
+  // Client Activity & Follow-up Monitor state
+  const [activityClients, setActivityClients] = useState<ClientActivityReport[]>([]);
+  const [activitySummary, setActivitySummary] = useState<{
+    totalActiveStores: number;
+    healthyCount: number;
+    freeAtRiskCount: number;
+    needsFollowupCount: number;
+    neverUsedCount: number;
+    browsingOnlyCount: number;
+    dormantOrRiskCount: number;
+    totalActiveSeconds7d: number;
+    contactedThisWeekCount: number;
+  } | null>(null);
+  const [telemetryMigrationReady, setTelemetryMigrationReady] = useState<boolean>(true);
+  const [selectedActivityBizId, setSelectedActivityBizId] = useState<string | null>(null);
+
+  const activityByBizId = useMemo(() => {
+    const map = new Map<string, ClientActivityReport>();
+    for (const item of activityClients) {
+      map.set(item.businessId, item);
+    }
+    return map;
+  }, [activityClients]);
+
+  const selectedActivityClient = useMemo(
+    () => (selectedActivityBizId ? activityByBizId.get(selectedActivityBizId) || null : null),
+    [selectedActivityBizId, activityByBizId]
+  );
 
   // New business form state
   const [formData, setFormData] = useState({
@@ -534,7 +575,8 @@ export default function SuperAdminPage() {
       statusConfirmBiz ||
       impersonatingBiz ||
       selectedBizForIssues ||
-      showAllTicketsModal
+      showAllTicketsModal ||
+      selectedActivityBizId
     );
     if (!anyModalOpen || typeof document === "undefined") return;
     const prevHtmlOverflow = document.documentElement.style.overflow;
@@ -545,7 +587,7 @@ export default function SuperAdminPage() {
       document.documentElement.style.overflow = prevHtmlOverflow;
       document.body.style.overflow = prevBodyOverflow;
     };
-  }, [showAddModal, editingBiz, deletingBiz, statusConfirmBiz, impersonatingBiz, selectedBizForIssues, showAllTicketsModal]);
+  }, [showAddModal, editingBiz, deletingBiz, statusConfirmBiz, impersonatingBiz, selectedBizForIssues, showAllTicketsModal, selectedActivityBizId]);
 
   function handleSwitchWorkspace(slug: string, name: string, bizId?: string) {
     const matched = businesses.find((b) => (bizId && b.id === bizId) || b.slug === slug);
@@ -896,24 +938,37 @@ export default function SuperAdminPage() {
       "Plan Expiry",
       "Admin Contact",
       "Open Tickets",
+      "Usage Health",
+      "Last Active",
+      "7d Active Minutes",
+      "30d Real Transactions",
+      "Follow-up Status",
       "Created Date",
     ];
 
-    const rows = businesses.map((b) => [
-      sanitizeCsvCell(b.name),
-      sanitizeCsvCell(getBusinessStoreId(b).storeId),
-      sanitizeCsvCell(`${b.slug}.countercub.com`),
-      b.is_active ? "Active" : "Suspended",
-      b.plan_type.toUpperCase(),
-      b.user_count,
-      b.max_users,
-      b.subscription?.expiry_date
-        ? new Date(b.subscription.expiry_date).toLocaleDateString()
-        : "No Expiry",
-      sanitizeCsvCell(piiMasked ? maskEmailAddress(b.admin_email) : b.admin_email),
-      b.open_issues_count || 0,
-      new Date(b.created_at).toLocaleDateString(),
-    ]);
+    const rows = businesses.map((b) => {
+      const act = activityByBizId.get(b.id);
+      return [
+        sanitizeCsvCell(b.name),
+        sanitizeCsvCell(getBusinessStoreId(b).storeId),
+        sanitizeCsvCell(`${b.slug}.countercub.com`),
+        b.is_active ? "Active" : "Suspended",
+        b.plan_type.toUpperCase(),
+        b.user_count,
+        b.max_users,
+        b.subscription?.expiry_date
+          ? new Date(b.subscription.expiry_date).toLocaleDateString()
+          : "No Expiry",
+        sanitizeCsvCell(piiMasked ? maskEmailAddress(b.admin_email) : b.admin_email),
+        b.open_issues_count || 0,
+        sanitizeCsvCell(act ? HEALTH_STATUS_META[act.healthStatus].shortLabel : "Unknown"),
+        sanitizeCsvCell(act?.lastSeenAt ? new Date(act.lastSeenAt).toLocaleDateString() : "Never"),
+        act ? Math.round(act.activeSeconds7d / 60) : 0,
+        act ? act.realUsage.actions30d : 0,
+        sanitizeCsvCell(act ? FOLLOWUP_STATUS_META[act.followup.status].label : "Not Contacted"),
+        new Date(b.created_at).toLocaleDateString(),
+      ];
+    });
 
     const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
     const encodedUri = encodeURI(csvContent);
@@ -942,7 +997,7 @@ export default function SuperAdminPage() {
       // 0. Prefer authoritative server API (/api/super-admin/businesses) which aggregates across all tenants
       let bizApiError: string | null = null;
       let bizApiStatus: number | null = null;
-      const [apiBizRes, ticketsRes, impersonationRes, plansRes, subsRes] = await Promise.all([
+      const [apiBizRes, ticketsRes, impersonationRes, plansRes, subsRes, activityRes] = await Promise.all([
         fetch("/api/super-admin/businesses", {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
           cache: "no-store",
@@ -984,6 +1039,12 @@ export default function SuperAdminPage() {
         })
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null),
+        fetch("/api/super-admin/activity", {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          cache: "no-store",
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
       ]);
 
       if (bizApiStatus === 401) {
@@ -1007,6 +1068,11 @@ export default function SuperAdminPage() {
       }
       if (subsRes?.requests && Array.isArray(subsRes.requests)) {
         setSubscriptionRequests(subsRes.requests);
+      }
+      if (activityRes && Array.isArray(activityRes.clients)) {
+        setActivityClients(activityRes.clients);
+        setActivitySummary(activityRes.summary || null);
+        setTelemetryMigrationReady(activityRes.telemetryMigrationReady !== false);
       }
 
       setActiveSupportSession(
@@ -1675,9 +1741,23 @@ export default function SuperAdminPage() {
           (statusFilter === "active" && b.is_active) ||
           (statusFilter === "suspended" && !b.is_active);
 
-        return matchesQuery && matchesPlan && matchesStatus;
+        const act = activityByBizId.get(b.id);
+        const matchesUsage =
+          usageFilter === "all" ||
+          (usageFilter === "needs_followup" && Boolean(act?.needsFollowup)) ||
+          (usageFilter === "never_used" && act?.healthStatus === "never_used") ||
+          (usageFilter === "browsing_only" && act?.healthStatus === "browsing_only") ||
+          (usageFilter === "healthy" && act?.healthStatus === "healthy");
+
+        return matchesQuery && matchesPlan && matchesStatus && matchesUsage;
       })
       .sort((a, b) => {
+        if (sortBy === "risk") {
+          return (activityByBizId.get(b.id)?.churnRiskScore || 0) - (activityByBizId.get(a.id)?.churnRiskScore || 0);
+        }
+        if (sortBy === "time7d") {
+          return (activityByBizId.get(b.id)?.activeSeconds7d || 0) - (activityByBizId.get(a.id)?.activeSeconds7d || 0);
+        }
         if (sortBy === "plan") {
           const rank: Record<string, number> = { enterprise: 4, business: 4, pro: 3, basic: 2, starter: 2, free: 1 };
           return (rank[b.plan_type] || 0) - (rank[a.plan_type] || 0);
@@ -1687,7 +1767,7 @@ export default function SuperAdminPage() {
         if (sortBy === "name") return a.name.localeCompare(b.name);
         return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
       });
-  }, [businesses, searchQuery, planFilter, statusFilter, sortBy]);
+  }, [businesses, searchQuery, planFilter, statusFilter, usageFilter, sortBy, activityByBizId]);
 
   const filteredDeletedBusinesses = useMemo(() => {
     const query = searchQuery.toLowerCase().trim();
@@ -2117,6 +2197,31 @@ export default function SuperAdminPage() {
         </button>
         <button
           type="button"
+          onClick={() => setSuperAdminSection("activity")}
+          className={cn(
+            "px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5",
+            superAdminSection === "activity"
+              ? "bg-[#2563EB] text-white shadow-2xs"
+              : "bg-white text-[#64748B] border border-[#E2E8F0] hover:text-[#0F172A]"
+          )}
+        >
+          <Activity size={13} />
+          <span>Activity Monitor</span>
+          {(activitySummary?.needsFollowupCount ?? 0) > 0 && (
+            <span
+              className={cn(
+                "px-1.5 py-0.2 rounded-full text-[10px] font-black",
+                superAdminSection === "activity"
+                  ? "bg-white text-[#2563EB]"
+                  : "bg-rose-100 text-rose-700"
+              )}
+            >
+              {activitySummary?.needsFollowupCount}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
           onClick={() => setSuperAdminSection("plans")}
           className={cn(
             "px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5",
@@ -2160,6 +2265,16 @@ export default function SuperAdminPage() {
         </button>
       </div>
 
+      {superAdminSection === "activity" && (
+        <ActivityMonitorPanel
+          clients={activityClients}
+          summary={activitySummary}
+          telemetryMigrationReady={telemetryMigrationReady}
+          isRefreshing={isRefreshing}
+          onRefresh={() => loadBusinessesData(true)}
+          onSelectClient={(c) => setSelectedActivityBizId(c.businessId)}
+        />
+      )}
       {superAdminSection === "alerts" && <SubscriptionAlertsPanel />}
       {superAdminSection === "email" && <EmailCentrePanel />}
 
@@ -2230,6 +2345,8 @@ export default function SuperAdminPage() {
                     className="h-9 sm:h-8.5 flex-1 sm:flex-none bg-white border border-[#E2E8F0] rounded-lg px-2.5 text-xs font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] cursor-pointer"
                   >
                     <option value="newest">Newest First</option>
+                    <option value="risk">Churn Risk / Follow-up</option>
+                    <option value="time7d">Most Time Spent (7d)</option>
                     <option value="plan">Plan Tier</option>
                     <option value="issues">Open Tickets</option>
                     <option value="users">Seats Used</option>
@@ -2309,6 +2426,36 @@ export default function SuperAdminPage() {
                     )}
                   >
                     {st.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="inline-flex max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-lg bg-slate-100 p-0.5 border border-[#E2E8F0] text-[11px]">
+                {[
+                  { key: "all", label: "All Usage" },
+                  {
+                    key: "needs_followup",
+                    label:
+                      (activitySummary?.needsFollowupCount ?? 0) > 0
+                        ? `Needs Follow-up (${activitySummary?.needsFollowupCount})`
+                        : "Needs Follow-up",
+                  },
+                  { key: "never_used", label: "Never Used" },
+                  { key: "browsing_only", label: "Exploring Only" },
+                  { key: "healthy", label: "Actively Using" },
+                ].map((uf) => (
+                  <button
+                    key={uf.key}
+                    type="button"
+                    onClick={() => setUsageFilter(uf.key)}
+                    className={cn(
+                      "px-2.5 py-1 rounded-md font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer",
+                      usageFilter === uf.key
+                        ? "bg-white text-[#0F172A] shadow-2xs"
+                        : "text-[#64748B] hover:text-[#0F172A]"
+                    )}
+                  >
+                    {uf.label}
                   </button>
                 ))}
               </div>
@@ -2407,6 +2554,7 @@ export default function SuperAdminPage() {
                     <th className="py-3 px-2.5 xl:px-4">Plan &amp; Seats</th>
                     <th className="py-3 px-2.5 xl:px-4">Store Admin</th>
                     <th className="py-3 px-2.5 xl:px-4">Modules &amp; Tickets</th>
+                    <th className="py-3 px-2.5 xl:px-4">Usage &amp; Activity</th>
                     <th className="py-3 px-2.5 xl:px-4 text-center">Status</th>
                     <th className="py-3 px-3 xl:px-5 text-right">Actions</th>
                   </tr>
@@ -2572,6 +2720,49 @@ export default function SuperAdminPage() {
                           </div>
                         </td>
 
+                        {/* 4b. Usage & Activity Monitor */}
+                        <td className="py-3.5 px-4">
+                          {(() => {
+                            const act = activityByBizId.get(biz.id);
+                            if (!act) {
+                              return <span className="text-[11px] text-[#94A3B8]">—</span>;
+                            }
+                            const meta = HEALTH_STATUS_META[act.healthStatus];
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedActivityBizId(biz.id)}
+                                className="text-left group space-y-1 cursor-pointer"
+                                title={act.reasonSummary}
+                              >
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span
+                                    className={cn(
+                                      "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border",
+                                      meta.badgeClass
+                                    )}
+                                  >
+                                    <span className={cn("w-1.5 h-1.5 rounded-full", meta.dotClass)} />
+                                    {meta.shortLabel}
+                                  </span>
+                                  {act.followup.status === "contacted" && (
+                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                                      Contacted
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10.5px] text-[#64748B] font-mono group-hover:text-[#2563EB] transition-colors">
+                                  {formatActiveDuration(act.activeSeconds7d)} (7d) ·{" "}
+                                  {formatRelativeActivityTime(act.lastSeenAt)}
+                                </div>
+                                <div className="text-[10px] text-[#64748B]">
+                                  {act.realUsage.actions7d} {act.realUsage.primaryActionLabel} (7d)
+                                </div>
+                              </button>
+                            );
+                          })()}
+                        </td>
+
                         {/* 5. Status */}
                         <td className="py-3.5 px-4 text-center">
                           <button
@@ -2723,6 +2914,37 @@ export default function SuperAdminPage() {
                       </div>
                     </div>
 
+                    {/* Usage & Activity Strip (Mobile & Cards View) */}
+                    {(() => {
+                      const act = activityByBizId.get(biz.id);
+                      if (!act) return null;
+                      const meta = HEALTH_STATUS_META[act.healthStatus];
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedActivityBizId(biz.id)}
+                          className="w-full text-left p-2.5 rounded-lg border border-[#E2E8F0] bg-white hover:border-blue-300 transition-colors flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <span
+                              className={cn(
+                                "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border",
+                                meta.badgeClass
+                              )}
+                            >
+                              <span className={cn("w-1.5 h-1.5 rounded-full", meta.dotClass)} />
+                              {meta.shortLabel}
+                            </span>
+                            <div className="text-[11px] text-[#64748B] font-mono truncate">
+                              {formatActiveDuration(act.activeSeconds7d)} (7d) · {act.realUsage.actions7d}{" "}
+                              {act.realUsage.primaryActionLabel} · {formatRelativeActivityTime(act.lastSeenAt)}
+                            </div>
+                          </div>
+                          <ChevronRight size={14} className="text-[#94A3B8] shrink-0" />
+                        </button>
+                      );
+                    })()}
+
                     {/* Masked Admin Email & Tickets */}
                     <div className="flex items-center justify-between gap-2 text-xs text-[#64748B]">
                       <div className="font-mono truncate flex items-center gap-1.5 min-w-0">
@@ -2813,6 +3035,15 @@ export default function SuperAdminPage() {
           plans={subscriptionPlans}
           onClose={() => setManagingSubBiz(null)}
           onUpdated={() => loadBusinessesData(true)}
+        />
+      )}
+
+      {selectedActivityClient && (
+        <ClientActivityDrawer
+          client={selectedActivityClient}
+          piiMasked={piiMasked}
+          onClose={() => setSelectedActivityBizId(null)}
+          onRefresh={() => loadBusinessesData(true)}
         />
       )}
 

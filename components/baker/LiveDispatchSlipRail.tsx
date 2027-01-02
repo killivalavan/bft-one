@@ -261,12 +261,12 @@ export function LiveDispatchSlipRail({
     <aside
       id="dispatch-review-section"
       aria-label="Live Dispatch"
-      className="bg-white rounded-3xl border border-[#E2E8F0] shadow-xs flex flex-col scroll-mt-24 lg:h-full lg:min-h-0"
+      className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col scroll-mt-24 lg:h-full lg:min-h-0"
     >
       {/* ============================================================ */}
       {/* ZONE 1: FLATTENED INVOICE-GRADE HEADER + SLIP DATE CHIP      */}
       {/* ============================================================ */}
-      <div className="rounded-t-3xl shrink-0 px-4 py-2.5 border-b border-slate-100 bg-white space-y-2">
+      <div className="rounded-t-2xl shrink-0 px-4 py-3 border-b border-slate-100 bg-white space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <div
@@ -274,18 +274,18 @@ export function LiveDispatchSlipRail({
                 "w-7 h-7 rounded-lg border flex items-center justify-center shrink-0",
                 isNetCreditDraft
                   ? "bg-amber-50 text-amber-700 border-amber-200"
-                  : "bg-slate-50 text-slate-700 border-slate-200"
+                  : "bg-[#EFF6FF] text-[#2563EB] border-blue-200/80"
               )}
             >
               <Receipt size={14} aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <h2 className="text-[13.5px] font-extrabold text-[#0F172A] leading-tight truncate">
+                <h2 className="text-sm font-extrabold text-[#0F172A] leading-tight truncate">
                   Live Dispatch
                 </h2>
                 {hasAnyItems && (
-                  <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 tabular-nums shrink-0">
+                  <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-[#EFF6FF] text-[#2563EB] tabular-nums shrink-0">
                     {totalUnitsDelivered > 0 ? `${totalUnitsDelivered} pcs` : ""}
                     {totalUnitsDelivered > 0 && totalUnitsReturned > 0 ? " · " : ""}
                     {totalUnitsReturned > 0 ? `↺ ${totalUnitsReturned}` : ""}
@@ -498,7 +498,7 @@ export function LiveDispatchSlipRail({
               {!isWalkinSelected && (
                 <Link
                   href="/b2b/customers"
-                  className="inline-flex items-center gap-0.5 text-[11px] font-bold text-slate-500 hover:text-[#2563EB] transition-colors"
+                  className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#2563EB] hover:text-[#1D4ED8] transition-colors"
                   title="Open Client Ledger"
                 >
                   <span>Ledger</span>
@@ -718,24 +718,24 @@ export function LiveDispatchSlipRail({
               <button
                 type="button"
                 onClick={onRepeatLastSlip}
-                className="w-full p-2.5 rounded-2xl bg-slate-50/90 hover:bg-blue-50/50 border border-slate-200 hover:border-blue-300 text-left flex items-center justify-between gap-2.5 transition-all cursor-pointer active:scale-[0.99] group"
+                className="w-full p-2.5 rounded-xl bg-[#EFF6FF]/60 hover:bg-[#EFF6FF] border border-blue-200/80 hover:border-blue-300 text-left flex items-center justify-between gap-2.5 transition-all cursor-pointer active:scale-[0.99] group"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-white group-hover:bg-[#2563EB] text-slate-600 group-hover:text-white border border-slate-200 group-hover:border-[#2563EB] flex items-center justify-center shrink-0 transition-colors">
+                  <div className="w-8 h-8 rounded-lg bg-[#2563EB] text-white flex items-center justify-center shrink-0 shadow-2xs">
                     <History size={14} aria-hidden="true" />
                   </div>
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-[#0F172A] truncate">
                       Repeat Last Dispatch
                     </p>
-                    <p className="text-[10.5px] font-medium text-slate-500 truncate tabular-nums">
+                    <p className="text-[10.5px] font-medium text-slate-600 truncate tabular-nums">
                       {lastStoreSlipSummary.deliveredQty} pcs · ₹
                       {lastStoreSlipSummary.grossTotal.toLocaleString("en-IN")}
                       {lastStoreSlipSummary.date ? ` (${lastStoreSlipSummary.date})` : ""}
                     </p>
                   </div>
                 </div>
-                <span className="px-2 py-1 rounded-lg bg-white group-hover:bg-[#2563EB] text-slate-700 group-hover:text-white border border-slate-200 group-hover:border-[#2563EB] text-[10.5px] font-bold shrink-0 transition-colors">
+                <span className="px-2.5 py-1 rounded-lg bg-[#2563EB] group-hover:bg-[#1D4ED8] text-white text-[11px] font-bold shrink-0 transition-colors">
                   Fill
                 </span>
               </button>
@@ -747,7 +747,7 @@ export function LiveDispatchSlipRail({
       {/* ============================================================ */}
       {/* ZONE 3: PROGRESSIVE SETTLEMENT & SINGLE-HERO CTA FOOTER      */}
       {/* ============================================================ */}
-      <div className="rounded-b-3xl shrink-0 px-4 py-2.5 border-t border-slate-200/80 bg-slate-50/80 space-y-2">
+      <div className="rounded-b-2xl shrink-0 px-4 py-3 border-t border-slate-200/80 bg-white space-y-2.5">
         {/* Mixed Bill Sub-Breakdown */}
         {isMixedDraft && (
           <div className="grid grid-cols-2 gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-200/80 text-[11px]">
@@ -832,13 +832,11 @@ export function LiveDispatchSlipRail({
                     onClick={() => onChangeSettlementMode(opt.id)}
                     className={cn(
                       "py-1.5 px-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap",
-                      active
-                        ? opt.id === "paid"
-                          ? "bg-emerald-600 text-white shadow-2xs"
-                          : opt.id === "partial"
-                            ? "bg-blue-600 text-white shadow-2xs"
-                            : "bg-slate-900 text-white shadow-2xs"
-                        : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+                        active
+                          ? opt.id === "paid"
+                            ? "bg-emerald-600 text-white shadow-2xs"
+                            : "bg-[#2563EB] text-white shadow-2xs"
+                          : "text-slate-600 hover:text-[#2563EB] hover:bg-blue-50/50"
                     )}
                   >
                     {opt.label}
@@ -881,8 +879,8 @@ export function LiveDispatchSlipRail({
                       className={cn(
                         "px-2 py-0.5 rounded-md text-[10.5px] font-bold transition-colors cursor-pointer",
                         paymentMethod === m
-                          ? "bg-white text-[#0F172A] shadow-2xs"
-                          : "text-slate-500 hover:text-slate-800"
+                          ? "bg-[#2563EB] text-white shadow-2xs"
+                          : "text-slate-500 hover:text-[#2563EB]"
                       )}
                     >
                       {m}
@@ -915,8 +913,8 @@ export function LiveDispatchSlipRail({
               className={cn(
                 "py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer",
                 settlementMode !== "paid"
-                  ? "bg-slate-900 text-white shadow-2xs"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "bg-[#2563EB] text-white shadow-2xs"
+                  : "text-slate-600 hover:text-[#2563EB]"
               )}
             >
               Account Credit
@@ -989,7 +987,7 @@ export function LiveDispatchSlipRail({
             disabled={isSaving}
             onClick={handlePrimaryClick}
             className={cn(
-              "w-full h-10 px-4 rounded-xl text-xs sm:text-[13px] font-extrabold disabled:opacity-50 disabled:cursor-not-allowed text-white flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer shadow-sm",
+              "w-full h-11 px-4 rounded-xl text-xs sm:text-[13px] font-extrabold disabled:opacity-50 disabled:cursor-not-allowed text-white flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer shadow-sm",
               !selectedStore || isNetCreditDraft
                 ? "bg-amber-600 hover:bg-amber-700 shadow-amber-500/15"
                 : "bg-[#2563EB] hover:bg-[#1D4ED8] shadow-blue-500/20"
